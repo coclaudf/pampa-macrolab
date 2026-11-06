@@ -1,0 +1,52 @@
+"""Registro unificado de las 5 escuelas macroeconómicas y variantes de PAMPA-MacroLab v3.0."""
+
+from typing import Dict, List
+from core.base_model import BaseDSGEModel
+from .qpm_ar import QPMArgentinaModel, CrawlCepoModel, FTPLBimonetarioModel
+from .soe_multi_ar import SOEMultiSectorModel
+from .tank_ar import TANKArgentinaModel
+from .hank_lite_ar import HANKLiteBimonetarioModel
+from .pk_sfc_ar import PKSFCArgentinaModel
+
+
+def build_five_schools() -> List[BaseDSGEModel]:
+    """Devuelve las 5 escuelas canónicas especificadas en SPEC_TEORICA_AR.md."""
+    return [
+        QPMArgentinaModel(),
+        SOEMultiSectorModel(),
+        TANKArgentinaModel(),
+        HANKLiteBimonetarioModel(),
+        PKSFCArgentinaModel(),
+    ]
+
+
+def build_all_models_registry() -> Dict[str, BaseDSGEModel]:
+    """Devuelve el catálogo completo incluyendo las 3 variantes validadas de la Escuela 1."""
+    models = [
+        QPMArgentinaModel(),
+        SOEMultiSectorModel(),
+        TANKArgentinaModel(),
+        HANKLiteBimonetarioModel(),
+        PKSFCArgentinaModel(),
+        CrawlCepoModel(),
+        FTPLBimonetarioModel(),
+    ]
+    return {m.code: m for m in models}
+
+
+FIVE_SCHOOLS_LIST: List[BaseDSGEModel] = build_five_schools()
+MODEL_REGISTRY_V3: Dict[str, BaseDSGEModel] = build_all_models_registry()
+
+__all__ = [
+    "QPMArgentinaModel",
+    "CrawlCepoModel",
+    "FTPLBimonetarioModel",
+    "SOEMultiSectorModel",
+    "TANKArgentinaModel",
+    "HANKLiteBimonetarioModel",
+    "PKSFCArgentinaModel",
+    "FIVE_SCHOOLS_LIST",
+    "MODEL_REGISTRY_V3",
+    "build_five_schools",
+    "build_all_models_registry",
+]

@@ -1,0 +1,211 @@
+"""
+Escuela 1 (M1): Línea Base Nuevo-Keynesiana de Banca Central (QPM-AR / CRAWL-CEPO / FTPL).
+Preserva la estructura validada N=8 estados, M=7 observables en el contrato de Klein (2000).
+"""
+
+from typing import Dict, Tuple
+import numpy as np
+from core.base_model import BaseDSGEModel
+
+QPM_STATES = ["y_gap", "pi", "q_gap", "i_nom", "r_real", "embi", "fisc", "tot_ext"]
+QPM_STATE_LABELS = {
+    "y_gap": "Brecha del Producto (%)",
+    "pi": "Brecha de Inflación Anualizada (%)",
+    "q_gap": "Brecha TCR Multilateral (%)",
+    "i_nom": "Brecha Tasa Política Monetaria (% TNA)",
+    "r_real": "Brecha Tasa Real Ex-Ante (%)",
+    "embi": "Brecha Riesgo País EMBI (100 pb)",
+    "fisc": "Impulso Fiscal Primario (% PIB)",
+    "tot_ext": "Brecha Términos de Intercambio (%)",
+}
+QPM_OBS = ["pib_total", "ipc_total", "tcr", "tasa_bcra", "embi", "fisc_primario", "tot"]
+QPM_SHOCKS = ["eps_y", "eps_pi", "eps_q", "eps_i", "eps_embi", "eps_fisc", "eps_tot"]
+QPM_SHOCK_LABELS = {
+    "eps_y": "Shock Demanda Interna (IS)",
+    "eps_pi": "Shock Oferta / Costos (Phillips)",
+    "eps_q": "Shock Cambiario / Flujos (UIP)",
+    "eps_i": "Shock Política Monetaria (BCRA)",
+    "eps_embi": "Shock Riesgo Soberano (EMBI)",
+    "eps_fisc": "Shock Política Fiscal (Tesoro)",
+    "eps_tot": "Shock Términos de Intercambio",
+}
+
+
+class QPMArgentinaModel(BaseDSGEModel):
+    """M1a: Modelo de Proyección Trimestral QPM-AR (Estándar BCRA / BCRP / FMI)."""
+
+    def __init__(
+        self,
+        code: str = "QPM_AR",
+        school_id: str = "M1_QPM",
+        short_name: str = "1. QPM-AR (BCRA/FMI)",
+        name: str = "QPM-AR Vanguardia (Estándar BCRA / BCRP / FMI)",
+        description: str = (
+            "Economía pequeña y abierta Nuevo-Keynesiana con inercia inflacionaria, pass-through, "
+            "efecto hoja de balance, EMBI endógeno y regla híbrida de Taylor con miedo a flotar."
+        ),
+        color: str = "#2563eb",
+    ):
+        super().__init__(
+            code=code,
+            school_id=school_id,
+            short_name=short_name,
+            name=name,
+            description=description,
+            color=color,
+            state_names=QPM_STATES,
+            state_labels=QPM_STATE_LABELS,
+            obs_names=QPM_OBS,
+            shock_names=QPM_SHOCKS,
+            shock_labels=QPM_SHOCK_LABELS,
+        )
+
+    def build_structural_matrices(
+        self, p: Dict[str, float]
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        n, k = self.n_states, self.n_shocks
+        F = np.zeros((n, n))
+        G = np.zeros((n, n))
+        H = np.zeros((n, n))
+        M = np.zeros((n, k))
+
+        ay_sum = p["alpha_y_lag"] + p["alpha_y_lead"]
+        ay_lag = p["alpha_y_lag"] * (0.96 / ay_sum) if ay_sum > 0.96 else p["alpha_y_lag"]
+        ay_lead = p["alpha_y_lead"] * (0.96 / ay_sum) if ay_sum > 0.96 else p["alpha_y_lead"]
+
+        b_sum = p["beta_lag"] + p["beta_lead"]
+        b_lag = p["beta_lag"] * (0.97 / b_sum) if b_sum > 0.97 else p["beta_lag"]
+        b_lead = p["beta_lead"] * (0.97 / b_sum) if b_sum > 0.97 else p["beta_lead"]
+
+        # Ec 0: Curva IS Abierta
+        G[0, 0], F[0, 0], H[0, 0] = 1.0, -ay_lead, -ay_lag
+        G[0, 4], G[0, 2], G[0, 6], G[0, 7] = p["alpha_r"], -p["alpha_q"], -p["alpha_fisc"], -p["alpha_ext"]
+        M[0, 0] = -1.0
+
+        # Ec 1: Curva de Phillips Híbrida
+        G[1, 1], F[1, 1], H[1, 1] = 1.0, -b_lead, -b_lag
+        G[1, 0], G[1, 2], H[1, 2] = -p["kappa_y"], -p["kappa_q"], 0.5 * p["kappa_q"]
+        M[1, 1] = -1.0
+
+        # Ec 2: UIP Modificada con Prima Soberana
+        gq_lead = min(p["gamma_q_lead"], 0.85)
+        G[2, 2], F[2, 2], H[2, 2] = 1.0, -0.97 * gq_lead, -0.97 * (1.0 - gq_lead)
+        G[2, 4], G[2, 5] = p["gamma_r_diff"], -p["gamma_r_diff"]
+        M[2, 2] = -1.0
+
+        # Ec 3: Regla Monetaria Taylor + Miedo a Flotar
+        G[3, 3], H[3, 3] = 1.0, -p["rho_i"]
+        F[3, 1] = -(1.0 - p["rho_i"]) * p["phi_pi"]
+        G[3, 0] = -(1.0 - p["rho_i"]) * p["phi_y"]
+        G[3, 2] = -(1.0 - p["rho_i"]) * p["phi_q"]
+        M[3, 3] = -1.0
+
+        # Ec 4: Ecuación de Fisher
+        G[4, 4], G[4, 3], F[4, 1] = 1.0, -1.0, 1.0
+
+        # Ec 5: Riesgo Soberano Endógeno (EMBI)
+        G[5, 5], H[5, 5] = 1.0, -p["rho_embi"]
+        G[5, 6], G[5, 7] = -p["eta_fisc_embi"], p["eta_ext_embi"]
+        M[5, 4] = -1.0
+
+        # Ec 6: Regla Fiscal Primario
+        G[6, 6], H[6, 6], G[6, 0] = 1.0, -p["rho_fisc"], p["tau_auto"]
+        M[6, 5] = -1.0
+
+        # Ec 7: Sector Externo / Términos de Intercambio
+        G[7, 7], H[7, 7] = 1.0, -p["rho_ext"]
+        M[7, 6] = -1.0
+
+        Sigma_eps = np.diag([
+            p["sig_y"] ** 2,
+            p["sig_pi"] ** 2,
+            p["sig_q"] ** 2,
+            p["sig_i"] ** 2,
+            p["sig_embi"] ** 2,
+            p["sig_fisc"] ** 2,
+            p["sig_tot"] ** 2,
+        ])
+        return F, G, H, M, Sigma_eps
+
+    def measurement_matrix(
+        self, p: Dict[str, float], steady_state: Dict[str, float]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        Z = np.zeros((self.n_obs, self.n_states))
+        D = np.zeros(self.n_obs)
+
+        # 0: pib_total
+        D[0] = float(steady_state["pib_pot_growth"])
+        Z[0, 0] = 1.0
+        # 1: ipc_total
+        D[1] = float(steady_state["pi_meta"])
+        Z[1, 1] = 1.0
+        # 2: tcr
+        D[2] = float(steady_state["tcr_eq"])
+        Z[2, 2] = float(steady_state["tcr_eq"]) / 100.0
+        # 3: tasa_bcra
+        D[3] = float(steady_state["r_neutral"] + steady_state["pi_meta"])
+        Z[3, 3] = 1.0
+        # 4: embi
+        D[4] = float(steady_state["embi_eq"])
+        Z[4, 5] = 100.0
+        # 5: fisc_primario
+        D[5] = float(steady_state["superavit_eq"])
+        Z[5, 6] = -1.0
+        # 6: tot
+        D[6] = float(steady_state["tot_eq"])
+        Z[6, 7] = float(steady_state["tot_eq"]) / 100.0
+
+        return Z, D
+
+
+class CrawlCepoModel(QPMArgentinaModel):
+    """M1b: Variante QPM con Crawling-Peg Activo y Controles de Capital (Cepo)."""
+
+    def __init__(self):
+        super().__init__(
+            code="CRAWL_CEPO",
+            school_id="M1_QPM",
+            short_name="1b. QPM Crawl-Cepo",
+            name="QPM-AR Variante Crawling-Peg & Fricción Cambiaria (Cepo)",
+            description=(
+                "Variante de línea base con controles a la movilidad de capitales (UIP amortiguada), "
+                "alta inercia cambiaria-inflacionaria e intervención activa de tasa sobre el crawl."
+            ),
+            color="#0284c7",
+        )
+
+    def build_structural_matrices(self, p: Dict[str, float]):
+        p_cepo = {
+            **p,
+            "beta_lag": min(0.68, p["beta_lag"] + 0.12),
+            "beta_lead": max(0.26, p["beta_lead"] - 0.12),
+            "gamma_q_lead": 0.42,
+            "gamma_r_diff": 0.22,
+            "phi_q": min(0.45, p["phi_q"] * 1.5),
+            "alpha_q": min(-0.12, p["alpha_q"] - 0.06),
+        }
+        return super().build_structural_matrices(p_cepo)
+
+
+class FTPLBimonetarioModel(QPMArgentinaModel):
+    """M1c: Variante FTPL de Dominancia Fiscal y Presión Cambiaria Soberana."""
+
+    def __init__(self):
+        super().__init__(
+            code="FTPL_AR",
+            school_id="M1_QPM",
+            short_name="1c. FTPL Dominancia Fiscal",
+            name="FTPL-AR Dominancia Fiscal & Bimonetarismo",
+            description=(
+                "Variante con presión directa del déficit fiscal sobre inflación (señoreaje / expectativas "
+                "fiscales), sensibilidad amplificada del tipo de cambio al EMBI y hoja de balance."
+            ),
+            color="#4f46e5",
+        )
+
+    def build_structural_matrices(self, p: Dict[str, float]):
+        F, G, H, M, Sigma_eps = super().build_structural_matrices(p)
+        G[1, 6] = -0.28 * p["eta_fisc_embi"]
+        G[2, 5] = -1.25 * p["gamma_r_diff"]
+        G[2, 6] = -0.16
+        return F, G, H, M, Sigma_eps
