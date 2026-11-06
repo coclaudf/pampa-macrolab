@@ -82,36 +82,46 @@ class SOEMultiSectorModel(BaseDSGEModel):
         ay_lag = p["alpha_y_lag"] * (0.95 / ay_sum) if ay_sum > 0.95 else p["alpha_y_lag"]
         ay_lead = p["alpha_y_lead"] * (0.95 / ay_sum) if ay_sum > 0.95 else p["alpha_y_lead"]
 
-        b_sum = p["beta_lag"] + p["beta_lead"]
-        b_lag = p["beta_lag"] * (0.96 / b_sum) if b_sum > 0.96 else p["beta_lag"]
-        b_lead = p["beta_lead"] * (0.96 / b_sum) if b_sum > 0.96 else p["beta_lead"]
+        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.85))
+        b_lead = float(np.clip(p["beta_lead"], 0.05, max(0.08, 0.96 - b_lag)))
+
+        w_b = float(np.clip(p.get("omega_brecha_pt", 0.28), 0.05, 0.65))
+        kappa_b = float(p.get("kappa_b", 0.18))
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.85)
+        imp_dom_coeff = max(0.18 * elas_imp, float(p.get("mu_imp_dom", 0.38)))
+        theta_qf = float(p.get("theta_qf", 0.10))
 
         # Ec 0: Identidad PIB Total: y_gap = omega * y_prim + (1 - omega) * y_dom
         G[0, 0] = 1.0
         G[0, 1] = -omega
         G[0, 2] = -(1.0 - omega)
 
-        # Ec 1: Oferta Primaria Exportadora (insensible a tasa en pesos, sensible a TdI y TCR)
+        # Ec 1: Oferta Primaria Exportadora (rezago biológico/extractivo al TCR y respuesta a TdI)
         G[1, 1] = 1.0
-        H[1, 1] = -0.58
+        H[1, 1] = -0.56
         G[1, 9] = -p.get("theta_tot_prim", 0.36)
-        G[1, 4] = -0.14
-        M[1, 1] = -1.0  # eps_agro
+        G[1, 4] = -0.04
+        H[1, 4] = -0.14  # respuesta de cosecha/extracción con rezago al TCR competitivo
+        M[1, 1] = -1.0   # eps_agro
 
-        # Ec 2: Demanda Doméstica No Transable (sensible a tasa real, impulso fiscal y hoja de balance TCR)
+        # Ec 2: Demanda Doméstica No Transable (contractiva de corto plazo ante salto cambiario — Díaz-Alejandro)
+        dom_q_drag = max(0.16, 0.12 - 0.8 * min(float(p["alpha_q"]), 0.0))
         G[2, 2] = 1.0
         F[2, 2] = -ay_lead
         H[2, 2] = -ay_lag
         G[2, 6] = 1.20 * p["alpha_r"]      # -1.20*alpha_r * r_real
         G[2, 8] = -1.15 * p["alpha_fisc"]  # +1.15*alpha_fisc * fisc
-        G[2, 4] = 0.10                     # -0.10 * q_gap (costo reposición / salario local)
+        G[2, 4] = dom_q_drag               # contracción inmediata por costo reposición y licuación urbana
         G[2, 1] = -0.08                    # derrame moderado de renta primaria hacia servicios locales
         M[2, 0] = -1.0                     # eps_y
 
-        # Ec 3: Curva de Phillips con presión de demanda no transable y precios externos
+        # Ec 3: Curva de Phillips con inercia >= 0.45 y pass-through ponderado oficial + tensión cambiaria
+        pt_off = (1.0 - 0.35 * w_b) * p["kappa_q"]
+        pt_gap = 0.85 * w_b * kappa_b
         G[3, 3], F[3, 3], H[3, 3] = 1.0, -b_lead, -b_lag
         G[3, 2] = -p["kappa_y"]
-        G[3, 4], H[3, 4] = -p["kappa_q"], 0.45 * p["kappa_q"]
+        G[3, 4], H[3, 4] = -pt_off, 0.45 * pt_off
+        G[3, 7], H[3, 7] = -pt_gap, 0.45 * pt_gap
         G[3, 9] = -0.05
         M[3, 2] = -1.0  # eps_pi
 
@@ -120,7 +130,7 @@ class SOEMultiSectorModel(BaseDSGEModel):
         G[4, 4], F[4, 4], H[4, 4] = 1.0, -0.96 * gq_lead, -0.96 * (1.0 - gq_lead)
         G[4, 6] = p["gamma_r_diff"]
         G[4, 7] = -p["gamma_r_diff"]
-        G[4, 10] = 0.12  # -0.12 * res_var (superávit externo aprecia / estabiliza TCR)
+        G[4, 10] = 0.12  # -0.12 * res_var (superávit externo estabiliza TCR)
         M[4, 3] = -1.0   # eps_q
 
         # Ec 5: Regla de Taylor BCRA
@@ -140,23 +150,27 @@ class SOEMultiSectorModel(BaseDSGEModel):
         G[7, 10] = p.get("eta_res_embi", 0.30)  # -eta_res_embi * res_var
         M[7, 5] = -1.0  # eps_embi
 
-        # Ec 8: Regla Fiscal con recaudación por derechos de exportación / energía
+        # Ec 8: Restricción Fiscal + Cuasifiscal con recaudación primaria y carga de pasivos BCRA
         G[8, 8], H[8, 8] = 1.0, -p["rho_fisc"]
         G[8, 0] = p["tau_auto"]
         G[8, 1] = 0.06
+        H[8, 5] = -0.55 * theta_qf
+        H[8, 3] = 0.55 * theta_qf
         M[8, 6] = -1.0  # eps_fisc
 
         # Ec 9: Términos de Intercambio
         G[9, 9], H[9, 9] = 1.0, -p["rho_ext"]
         M[9, 7] = -1.0  # eps_tot
 
-        # Ec 10: Acumulación de Reservas Netas: superávit comercial (y_prim - mu*y_dom + phi_q*q + tot)
+        # Ec 10: Cierre Estricto de Balanza de Pagos (delta_nfa = res_var con elas_imp_y > 1.8)
         G[10, 10], H[10, 10] = 1.0, -0.35
-        G[10, 1] = -0.26                        # +0.26 * y_prim (exportaciones primarias)
-        G[10, 2] = p.get("mu_imp_dom", 0.28)    # -mu_imp * y_dom (importaciones elásticas al PIB interno)
-        G[10, 4] = -0.14                        # +0.14 * q_gap
-        G[10, 9] = -0.16                        # +0.16 * tot_ext
-        M[10, 8] = -1.0                         # eps_res
+        G[10, 1] = -0.28            # +0.28 * y_prim (exportaciones agro/energía/minería)
+        G[10, 2] = imp_dom_coeff    # -s_M * elas_imp_y * y_dom (importaciones elásticas > 1.8)
+        G[10, 4] = -0.06            # +0.06 * q_gap (ajuste comercial cambiario curva J de corto plazo)
+        G[10, 9] = -0.18            # +0.18 * tot_ext (efecto precio exportador)
+        G[10, 7] = 0.16             # -0.16 * embi (salida neta en cuenta financiera)
+        G[10, 8] = 0.24             # -0.24 * fisc (drenaje directo por déficit gemelo)
+        M[10, 8] = -1.0             # eps_res
 
         Sigma_eps = np.diag([
             p["sig_y"] ** 2,

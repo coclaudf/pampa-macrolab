@@ -16,13 +16,17 @@ if ROOT_DIR not in sys.path:
 
 from core import (
     DEFAULT_PARAMS,
+    KEY_OUTPUT_CODES,
     SCENARIOS_2026Q4_2028Q4,
     STEADY_STATE_DEFAULTS,
+    check_stability,
     forecast_fanchart,
     run_bayesian_map_and_mcmc,
     run_comparative_forecasts,
     run_kalman_filter,
     run_school_tournament,
+    run_stress_tests,
+    run_suite_diagnostics,
 )
 from data import (
     MASTER_COLUMNS,
@@ -89,7 +93,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertGreaterEqual(len(distinct_n), 3)
         self.assertGreaterEqual(len(distinct_m), 3)
 
-        # Las 5 escuelas principales deben cumplir determinancia exacta Blanchard-Kahn
+        # Las 5 escuelas principales deben cumplir determinancia exacta Blanchard-Kahn / Lyapunov
         for school in FIVE_SCHOOLS_LIST:
             sol_s = school.solve(DEFAULT_PARAMS)
             self.assertEqual(sol_s["bk_code"], "OK", f"Escuela {school.code} no determinada en base")
@@ -117,6 +121,13 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertEqual(fc["mean_obs"].shape, (9, school.n_obs))
             self.assertEqual(fc["mean_all_obs"].shape, (9, 14))
             self.assertFalse(fc["df_mean_all"].isna().any().any())
+
+            # Verificar proyección unificada de las 6 variables clave + alias canónicos
+            key_proj = school.project_key_outputs(fc["mean_states"], DEFAULT_PARAMS, STEADY_STATE_DEFAULTS)
+            for k_code in KEY_OUTPUT_CODES + ["y_gap", "reservas_usd"]:
+                self.assertIn(k_code, key_proj)
+                self.assertEqual(key_proj[k_code].shape, (9,))
+                self.assertTrue(np.all(np.isfinite(key_proj[k_code])))
 
     def test_05_comparative_scenarios_2026q4_2028q4(self):
         for sc_key, scenario in SCENARIOS_2026Q4_2028Q4.items():
@@ -182,6 +193,59 @@ class TestPampaMacroLabV3(unittest.TestCase):
         )
         self.assertTrue(np.isfinite(res["laplace_mdd"]))
         self.assertEqual(len(res["summary"]), 2)
+
+    def test_08_stability_and_stress_tests_all_five_schools(self):
+        suite = run_suite_diagnostics(
+            models=FIVE_SCHOOLS_LIST,
+            params=DEFAULT_PARAMS,
+            steady_state=STEADY_STATE_DEFAULTS,
+            horizon=8,
+        )
+        self.assertEqual(len(suite["df_stability"]), 5)
+        self.assertEqual(len(suite["df_stress"]), 5)
+
+        for school in FIVE_SCHOOLS_LIST:
+            st_res = suite["by_school"][school.code]["stability"]
+            sr_res = suite["by_school"][school.code]["stress"]
+
+            self.assertTrue(st_res["stable"], f"Inestabilidad en {school.code}: {st_res['warnings']}")
+            self.assertEqual(st_res["status"], "PASS")
+            self.assertEqual(len(st_res["warnings"]), 0)
+            self.assertTrue(st_res["lyapunov_satisfied"])
+            self.assertLess(st_res["spectral_radius"], 0.96)
+
+            if school.code == "PK_SFC":
+                self.assertEqual(st_res["paradigm"], "PK_SFC")
+                self.assertLess(st_res["spectral_radius"], 0.88)
+            else:
+                self.assertEqual(st_res["paradigm"], "DSGE")
+                self.assertTrue(st_res["bk_satisfied"])
+                self.assertEqual(st_res["n_stable"], st_res["n_states"])
+
+            self.assertTrue(
+                sr_res["all_passed"],
+                f"Falló stress-test en {school.code}: "
+                + "; ".join(v["explanation"] for v in sr_res["tests"].values()),
+            )
+            for sh_key in ["fx_jump_10", "rate_hike_500bp", "fiscal_exp_15gdp"]:
+                self.assertEqual(sr_res["tests"][sh_key]["status"], "PASS")
+                self.assertTrue(sr_res["tests"][sh_key]["passed"])
+                for k_code in KEY_OUTPUT_CODES:
+                    self.assertEqual(sr_res["tests"][sh_key]["irf_key"][k_code].shape, (8,))
+
+    def test_09_diagnostics_detect_anomalies_and_violations(self):
+        qpm = MODEL_REGISTRY_V3["QPM_AR"]
+        # Violación deliberada de cota de inercia e indeterminancia monetaria
+        bad_params = {**DEFAULT_PARAMS, "beta_lag": 0.20, "elas_imp_y": 1.20}
+        st_bad = check_stability(qpm, bad_params)
+        self.assertFalse(st_bad["stable"])
+        self.assertGreaterEqual(len(st_bad["warnings"]), 2)
+
+        # Violación deliberada de devaluación expansiva (alpha_q > 0 grande) debe fallar Shock 1
+        exp_deval_params = {**DEFAULT_PARAMS, "alpha_q": 0.45}
+        sr_bad = run_stress_tests(qpm, exp_deval_params, STEADY_STATE_DEFAULTS, horizon=8)
+        self.assertEqual(sr_bad["tests"]["fx_jump_10"]["status"], "FAIL")
+        self.assertFalse(sr_bad["all_passed"])
 
 
 if __name__ == "__main__":

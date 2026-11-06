@@ -73,23 +73,34 @@ class QPMArgentinaModel(BaseDSGEModel):
         ay_lag = p["alpha_y_lag"] * (0.96 / ay_sum) if ay_sum > 0.96 else p["alpha_y_lag"]
         ay_lead = p["alpha_y_lead"] * (0.96 / ay_sum) if ay_sum > 0.96 else p["alpha_y_lead"]
 
-        b_sum = p["beta_lag"] + p["beta_lead"]
-        b_lag = p["beta_lag"] * (0.97 / b_sum) if b_sum > 0.97 else p["beta_lag"]
-        b_lead = p["beta_lead"] * (0.97 / b_sum) if b_sum > 0.97 else p["beta_lead"]
+        # Cota empírica mínima de inercia inflacionaria argentina (beta_lag >= 0.45)
+        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.85))
+        b_lead = float(np.clip(p["beta_lead"], 0.05, max(0.08, 0.94 - b_lag)))
 
-        # Ec 0: Curva IS Abierta
+        w_b = float(np.clip(p.get("omega_brecha_pt", 0.28), 0.05, 0.65))
+        kappa_b = float(p.get("kappa_b", 0.18))
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.85)
+        s_m_bop = 0.18 * elas_imp
+        theta_qf = float(p.get("theta_qf", 0.10))
+
+        # Ec 0: Curva IS Abierta (Céspedes-Chang-Velasco: contracción en impacto y recomposición gradual)
         G[0, 0], F[0, 0], H[0, 0] = 1.0, -ay_lead, -ay_lag
         G[0, 4], G[0, 2], G[0, 6], G[0, 7] = p["alpha_r"], -p["alpha_q"], -p["alpha_fisc"], -p["alpha_ext"]
+        H[0, 2] = 0.65 * min(float(p["alpha_q"]), 0.0)
         M[0, 0] = -1.0
 
-        # Ec 1: Curva de Phillips Híbrida
+        # Ec 1: Curva de Phillips Híbrida con inercia >= 0.45 y pass-through ponderado oficial + tensión cambiaria
+        pt_off = (1.0 - 0.35 * w_b) * p["kappa_q"]
+        pt_gap = 0.85 * w_b * kappa_b
         G[1, 1], F[1, 1], H[1, 1] = 1.0, -b_lead, -b_lag
-        G[1, 0], G[1, 2], H[1, 2] = -p["kappa_y"], -p["kappa_q"], 0.5 * p["kappa_q"]
+        G[1, 0] = -p["kappa_y"]
+        G[1, 2], H[1, 2] = -pt_off, 0.45 * pt_off
+        G[1, 5], H[1, 5] = -pt_gap, 0.45 * pt_gap
         M[1, 1] = -1.0
 
         # Ec 2: UIP Modificada con Prima Soberana
-        gq_lead = min(p["gamma_q_lead"], 0.85)
-        G[2, 2], F[2, 2], H[2, 2] = 1.0, -0.97 * gq_lead, -0.97 * (1.0 - gq_lead)
+        gq_lead = float(np.clip(p["gamma_q_lead"], 0.52, 0.85))
+        G[2, 2], F[2, 2], H[2, 2] = 1.0, -0.96 * gq_lead, -0.96 * (1.0 - gq_lead)
         G[2, 4], G[2, 5] = p["gamma_r_diff"], -p["gamma_r_diff"]
         M[2, 2] = -1.0
 
@@ -103,13 +114,16 @@ class QPMArgentinaModel(BaseDSGEModel):
         # Ec 4: Ecuación de Fisher
         G[4, 4], G[4, 3], F[4, 1] = 1.0, -1.0, 1.0
 
-        # Ec 5: Riesgo Soberano Endógeno (EMBI)
+        # Ec 5: Riesgo Soberano Endógeno (EMBI) sensible a déficit y drenaje externo BoP (elas_imp_y > 1.8)
         G[5, 5], H[5, 5] = 1.0, -p["rho_embi"]
         G[5, 6], G[5, 7] = -p["eta_fisc_embi"], p["eta_ext_embi"]
+        G[5, 0] = -0.14 * s_m_bop
         M[5, 4] = -1.0
 
-        # Ec 6: Regla Fiscal Primario
+        # Ec 6: Restricción Fiscal + Cuasifiscal Consolidada (costo devengado i_{t-1} - pi_{t-1})
         G[6, 6], H[6, 6], G[6, 0] = 1.0, -p["rho_fisc"], p["tau_auto"]
+        H[6, 3] = -0.55 * theta_qf
+        H[6, 1] = 0.55 * theta_qf
         M[6, 5] = -1.0
 
         # Ec 7: Sector Externo / Términos de Intercambio
@@ -177,11 +191,11 @@ class CrawlCepoModel(QPMArgentinaModel):
     def build_structural_matrices(self, p: Dict[str, float]):
         p_cepo = {
             **p,
-            "beta_lag": min(0.68, p["beta_lag"] + 0.12),
-            "beta_lead": max(0.26, p["beta_lead"] - 0.12),
-            "gamma_q_lead": 0.42,
+            "beta_lag": min(0.52, max(0.47, p["beta_lag"] + 0.02)),
+            "beta_lead": max(0.40, p["beta_lead"] - 0.02),
+            "gamma_q_lead": 0.54,
             "gamma_r_diff": 0.22,
-            "phi_q": min(0.45, p["phi_q"] * 1.5),
+            "phi_q": min(0.38, p["phi_q"] * 1.35),
             "alpha_q": min(-0.12, p["alpha_q"] - 0.06),
         }
         return super().build_structural_matrices(p_cepo)
@@ -205,7 +219,7 @@ class FTPLBimonetarioModel(QPMArgentinaModel):
 
     def build_structural_matrices(self, p: Dict[str, float]):
         F, G, H, M, Sigma_eps = super().build_structural_matrices(p)
-        G[1, 6] = -0.28 * p["eta_fisc_embi"]
-        G[2, 5] = -1.25 * p["gamma_r_diff"]
-        G[2, 6] = -0.16
+        G[1, 6] = -0.18 * p["eta_fisc_embi"]
+        G[2, 5] = -1.12 * p["gamma_r_diff"]
+        G[2, 6] = -0.08
         return F, G, H, M, Sigma_eps

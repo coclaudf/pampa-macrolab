@@ -23,6 +23,7 @@ import streamlit as st
 from core import (
     CANONICAL_SHOCK_CHANNELS,
     DEFAULT_PARAMS,
+    KEY_OUTPUT_SPECS,
     PARAMETER_CATALOG,
     PARAM_SPEC_MAP,
     REGIME_PRESETS,
@@ -35,6 +36,7 @@ from core import (
     run_comparative_forecasts,
     run_kalman_filter,
     run_school_tournament,
+    run_suite_diagnostics,
 )
 from data import (
     MASTER_COLUMNS,
@@ -75,6 +77,8 @@ st.markdown(
     .stMetric { background-color: #ffffff; border: 1px solid #e2e8f0; padding: 11px 14px; border-radius: 10px; }
     .badge-ok { background-color: #dcfce7; color: #166534; padding: 4px 10px; border-radius: 14px; font-size: 0.82rem; font-weight: 600; display: inline-block; }
     .badge-warn { background-color: #fef9c3; color: #854d0e; padding: 4px 10px; border-radius: 14px; font-size: 0.82rem; font-weight: 600; display: inline-block; }
+    .badge-fail { background-color: #fee2e2; color: #991b1b; padding: 4px 10px; border-radius: 14px; font-size: 0.82rem; font-weight: 600; display: inline-block; }
+    .diag-card { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
     .scenario-banner { background-color: #ffffff; border-left: 5px solid #2563eb; padding: 14px 18px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 12px; }
     .school-pill { padding: 3px 9px; border-radius: 12px; color: #ffffff; font-size: 0.78rem; font-weight: 600; margin-right: 5px; display: inline-block; }
     </style>
@@ -107,6 +111,39 @@ def generate_default_priors_df() -> pd.DataFrame:
         }
         for p in PARAMETER_CATALOG
     ])
+
+
+def _sanitize_params_and_priors(
+    raw_params: Dict[str, float], saved_priors_records: List[Dict]
+) -> Tuple[Dict[str, float], pd.DataFrame]:
+    merged_p = {**DEFAULT_PARAMS, **(raw_params or {})}
+    for ps in PARAMETER_CATALOG:
+        merged_p[ps.code] = float(np.clip(merged_p.get(ps.code, ps.default), ps.min_val, ps.max_val))
+
+    default_df = generate_default_priors_df()
+    if not saved_priors_records:
+        return merged_p, default_df
+    saved_map = {str(r.get("codigo")): r for r in saved_priors_records if "codigo" in r}
+    rows = []
+    for _, base_r in default_df.iterrows():
+        code = str(base_r["codigo"])
+        if code in saved_map:
+            sr = saved_map[code]
+            mn_v, mx_v = float(base_r["minimo"]), float(base_r["maximo"])
+            rows.append({
+                "estimar": bool(sr.get("estimar", base_r["estimar"])),
+                "codigo": code,
+                "nombre": str(base_r["nombre"]),
+                "bloque": str(base_r["bloque"]),
+                "distribucion": str(sr.get("distribucion", base_r["distribucion"])),
+                "media_prior": float(np.clip(float(sr.get("media_prior", base_r["media_prior"])), mn_v, mx_v)),
+                "std_prior": max(0.01, float(sr.get("std_prior", base_r["std_prior"]))),
+                "minimo": mn_v,
+                "maximo": mx_v,
+            })
+        else:
+            rows.append(base_r.to_dict())
+    return merged_p, pd.DataFrame(rows)
 
 
 def save_v3_state() -> None:
@@ -147,11 +184,12 @@ def init_v3_state() -> None:
                 if saved.get("active_scenario") in SCENARIOS_2026Q4_2028Q4
                 else "salida_cepo"
             )
-            st.session_state["params"] = {**DEFAULT_PARAMS, **saved.get("params", {})}
-            st.session_state["steady_state"] = {**STEADY_STATE_DEFAULTS, **saved.get("steady_state", {})}
-            st.session_state["df_priors"] = (
-                pd.DataFrame(saved["priors_config"]) if "priors_config" in saved else default_priors
+            clean_p, clean_priors = _sanitize_params_and_priors(
+                saved.get("params", {}), saved.get("priors_config", [])
             )
+            st.session_state["params"] = clean_p
+            st.session_state["steady_state"] = {**STEADY_STATE_DEFAULTS, **saved.get("steady_state", {})}
+            st.session_state["df_priors"] = clean_priors
         except Exception:
             st.session_state["selected_schools"] = default_school_codes
             st.session_state["active_scenario"] = "salida_cepo"
@@ -327,6 +365,13 @@ comp_forecast = run_comparative_forecasts(
     model_weights=bma_weights_active,
 )
 
+suite_diag = run_suite_diagnostics(
+    models=active_models,
+    params=st.session_state["params"],
+    steady_state=st.session_state["steady_state"],
+    horizon=8,
+)
+
 # ------------------------------------------------------------------------------
 # 5. CABECERA EJECUTIVA Y DIAGNÓSTICO ESPECTRAL MULTI-ESCUELA
 # ------------------------------------------------------------------------------
@@ -340,10 +385,15 @@ pills_html = "".join([
     f'<span class="school-pill" style="background-color:{m.color};">{m.short_name} (N={m.n_states}, M={m.n_obs})</span>'
     for m in active_models
 ])
-n_ok = sum(1 for c in comp_forecast["schools"].values() if c["solution"]["bk_code"] == "OK")
-badge_cls = "badge-ok" if n_ok == len(active_models) else "badge-warn"
+n_stab_ok = sum(1 for d in suite_diag["by_school"].values() if d["stability"]["stable"])
+n_stress_ok = sum(1 for d in suite_diag["by_school"].values() if d["stress"]["all_passed"])
+stab_cls = "badge-ok" if n_stab_ok == len(active_models) else "badge-warn"
+stress_cls = "badge-ok" if n_stress_ok == len(active_models) else "badge-warn"
 st.markdown(
-    f'<div style="margin-bottom:10px;"><span class="{badge_cls}">Klein QZ Determinados: {n_ok}/{len(active_models)} escuelas</span> &nbsp; {pills_html}</div>',
+    f'<div style="margin-bottom:10px;">'
+    f'<span class="{stab_cls}">Estabilidad BK / Lyapunov: {n_stab_ok}/{len(active_models)} escuelas</span> &nbsp; '
+    f'<span class="{stress_cls}">Stress-Testing 3/3: {n_stress_ok}/{len(active_models)} escuelas</span> &nbsp; '
+    f'{pills_html}</div>',
     unsafe_allow_html=True,
 )
 
@@ -385,7 +435,7 @@ if cons_df is not None and len(cons_df) >= 1:
     )
 
 # ------------------------------------------------------------------------------
-# 6. NAVEGACIÓN PRINCIPAL EN 7 PESTAÑAS MODULARES
+# 6. NAVEGACIÓN PRINCIPAL EN 8 PESTAÑAS MODULARES
 # ------------------------------------------------------------------------------
 tabs = st.tabs([
     f"🔭 1. Proyecciones Comparadas ({fut_quarters[0]}–{end_q_horizon})",
@@ -394,7 +444,8 @@ tabs = st.tabs([
     "🔍 4. Filtro de Kalman Adaptativo",
     "🧬 5. Estimación Bayesiana (MAP & MCMC)",
     "🏆 6. Torneo de Modelos y Combinación BMA",
-    "📘 7. Especificación Matemática v3.0",
+    "🛡️ 7. Diagnóstico y Confiabilidad Teórica",
+    "📘 8. Especificación Matemática v3.0",
 ])
 
 # ==============================================================================
@@ -784,16 +835,17 @@ with tabs[2]:
         changed_p = False
         for idx_p, ps in enumerate(b_params):
             with sl_cols[idx_p % 2]:
+                cur_val = float(np.clip(st.session_state["params"].get(ps.code, ps.default), ps.min_val, ps.max_val))
                 nv = st.slider(
                     f"{ps.name} (`{ps.code}`)",
                     float(ps.min_val),
                     float(ps.max_val),
-                    float(st.session_state["params"][ps.code]),
+                    cur_val,
                     float(ps.step),
                     help=ps.help_text,
                     key=f"v3_sl_{ps.code}",
                 )
-                if abs(nv - st.session_state["params"][ps.code]) > 1e-6:
+                if abs(nv - st.session_state["params"].get(ps.code, ps.default)) > 1e-6:
                     st.session_state["params"][ps.code] = nv
                     changed_p = True
 
@@ -1206,26 +1258,166 @@ with tabs[5]:
 
 
 # ==============================================================================
-# PESTAÑA 7: ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA (SPEC_TEORICA_AR.md)
+# PESTAÑA 7: DIAGNÓSTICO ESPECTRAL Y CONFIABILIDAD TEÓRICA (core/diagnostics.py)
 # ==============================================================================
 with tabs[6]:
-    st.subheader("📘 Contrato Matemático y Ecuaciones de las 5 Escuelas (PAMPA-MacroLab v3.0)")
-    st.markdown("#### 1. Forma Canónica de Espacio de Estados (Klein, 2000) y Ecuación de Medida Adaptativa")
+    st.subheader("🛡️ Diagnóstico Espectral, Consistencia Contable y Stress-Testing Macroeconómico")
+    st.caption(
+        "Audita en tiempo real la condición de punto de silla de Blanchard-Kahn (escuelas DSGE), "
+        "la estabilidad espectral de Lyapunov (escuela PK-SFC), las cotas empíricas argentinas "
+        "y la respuesta dinámica ante 3 shocks estructurales estandarizados a 8 trimestres."
+    )
+
+    # 1) Semáforo de Estabilidad por Escuela Económica
+    st.markdown("#### 1. Semáforo de Estabilidad Espectral y Determinancia (`check_stability`)")
+    sem_cols = st.columns(max(1, len(active_models)))
+    any_warning = False
+    for idx_m, mdl in enumerate(active_models):
+        st_info = suite_diag["by_school"][mdl.code]["stability"]
+        b_cls = (
+            "badge-ok"
+            if st_info["status"] == "PASS"
+            else ("badge-warn" if st_info["status"] == "WARN" else "badge-fail")
+        )
+        if st_info["warnings"]:
+            any_warning = True
+        with sem_cols[idx_m]:
+            st.markdown(
+                f'<div class="diag-card" style="border-top: 4px solid {mdl.color};">'
+                f'<div style="font-weight:700; font-size:0.95rem; color:#0f172a; margin-bottom:6px;">{mdl.short_name}</div>'
+                f'<div style="margin-bottom:6px;"><span class="{b_cls}">{st_info["semaphore"]}</span></div>'
+                f'<div style="font-size:0.80rem; color:#334155;">'
+                f'<b>Paradigma:</b> {st_info["paradigm"]}<br>'
+                f'<b>Raíces ≤ 1:</b> {st_info["n_stable"]} / {st_info["n_states"]}<br>'
+                f'<b>Radio ρ(P):</b> {st_info["spectral_radius"]:.4f}<br>'
+                f'<b>Lyapunov Σ≥0:</b> {"Sí" if st_info["lyapunov_satisfied"] else "No"}'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+
+    st.dataframe(suite_diag["df_stability"], use_container_width=True, hide_index=True)
+
+    if any_warning:
+        for mdl in active_models:
+            st_info = suite_diag["by_school"][mdl.code]["stability"]
+            for w_msg in st_info["warnings"]:
+                if st_info["status"] == "FAIL":
+                    st.error(f"**{mdl.short_name}**: {w_msg}")
+                else:
+                    st.warning(f"**{mdl.short_name}**: {w_msg}")
+    else:
+        st.success(
+            "✅ Todas las escuelas activas verifican determinancia exacta Blanchard-Kahn / estabilidad de Lyapunov "
+            "y cumplen las cotas empíricas de inercia inflacionaria (≥ 0.45) y elasticidad de importaciones (> 1.8)."
+        )
+
+    st.divider()
+
+    # 2) Resultados del Stress-Testing Estandarizado (3 Shocks a 8 Trimestres)
+    st.markdown("#### 2. Stress-Testing Macroeconómico Estandarizado (`run_stress_tests`, H = 8 Trimestres)")
+    st.dataframe(suite_diag["df_stress"], use_container_width=True, hide_index=True)
+
+    with st.expander("🔎 Ver Dictamen Económico Detallado por Escuela y Shock (PASS / FAIL)", expanded=False):
+        for mdl in active_models:
+            sr_info = suite_diag["by_school"][mdl.code]["stress"]
+            ov_icon = "✅" if sr_info["all_passed"] else "❌"
+            st.markdown(f"**{ov_icon} {mdl.name} (`{mdl.code}`)**")
+            for sh_key in ["fx_jump_10", "rate_hike_500bp", "fiscal_exp_15gdp"]:
+                t_item = sr_info["tests"][sh_key]
+                badge_t = "badge-ok" if t_item["passed"] else "badge-fail"
+                st.markdown(
+                    f'<div style="margin:4px 0 8px 8px; font-size:0.88rem;">'
+                    f'<span class="{badge_t}">{t_item["status"]}</span> '
+                    f'<b>{t_item["title"]}:</b> {t_item["explanation"]}</div>',
+                    unsafe_allow_html=True,
+                )
+
+    st.divider()
+
+    # 3) Gráfico Comparativo de IRFs sobre las 6 Variables Clave Unificadas (Default: Shock Cambiario +10%)
+    st.markdown("#### 3. Respuesta Impulso-Respuesta Comparada sobre las 6 Variables Clave Unificadas")
+    shock_selector_options = {
+        "fx_jump_10": "Shock 1: Salto Cambiario / Crawl (+10%) — Efecto Díaz-Alejandro / Krugman-Taylor",
+        "rate_hike_500bp": "Shock 2: Suba de Tasa de Política Monetaria (+500 pb) — Costo en Actividad",
+        "fiscal_exp_15gdp": "Shock 3: Expansión de Gasto Público Primario (+1.5% PIB) — Restricción Externa BoP",
+    }
+    diag_shock_sel = st.selectbox(
+        "Seleccionar Escenario de Stress-Test para Comparar IRFs (T+1 a T+8):",
+        options=list(shock_selector_options.keys()),
+        index=0,
+        format_func=lambda k: shock_selector_options[k],
+    )
+
+    fig_stress_irf = make_subplots(
+        rows=2,
+        cols=3,
+        subplot_titles=[f"{sp['label']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS],
+        vertical_spacing=0.15,
+        horizontal_spacing=0.06,
+    )
+    t_stress = [f"T+{h}" for h in range(1, 9)]
+
+    for mdl in active_models:
+        sr_info = suite_diag["by_school"][mdl.code]["stress"]
+        irf_key_dict = sr_info["tests"][diag_shock_sel]["irf_key"]
+        for idx_sp, sp in enumerate(KEY_OUTPUT_SPECS):
+            r_i, c_i = (idx_sp // 3) + 1, (idx_sp % 3) + 1
+            y_vec = np.asarray(irf_key_dict[sp["key"]], dtype=float)
+            fig_stress_irf.add_trace(
+                go.Scatter(
+                    x=t_stress,
+                    y=y_vec,
+                    mode="lines+markers",
+                    name=mdl.short_name,
+                    line=dict(color=mdl.color, width=2.6),
+                    marker=dict(size=6),
+                    showlegend=(idx_sp == 0),
+                ),
+                row=r_i,
+                col=c_i,
+            )
+
+    for idx_sp in range(len(KEY_OUTPUT_SPECS)):
+        fig_stress_irf.add_hline(
+            y=0.0, line_dash="dot", line_color="#94a3b8", row=(idx_sp // 3) + 1, col=(idx_sp % 3) + 1
+        )
+
+    fig_stress_irf.update_layout(
+        height=540,
+        title=f"IRFs Estandarizadas (Desvíos respecto al Equilibrio): {shock_selector_options[diag_shock_sel]}",
+        template="plotly_white",
+        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
+        margin=dict(l=25, r=25, t=80, b=25),
+    )
+    st.plotly_chart(fig_stress_irf, use_container_width=True)
+
+
+# ==============================================================================
+# PESTAÑA 8: ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA (SPEC_TEORICA_AR.md)
+# ==============================================================================
+with tabs[7]:
+    st.subheader("📘 Contrato Matemático, Identidades Contables y Ecuaciones (PAMPA-MacroLab v3.0)")
+    st.markdown(r"#### 1. Forma Canónica de Espacio de Estados (Klein, 2000) y Salidas Clave Unificadas")
     st.latex(r"F \mathbb{E}_t[z_{t+1}] + G z_t + H z_{t-1} + M \varepsilon_t = 0 \quad \Longrightarrow \quad z_t = P z_{t-1} + Q \varepsilon_t, \quad z_t \in \mathbb{R}^N")
-    st.latex(r"Y_t = D + Z z_t + v_t, \quad Z \in \mathbb{R}^{M \times N}, \quad v_t \sim \mathcal{N}(0, R)")
+    st.latex(r"Y_t^{\text{key}} = \big[\,\text{y\_growth}_t,\;\text{pi\_anual}_t,\;\text{rer}_t,\;\text{w\_real}_t,\;\text{brecha}_t,\;\text{delta\_nfa}_t\,\big]^\top = D_{\text{key}} + Z_{\text{key}} z_t")
 
-    st.markdown("#### 2. Ecuaciones Distintivas por Escuela Económica")
-    st.markdown("**Escuela 1 — QPM-AR / Crawl-Cepo / FTPL** ($N=8, M=7$):")
-    st.latex(r"\hat{y}_t = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}] + \alpha_{y,\text{lag}}\hat{y}_{t-1} - \alpha_r \hat{r}_t + \alpha_q \hat{q}_t + \alpha_{\text{fisc}}\hat{fisc}_t + \alpha_{\text{ext}}\hat{tot}_t + \varepsilon_t^y")
+    st.markdown(r"#### 2. Identidades Contables Duras: Balanza de Pagos ($\varepsilon_{M,Y} > 1.8$) y Restricción Cuasifiscal")
+    st.latex(r"\Delta \widehat{\text{RIN}}_t = \rho_{\text{res}} \Delta \widehat{\text{RIN}}_{t-1} + \eta_{X,q}\hat{q}_t + \eta_{\text{tot}}\widehat{tot}_t - s_M \varepsilon_{M,Y}\hat{y}_t - \eta_{\text{fin}}\widehat{embi}_t - \eta_{\text{fisc}}\widehat{fisc}_t + \varepsilon_t^{\text{res}}, \quad \varepsilon_{M,Y} \ge 1.85")
+    st.latex(r"\widehat{fisc}_t = \rho_{\text{fisc}} \widehat{fisc}_{t-1} - \gamma_{\text{auto}}\hat{y}_t + \theta_{\text{qf}}(\hat{i}_{t-1} - \hat{\pi}_{t-1}) + \varepsilon_t^{\text{fisc}}, \qquad \kappa_{\text{eff}} = \kappa_q(1-\omega_b), \quad \kappa_{b,\text{eff}} = \kappa_b + \kappa_q \omega_b")
 
-    st.markdown("**Escuela 2 — SOE-MULTI-AR Multisectorial Agro/Minería vs. No Transable** ($N=11, M=10, \omega_{\text{prim}}=0.22$):")
-    st.latex(r"\hat{y}_t = \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}}, \qquad \hat{res}_t = 0.35\hat{res}_{t-1} + 0.26\hat{y}_t^{\text{prim}} - \mu_{\text{imp}}\hat{y}_t^{\text{dom}} + 0.14\hat{q}_t + 0.16\hat{tot}_t + \varepsilon_t^{\text{res}}")
+    st.markdown(r"#### 3. Ecuaciones Distintivas por Escuela Económica")
+    st.markdown(r"**Escuela 1 — QPM-AR / Crawl-Cepo / FTPL** ($N=8, M=7, \beta_{\text{lag}} \ge 0.45$):")
+    st.latex(r"\hat{y}_t = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}] + \alpha_{y,\text{lag}}\hat{y}_{t-1} - \alpha_r \hat{r}_t + \alpha_q \hat{q}_t - 0.65\alpha_q \hat{q}_{t-1} + \alpha_{\text{fisc}}\widehat{fisc}_t + \alpha_{\text{ext}}\widehat{tot}_t + \varepsilon_t^y")
 
-    st.markdown("**Escuela 3 — TANK-AR con Agentes Hand-to-Mouth y Devaluación Contractiva** ($N=10, M=9, \lambda \in [0.35, 0.55]$):")
+    st.markdown(r"**Escuela 2 — SOE-MULTI-AR Multisectorial Agro/Minería vs. No Transable** ($N=11, M=10, \omega_{\text{prim}}=0.22$):")
+    st.latex(r"\hat{y}_t = \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}}, \qquad \widehat{res}_t = 0.35\widehat{res}_{t-1} + 0.28\hat{y}_t^{\text{prim}} - 0.20\varepsilon_{M,Y}\hat{y}_t^{\text{dom}} + 0.08\hat{q}_t + 0.18\widehat{tot}_t - 0.14\widehat{embi}_t - 0.24\widehat{fisc}_t + \varepsilon_t^{\text{res}}")
+
+    st.markdown(r"**Escuela 3 — TANK-AR con Agentes Hand-to-Mouth y Devaluación Contractiva** ($N=10, M=9, \lambda \in [0.35, 0.55]$):")
     st.latex(r"\hat{w}_t = 0.72\hat{w}_{t-1} - \theta_w \Delta \hat{q}_t + \gamma_w \hat{y}_t - 0.08\Delta \hat{\pi}_t + \varepsilon_t^w, \qquad \hat{c}_t^H = \hat{w}_t + \hat{y}_t")
 
-    st.markdown("**Escuela 4 — HANK-LITE-AR Liquidez en Pesos y Portafolio Bimonetario** ($N=11, M=9$):")
-    st.latex(r"\hat{\pi}_t^{\text{core}} = \beta_{\text{lead}}\mathbb{E}_t[\hat{\pi}_{t+1}^{\text{core}}] + \beta_{\text{lag}}\hat{\pi}_{t-1}^{\text{core}} + \kappa_y \hat{y}_t + 0.82\kappa_q (\hat{q}_t - 0.5\hat{q}_{t-1}) + \kappa_b \Delta \hat{b}_t + \varepsilon_t^\pi")
+    st.markdown(r"**Escuela 4 — HANK-LITE-AR Liquidez en Pesos y Portafolio Bimonetario** ($N=11, M=9$):")
+    st.latex(r"\hat{\pi}_t^{\text{core}} = \beta_{\text{lead}}\mathbb{E}_t[\hat{\pi}_{t+1}^{\text{core}}] + \beta_{\text{lag}}\hat{\pi}_{t-1}^{\text{core}} + \kappa_y \hat{y}_t + 0.85\kappa_{\text{eff}}(\hat{q}_t - 0.5\hat{q}_{t-1}) + \kappa_{b,\text{eff}} \Delta \hat{b}_t + \varepsilon_t^\pi")
 
-    st.markdown("**Escuela 5 — PK-SFC-AR Puja Distributiva y Restricción Externa Stop-and-Go** ($N=11, M=10, \beta_{\text{lead}} \le 0.15$):")
-    st.latex(r"\hat{\pi}_t = \beta_{\text{lead}}^{\text{pk}}\mathbb{E}_t[\hat{\pi}_{t+1}] + \psi_1 \hat{\pi}_{t-1} + \psi_2 \Delta e_t + \psi_3 \hat{\pi}_t^{\text{reg}} + \psi_4 (\hat{w}_t^{\text{target}} - \hat{w}_{t-1}) + \varepsilon_t^\pi")
+    st.markdown(r"**Escuela 5 — PK-SFC-AR Puja Distributiva Estabilizada y Restricción Externa Stop-and-Go** ($N=11, M=10, \psi_1 \ge 0.45$):")
+    st.latex(r"\hat{w}_t = (1-\chi_w)\hat{w}_{t-1} + \chi_w(\Omega_0\hat{y}_t - \Omega_q\hat{q}_t) - \theta_w\Delta\hat{q}_t - 0.10\hat{\pi}_t + 0.08\hat{\pi}_{t-1} + \varepsilon_t^w, \qquad \widehat{res}_t = 0.42\widehat{res}_{t-1} - 0.18\varepsilon_{M,Y}\hat{y}_t + 0.24\hat{q}_t + 0.22\widehat{tot}_t - 0.18\widehat{embi}_t - 0.22\widehat{fisc}_t + \varepsilon_t^{\text{res}}")
+

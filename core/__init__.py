@@ -8,6 +8,8 @@ from .catalog import (
     STEADY_STATE_DEFAULTS,
     REGIME_PRESETS,
     COMMON_CORE_OBS,
+    KEY_OUTPUT_SPECS,
+    KEY_OUTPUT_CODES,
 )
 from .base_model import BaseDSGEModel
 from .solver import solve_klein_qz, compute_irf
@@ -26,6 +28,7 @@ from .bayesian import (
     run_bayesian_map_and_mcmc,
 )
 from .tournament import run_school_tournament
+from .diagnostics import check_stability, run_stress_tests, run_suite_diagnostics
 
 __all__ = [
     "ParamSpec",
@@ -35,6 +38,8 @@ __all__ = [
     "STEADY_STATE_DEFAULTS",
     "REGIME_PRESETS",
     "COMMON_CORE_OBS",
+    "KEY_OUTPUT_SPECS",
+    "KEY_OUTPUT_CODES",
     "BaseDSGEModel",
     "solve_klein_qz",
     "compute_irf",
@@ -50,4 +55,7 @@ __all__ = [
     "evaluate_log_posterior_kernel",
     "run_bayesian_map_and_mcmc",
     "run_school_tournament",
+    "check_stability",
+    "run_stress_tests",
+    "run_suite_diagnostics",
 ]

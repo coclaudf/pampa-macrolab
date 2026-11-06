@@ -78,47 +78,57 @@ class TANKArgentinaModel(BaseDSGEModel):
         theta_w = float(p.get("theta_w_q", 0.42))
         gamma_w = float(p.get("gamma_w_y", 0.24))
 
-        b_sum = p["beta_lag"] + p["beta_lead"]
-        b_lag = p["beta_lag"] * (0.96 / b_sum) if b_sum > 0.96 else p["beta_lag"]
-        b_lead = p["beta_lead"] * (0.96 / b_sum) if b_sum > 0.96 else p["beta_lead"]
+        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.85))
+        b_lead = float(np.clip(p["beta_lead"], 0.05, max(0.08, 0.94 - b_lag)))
+
+        w_b = float(np.clip(p.get("omega_brecha_pt", 0.28), 0.05, 0.65))
+        kappa_b = float(p.get("kappa_b", 0.18))
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.85)
+        s_m_bop = 0.18 * elas_imp
+        theta_qf = float(p.get("theta_qf", 0.10))
 
         # Ec 0: Curva IS Agregada TANK: (1-lambda)*Euler_Ricardiano + lambda*Consumo_HtM(w_t, y_{t-1})
         G[0, 0] = 1.0
         F[0, 0] = -(1.0 - lam) * p["alpha_y_lead"]
-        H[0, 0] = -((1.0 - lam) * p["alpha_y_lag"] + 0.32 * lam)
-        G[0, 1] = -0.62 * lam                                 # +0.62*lambda * w_real (canal ingreso laboral HtM)
-        G[0, 6] = (1.0 - lam) * 1.25 * p["alpha_r"]           # sensibilidad tasa real en Ricardianos
-        G[0, 2] = 0.06 * (1.0 - lam)                          # incertidumbre de brecha frena gasto Ricardiano
-        G[0, 4] = -0.06                                       # competitividad exportadora directa moderada
+        H[0, 0] = -((1.0 - lam) * p["alpha_y_lag"] + 0.30 * lam)
+        G[0, 1] = -0.65 * lam                                 # +0.65*lambda * w_real (canal ingreso laboral HtM)
+        G[0, 6] = 1.35 * p["alpha_r"]                         # costo de crédito al consumo y capital de trabajo
+        G[0, 2] = 0.025 * (1.0 - lam)                         # incertidumbre de brecha frena gasto Ricardiano
+        G[0, 4] = -p["alpha_q"]                               # efecto hoja de balance en impacto
+        H[0, 4] = 0.65 * min(float(p["alpha_q"]), 0.0)        # recomposición exportadora gradual (CCV 2004)
         G[0, 8] = -(1.0 + 0.55 * lam) * p["alpha_fisc"]       # multiplicador fiscal amplificado por HtM
         G[0, 9] = -p["alpha_ext"]
         M[0, 0] = -1.0  # eps_y
 
-        # Ec 1: Salario Real (Díaz-Alejandro / Krugman-Taylor): w_t = 0.72 w_{t-1} - theta_w * Delta q_t + gamma_w * y_t
+        # Ec 1: Salario Real / Masa Salarial (Díaz-Alejandro + contracción de horas por suba de tasa real)
         G[1, 1] = 1.0
-        H[1, 1] = -0.72
+        H[1, 1] = -0.68
         G[1, 4] = theta_w      # -theta_w * q_t (salto cambiario licúa salario real de corto plazo)
         H[1, 4] = -theta_w     # +theta_w * q_{t-1}
         G[1, 0] = -gamma_w     # +gamma_w * y_t
+        G[1, 6] = 0.24         # enfriamiento crediticio contrae horas e ingreso laboral informal
         G[1, 3] = 0.08         # sorpresa inflacionaria erosiona poder adquisitivo
         H[1, 3] = -0.08
         M[1, 1] = -1.0  # eps_w
 
-        # Ec 2: Brecha Financiera CCL (arbitraje de portafolio Ricardiano)
+        # Ec 2: Brecha Financiera CCL (arbitraje de portafolio Ricardiano y presión fiscal/cuasifiscal)
         G[2, 2] = 1.0
-        H[2, 2] = -0.64
+        H[2, 2] = -0.62
         F[2, 2] = -0.20
         G[2, 6] = 0.45         # suba de tasa real en pesos comprime brecha
-        G[2, 7] = -1.10        # suba de EMBI amplía brecha CCL
-        G[2, 4] = 0.32         # sinceramiento cambiario oficial comprime brecha
+        G[2, 7] = -1.05        # suba de EMBI amplía brecha CCL
+        G[2, 4] = 0.30         # sinceramiento cambiario oficial comprime brecha
+        G[2, 8] = -0.20        # desequilibrio fiscal/cuasifiscal presiona dolarización
         M[2, 2] = -1.0  # eps_b
 
-        # Ec 3: Curva de Phillips NK con costo laboral real y derrame de brecha
+        # Ec 3: Curva de Phillips NK con inercia >= 0.45 y pass-through ponderado por oficial y brecha
+        pt_off = (1.0 - 0.45 * w_b) * p["kappa_q"]
+        pt_brecha = (0.55 + w_b) * kappa_b
         G[3, 3], F[3, 3], H[3, 3] = 1.0, -b_lead, -b_lag
         G[3, 0] = -0.85 * p["kappa_y"]
-        G[3, 1] = -0.10        # presión de costos salariales
-        G[3, 4], H[3, 4] = -p["kappa_q"], 0.50 * p["kappa_q"]
-        G[3, 2], H[3, 2] = -0.06, 0.06
+        G[3, 1] = -0.08        # presión de costos salariales
+        G[3, 4], H[3, 4] = -pt_off, 0.45 * pt_off
+        G[3, 2], H[3, 2] = -pt_brecha, pt_brecha
         M[3, 3] = -1.0  # eps_pi
 
         # Ec 4: UIP Oficial con presión de la brecha paralela
@@ -139,14 +149,17 @@ class TANKArgentinaModel(BaseDSGEModel):
         # Ec 6: Fisher
         G[6, 6], G[6, 5], F[6, 3] = 1.0, -1.0, 1.0
 
-        # Ec 7: EMBI Endógeno
+        # Ec 7: EMBI Endógeno con sensibilidad al deterioro externo de BoP (elas_imp_y > 1.8)
         G[7, 7], H[7, 7] = 1.0, -p["rho_embi"]
         G[7, 8] = -p["eta_fisc_embi"]
         G[7, 9] = p["eta_ext_embi"]
+        G[7, 0] = -0.14 * s_m_bop
         M[7, 6] = -1.0  # eps_embi
 
-        # Ec 8: Regla Fiscal
+        # Ec 8: Restricción Fiscal + Cuasifiscal Consolidada (costo devengado i_{t-1} - pi_{t-1})
         G[8, 8], H[8, 8], G[8, 0] = 1.0, -p["rho_fisc"], p["tau_auto"]
+        H[8, 5] = -0.55 * theta_qf
+        H[8, 3] = 0.55 * theta_qf
         M[8, 7] = -1.0  # eps_fisc
 
         # Ec 9: Términos de Intercambio

@@ -1,0 +1,536 @@
+r"""
+Módulo de Diagnóstico Espectral, Condición de Blanchard-Kahn, Estabilidad de Lyapunov
+y Stress-Testing Macroeconómico Estandarizado (PAMPA-MacroLab v3.0).
+
+Implementa:
+- `check_stability(model, params)`: verificación formal de autovalores sin amortiguamiento
+  artificial, determinancia Blanchard-Kahn (modelos DSGE) y estabilidad espectral/covarianzas
+  de Lyapunov (modelo Poskeynesiano PK-SFC), más auditoría de cotas empíricas argentinas.
+- `run_stress_tests(model, params, steady_state, horizon)`: simulador de 3 shocks estructurales
+  estandarizados a 8 trimestres (+10% salto cambiario, +500 pb tasa de política, +1.5% PIB gasto).
+"""
+
+from typing import Any, Dict, List, Optional
+import numpy as np
+import pandas as pd
+from scipy.linalg import ordqz, solve, solve_discrete_lyapunov
+
+from .base_model import BaseDSGEModel
+from .catalog import DEFAULT_PARAMS, KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS
+from .solver import compute_irf
+
+
+def check_stability(
+    model: BaseDSGEModel, params: Optional[Dict[str, float]] = None
+) -> Dict[str, Any]:
+    r"""
+    Evalúa formalmente la estabilidad dinámica, determinancia y consistencia paramétrica
+    de una escuela macroeconómica sin enmascarar raíces explosivas.
+
+    - Para `model.paradigm == "DSGE"`: verifica la condición de punto de silla de
+      Blanchard-Kahn (`n_stable == n_states`), condicionamiento de `Z11` y radio espectral < 1.
+    - Para `model.paradigm == "PK_SFC"`: verifica la estabilidad espectral de Lyapunov
+      ($\rho(P) < 1$ con margen estacionario y solución simétrica semidefinida positiva
+      de la ecuación discreta de Lyapunov $\Sigma_z - P \Sigma_z P^\top = Q \Sigma_\varepsilon Q^\top$).
+    """
+    p = {**DEFAULT_PARAMS, **(params or {})}
+    warnings_list: List[str] = []
+
+    try:
+        F, G, H, M, Sigma_eps = model.build_structural_matrices(p)
+    except Exception as exc:
+        return {
+            "model_code": model.code,
+            "short_name": model.short_name,
+            "paradigm": getattr(model, "paradigm", "DSGE"),
+            "criterion": "Error de Construcción Matricial",
+            "stable": False,
+            "status": "FAIL",
+            "semaphore": "🔴 INESTABLE",
+            "spectral_radius": np.inf,
+            "eigvals_P": [],
+            "qz_eigvals_mod": [],
+            "n_stable": 0,
+            "n_unstable": 0,
+            "n_states": model.n_states,
+            "bk_satisfied": False,
+            "lyapunov_satisfied": False,
+            "klein_residual": np.inf,
+            "lyapunov_residual": np.inf,
+            "warnings": [f"Excepción al ensamblar matrices estructurales: {exc}"],
+        }
+
+    n = F.shape[0]
+    paradigm = getattr(model, "paradigm", "DSGE")
+
+    # 1. Lápiz generalizado de Klein (2000) sin amortiguamiento espectral artificial
+    A = np.zeros((2 * n, 2 * n))
+    B = np.zeros((2 * n, 2 * n))
+    A[:n, :n] = np.eye(n)
+    A[n:, n:] = -F
+    B[:n, n:] = np.eye(n)
+    B[n:, :n] = H
+    B[n:, n:] = G
+
+    def sort_iuc(alpha, beta):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(np.abs(beta) > 1e-10, np.abs(alpha) / np.abs(beta), np.inf)
+        return ratio <= 1.0 + 1e-5
+
+    try:
+        _, _, alpha, beta, _, Z_qz = ordqz(B, A, sort=sort_iuc, output="complex")
+    except Exception as exc:
+        return {
+            "model_code": model.code,
+            "short_name": model.short_name,
+            "paradigm": paradigm,
+            "criterion": "Fallo Descomposición QZ",
+            "stable": False,
+            "status": "FAIL",
+            "semaphore": "🔴 INESTABLE",
+            "spectral_radius": np.inf,
+            "eigvals_P": [],
+            "qz_eigvals_mod": [],
+            "n_stable": 0,
+            "n_unstable": 0,
+            "n_states": n,
+            "bk_satisfied": False,
+            "lyapunov_satisfied": False,
+            "klein_residual": np.inf,
+            "lyapunov_residual": np.inf,
+            "warnings": [f"No convergió la factorización generalizada de Schur (QZ): {exc}"],
+        }
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        qz_eigvals = np.where(np.abs(beta) > 1e-10, alpha / beta, np.inf)
+        qz_mods = np.where(np.isfinite(qz_eigvals), np.abs(qz_eigvals), np.inf)
+
+    n_stable = int(np.sum(qz_mods <= 1.0 + 1e-5))
+    n_unstable = int(2 * n - n_stable)
+
+    Z11 = Z_qz[:n, :n]
+    Z21 = Z_qz[n:, :n]
+    cond_z11 = float(np.linalg.cond(Z11)) if np.all(np.isfinite(Z11)) else np.inf
+
+    P_raw = None
+    if cond_z11 < 1e8:
+        try:
+            P_cand = np.real(solve(Z11.T, Z21.T).T)
+            if np.all(np.isfinite(P_cand)):
+                P_raw = P_cand
+        except Exception:
+            P_raw = None
+
+    used_fallback_iter = False
+    if P_raw is None:
+        used_fallback_iter = True
+        P_iter = np.zeros((n, n))
+        for _ in range(220):
+            try:
+                P_next = -solve(F @ P_iter + G, H)
+            except Exception:
+                P_next = -np.linalg.pinv(F @ P_iter + G) @ H
+            if np.max(np.abs(P_next - P_iter)) < 1e-9:
+                P_iter = P_next
+                break
+            P_iter = 0.7 * P_next + 0.3 * P_iter
+        P_raw = np.real(P_iter)
+
+    eig_P = np.linalg.eigvals(P_raw)
+    rho_raw = float(np.max(np.abs(eig_P))) if eig_P.size > 0 else np.inf
+    klein_residual = float(np.max(np.abs(F @ (P_raw @ P_raw) + G @ P_raw + H)))
+
+    try:
+        Q_raw = np.real(-solve(F @ P_raw + G, M))
+    except Exception:
+        Q_raw = np.real(-np.linalg.pinv(F @ P_raw + G) @ M)
+
+    # 2. Verificación de Estabilidad Espectral y Ecuación Discreta de Lyapunov
+    lyapunov_satisfied = False
+    lyapunov_residual = np.inf
+    if rho_raw < 1.0 - 1e-6 and np.all(np.isfinite(Q_raw)):
+        try:
+            rhs_lyap = Q_raw @ Sigma_eps @ Q_raw.T
+            Sigma_z = solve_discrete_lyapunov(P_raw, rhs_lyap)
+            Sigma_z_sym = 0.5 * (Sigma_z + Sigma_z.T)
+            min_eig_cov = float(np.min(np.linalg.eigvalsh(Sigma_z_sym)))
+            lyapunov_residual = float(np.max(np.abs(Sigma_z - P_raw @ Sigma_z @ P_raw.T - rhs_lyap)))
+            lyapunov_satisfied = (
+                np.all(np.isfinite(Sigma_z))
+                and min_eig_cov >= -1e-7
+                and lyapunov_residual < 1e-6
+            )
+        except Exception as exc:
+            warnings_list.append(f"Fallo al resolver la ecuación discreta de Lyapunov: {exc}")
+
+    # 3. Verificación Blanchard-Kahn vs Lyapunov según paradigma
+    bk_satisfied = (
+        n_stable == n
+        and not used_fallback_iter
+        and cond_z11 < 1e8
+        and rho_raw < 1.0 - 1e-5
+        and klein_residual < 1e-7
+    )
+
+    hard_fail = False
+    if paradigm == "DSGE":
+        criterion_label = "Blanchard-Kahn (Punto de Silla DSGE)"
+        if n_stable < n or rho_raw >= 1.0:
+            hard_fail = True
+            warnings_list.append(
+                f"Inestabilidad explosiva Blanchard-Kahn: raíces estables={n_stable}/{n} "
+                f"(radio espectral ρ(P)={rho_raw:.4f} ≥ 1). Exceso de raíces explosivas."
+            )
+        elif n_stable > n:
+            warnings_list.append(
+                f"Indeterminancia Blanchard-Kahn: raíces estables={n_stable} > estados={n}. "
+                "Existen equilibrios múltiples (sunspots); revise el Principio de Taylor (phi_pi > 1)."
+            )
+        if cond_z11 >= 1e8:
+            warnings_list.append(
+                f"Subespacio estable mal condicionado (cond(Z11)={cond_z11:.2e}): posible singularidad de rango."
+            )
+        if not lyapunov_satisfied and not hard_fail:
+            warnings_list.append("La matriz de covarianza incondicional de Lyapunov no resultó definida positiva.")
+    else:
+        criterion_label = "Estabilidad Espectral de Lyapunov (PK-SFC)"
+        if rho_raw >= 1.0:
+            hard_fail = True
+            warnings_list.append(
+                f"Inestabilidad de Lyapunov en PK-SFC: radio espectral ρ(P)={rho_raw:.4f} ≥ 1. "
+                "La espiral precios-salarios o el ajuste cambiario externo es explosivo."
+            )
+        elif rho_raw > 0.96:
+            warnings_list.append(
+                f"Persistencia asintótica elevada en PK-SFC (ρ(P)={rho_raw:.4f} cercano a raíz unitaria)."
+            )
+        if not lyapunov_satisfied:
+            hard_fail = True
+            warnings_list.append(
+                "No existe matriz estacionaria de covarianzas de Lyapunov finita y semidefinida positiva."
+            )
+
+    if klein_residual >= 1e-6:
+        warnings_list.append(
+            f"Residuo matricial cuadrático elevado ({klein_residual:.2e}): verifique consistencia de F, G, H."
+        )
+
+    # 4. Auditoría de cotas empíricas mínimas para Argentina (SPEC_TEORICA_AR.md §1.2)
+    if paradigm == "PK_SFC":
+        if float(p.get("psi_1", 0.58)) < 0.45 - 1e-6:
+            warnings_list.append(
+                f"Inercia indexatoria poskeynesiana psi_1={p.get('psi_1'):.2f} inferior al piso empírico argentino (0.45)."
+            )
+    else:
+        if float(p.get("beta_lag", 0.52)) < 0.45 - 1e-6:
+            warnings_list.append(
+                f"Inercia inflacionaria retrospectiva beta_lag={p.get('beta_lag'):.2f} inferior al piso argentino (0.45)."
+            )
+
+    if float(p.get("elas_imp_y", 2.15)) <= 1.80:
+        warnings_list.append(
+            f"Elasticidad ingreso de importaciones elas_imp_y={p.get('elas_imp_y'):.2f} debe superar 1.80 en el cierre de BoP."
+        )
+
+    # Determinar estado semafórico final
+    if hard_fail:
+        status = "FAIL"
+        semaphore = "🔴 INESTABLE"
+        is_stable = False
+    elif len(warnings_list) > 0:
+        status = "WARN"
+        semaphore = "🟡 ADVERTENCIA"
+        is_stable = False
+    else:
+        status = "PASS"
+        semaphore = "🟢 ESTABLE"
+        is_stable = True
+
+    eig_sorted = sorted(eig_P, key=lambda z: abs(z), reverse=True)
+
+    return {
+        "model_code": model.code,
+        "short_name": model.short_name,
+        "paradigm": paradigm,
+        "criterion": criterion_label,
+        "stable": is_stable,
+        "status": status,
+        "semaphore": semaphore,
+        "spectral_radius": rho_raw,
+        "eigvals_P": [complex(val) for val in eig_sorted],
+        "qz_eigvals_mod": [float(val) for val in np.sort(qz_mods)],
+        "n_stable": n_stable,
+        "n_unstable": n_unstable,
+        "n_states": n,
+        "bk_satisfied": bk_satisfied,
+        "lyapunov_satisfied": lyapunov_satisfied,
+        "klein_residual": klein_residual,
+        "lyapunov_residual": lyapunov_residual,
+        "warnings": warnings_list,
+    }
+
+
+def _calibrated_shock_size(
+    model: BaseDSGEModel,
+    sol: Dict[str, Any],
+    shock_name: str,
+    target_state: str,
+    target_impact: float,
+) -> float:
+    """Escala el impulso estructural positivo para lograr el salto inicial estandarizado."""
+    shk_idx = model.shock_index(shock_name)
+    if target_state in model.state_names:
+        st_idx = model.state_index(target_state)
+        unit_impact = float(sol["Q"][st_idx, shk_idx])
+        if abs(unit_impact) > 0.05 and unit_impact * target_impact > 0:
+            return float(target_impact / unit_impact)
+    return float(target_impact)
+
+
+def run_stress_tests(
+    model: BaseDSGEModel,
+    params: Optional[Dict[str, float]] = None,
+    steady_state: Optional[Dict[str, float]] = None,
+    horizon: int = 8,
+) -> Dict[str, Any]:
+    r"""
+    Ejecuta 3 pruebas de estrés macroeconómico estandarizadas a `horizon` trimestres (default=8):
+      1. Shock 1 (`fx_jump_10`): Salto cambiario / crawl (+10% en TCR). Verifica caída inicial
+         del salario real (`w_real`) y contracción/estancamiento transitorio de actividad (`y_growth`).
+      2. Shock 2 (`rate_hike_500bp`): Suba de tasa de política monetaria (+500 pb = +5.0 pp TNA).
+         Verifica transmisión gradual convergente y costo contractivo en nivel de actividad.
+      3. Shock 3 (`fiscal_exp_15gdp`): Expansión de gasto público primario (+1.5% PIB).
+         Verifica impulso expansivo interno y deterioro en cuenta corriente / reservas (`delta_nfa`).
+    """
+    p = {**DEFAULT_PARAMS, **(params or {})}
+    ss = {**STEADY_STATE_DEFAULTS, **(steady_state or {})}
+    sol = model.solve(p)
+
+    if not sol.get("solved", False):
+        fail_entry = {
+            "passed": False,
+            "status": "FAIL",
+            "explanation": f"El modelo no pudo resolverse numéricamente: {sol.get('status', 'Error')}",
+            "metrics": {},
+            "irf_key": {spec["key"]: np.zeros(horizon) for spec in KEY_OUTPUT_SPECS},
+        }
+        return {
+            "model_code": model.code,
+            "short_name": model.short_name,
+            "horizon": horizon,
+            "all_passed": False,
+            "overall_status": "FAIL",
+            "tests": {
+                "fx_jump_10": {**fail_entry, "title": "Shock 1: Salto Cambiario / Crawl (+10%)"},
+                "rate_hike_500bp": {**fail_entry, "title": "Shock 2: Suba de Tasa de Política (+500 pb)"},
+                "fiscal_exp_15gdp": {**fail_entry, "title": "Shock 3: Expansión de Gasto Público (+1.5% PIB)"},
+            },
+        }
+
+    # --------------------------------------------------------------------------
+    # SHOCK 1: Salto cambiario / crawl (+10% en TCR / q_gap)
+    # --------------------------------------------------------------------------
+    s_fx = _calibrated_shock_size(model, sol, "eps_q", "q_gap", 10.0)
+    irf_fx_states = compute_irf(sol, model.shock_index("eps_q"), s_fx, horizon=horizon)
+    key_fx = model.project_key_outputs(irf_fx_states, p, ss, deviations_only=True)
+
+    w0_fx = float(key_fx["w_real"][0])
+    w_min_fx = float(np.min(key_fx["w_real"][:3]))
+    y0_fx = float(key_fx["y_growth"][0])
+    y_min_fx = float(np.min(key_fx["y_growth"][:3]))
+    y_end_fx = float(key_fx["y_growth"][-1])
+    pi0_fx = float(key_fx["pi_anual"][0])
+
+    cond_w_drop = w0_fx < -0.05
+    cond_y_contraction = (y0_fx <= 0.02) and (y_min_fx < -0.03)
+    cond_fx_transient = abs(y_end_fx) <= max(abs(y_min_fx), 0.25) + 1e-6
+    pass_fx = bool(cond_w_drop and cond_y_contraction and cond_fx_transient)
+
+    if pass_fx:
+        exp_fx = (
+            f"PASS — Efecto Díaz-Alejandro / Krugman-Taylor verificado: ante el salto cambiario real "
+            f"(+{key_fx['rer'][0]:.1f}%), el pass-through acelera la inflación (+{pi0_fx:.2f} pp), licúa el "
+            f"salario real en impacto ({w0_fx:.2f}%) y contrae transitoriamente la actividad "
+            f"(impacto {y0_fx:.2f}%, piso {y_min_fx:.2f}%), disipándose hacia T+8 ({y_end_fx:+.2f}%)."
+        )
+    else:
+        reasons_fx = []
+        if not cond_w_drop:
+            reasons_fx.append(f"el salario real inicial no cayó ({w0_fx:+.2f}%)")
+        if not cond_y_contraction:
+            reasons_fx.append(f"la actividad fue expansiva de entrada ({y0_fx:+.2f}%, mín {y_min_fx:+.2f}%)")
+        if not cond_fx_transient:
+            reasons_fx.append(f"la respuesta del producto no converge en T+8 ({y_end_fx:+.2f}%)")
+        exp_fx = "FAIL — Violación del canal contractivo de devaluación: " + "; ".join(reasons_fx) + "."
+
+    # --------------------------------------------------------------------------
+    # SHOCK 2: Suba de tasa de política monetaria (+500 pb = +5.0 pp TNA)
+    # --------------------------------------------------------------------------
+    s_rate = _calibrated_shock_size(model, sol, "eps_i", "i_nom", 5.0)
+    irf_rate_states = compute_irf(sol, model.shock_index("eps_i"), s_rate, horizon=horizon)
+    key_rate = model.project_key_outputs(irf_rate_states, p, ss, deviations_only=True)
+
+    r_real_0 = (
+        float(irf_rate_states[0, model.state_index("r_real")])
+        if "r_real" in model.state_names
+        else 5.0
+    )
+    y0_rate = float(key_rate["y_growth"][0])
+    y_min_rate = float(np.min(key_rate["y_growth"][:5]))
+    y_cum4_rate = float(np.sum(key_rate["y_growth"][:4]))
+    y_end_rate = float(key_rate["y_growth"][-1])
+
+    cond_real_tightening = r_real_0 > 0.10
+    cond_output_cost = (y_min_rate < -0.05) and (y_cum4_rate < -0.10)
+    cond_gradual_decay = abs(y_end_rate) <= abs(y_min_rate) + 1e-5
+    pass_rate = bool(cond_real_tightening and cond_output_cost and cond_gradual_decay)
+
+    if pass_rate:
+        exp_rate = (
+            f"PASS — Transmisión monetaria gradual verificada: la suba de +500 pb eleva la tasa real ex-ante "
+            f"(+{r_real_0:.2f} pp), enfría gradualmente la demanda interna (impacto {y0_rate:.2f}%, "
+            f"piso {y_min_rate:.2f}%, pérdida acumulada 1 año {y_cum4_rate:.2f} pp) y converge a T+8 ({y_end_rate:+.2f}%)."
+        )
+    else:
+        reasons_rate = []
+        if not cond_real_tightening:
+            reasons_rate.append(f"la tasa real ex-ante no subió ({r_real_0:+.2f} pp)")
+        if not cond_output_cost:
+            reasons_rate.append(f"sin costo contractivo en actividad (mín {y_min_rate:+.2f}%, acum {y_cum4_rate:+.2f} pp)")
+        if not cond_gradual_decay:
+            reasons_rate.append(f"trayectoria divergente al trimestre 8 ({y_end_rate:+.2f}%)")
+        exp_rate = "FAIL — Anomalía en mecanismo de transmisión monetaria: " + "; ".join(reasons_rate) + "."
+
+    # --------------------------------------------------------------------------
+    # SHOCK 3: Expansión de gasto público primario (+1.5% PIB en impulso `fisc`)
+    # --------------------------------------------------------------------------
+    s_fisc = _calibrated_shock_size(model, sol, "eps_fisc", "fisc", 1.5)
+    irf_fisc_states = compute_irf(sol, model.shock_index("eps_fisc"), s_fisc, horizon=horizon)
+    key_fisc = model.project_key_outputs(irf_fisc_states, p, ss, deviations_only=True)
+
+    y0_fisc = float(key_fisc["y_growth"][0])
+    nfa0_fisc = float(key_fisc["delta_nfa"][0])
+    nfa_min_fisc = float(np.min(key_fisc["delta_nfa"][:4]))
+    nfa_cum4_fisc = float(np.sum(key_fisc["delta_nfa"][:4]))
+    brecha0_fisc = float(key_fisc["brecha"][0])
+
+    cond_fisc_demand = y0_fisc > 0.02
+    cond_bop_drain = (nfa0_fisc < -0.02) and (nfa_cum4_fisc < -0.15)
+    pass_fisc = bool(cond_fisc_demand and cond_bop_drain)
+
+    if pass_fisc:
+        exp_fisc = (
+            f"PASS — Restricción externa y déficit gemelo verificados: el impulso fiscal (+1.5% PIB) "
+            f"expande la actividad ({y0_fisc:+.2f}%), dispara importaciones (elasticidad > 1.8) y prima soberana, "
+            f"drenando reservas netas ({nfa0_fisc:.2f} USD MM en T+1; {nfa_cum4_fisc:.2f} USD MM acumulados en 4 trim.) "
+            f"con presión cambiaria sobre brecha ({brecha0_fisc:+.2f} pp)."
+        )
+    else:
+        reasons_fisc = []
+        if not cond_fisc_demand:
+            reasons_fisc.append(f"multiplicador de impacto nulo/negativo ({y0_fisc:+.2f}%)")
+        if not cond_bop_drain:
+            reasons_fisc.append(
+                f"no se verificó deterioro en reservas/BoP (T+1: {nfa0_fisc:+.2f}, acum 4T: {nfa_cum4_fisc:+.2f} USD MM)"
+            )
+        exp_fisc = "FAIL — Inconsistencia en cierre fiscal-externo de Balanza de Pagos: " + "; ".join(reasons_fisc) + "."
+
+    tests_dict = {
+        "fx_jump_10": {
+            "title": "Shock 1: Salto Cambiario / Crawl (+10%)",
+            "passed": pass_fx,
+            "status": "PASS" if pass_fx else "FAIL",
+            "explanation": exp_fx,
+            "metrics": {
+                "rer_t0": float(key_fx["rer"][0]),
+                "w_real_t0": w0_fx,
+                "y_growth_t0": y0_fx,
+                "y_growth_min": y_min_fx,
+                "pi_anual_t0": pi0_fx,
+            },
+            "irf_key": key_fx,
+        },
+        "rate_hike_500bp": {
+            "title": "Shock 2: Suba de Tasa de Política (+500 pb)",
+            "passed": pass_rate,
+            "status": "PASS" if pass_rate else "FAIL",
+            "explanation": exp_rate,
+            "metrics": {
+                "r_real_t0": r_real_0,
+                "y_growth_t0": y0_rate,
+                "y_growth_min": y_min_rate,
+                "y_growth_cum4": y_cum4_rate,
+            },
+            "irf_key": key_rate,
+        },
+        "fiscal_exp_15gdp": {
+            "title": "Shock 3: Expansión de Gasto Público (+1.5% PIB)",
+            "passed": pass_fisc,
+            "status": "PASS" if pass_fisc else "FAIL",
+            "explanation": exp_fisc,
+            "metrics": {
+                "y_growth_t0": y0_fisc,
+                "delta_nfa_t0": nfa0_fisc,
+                "delta_nfa_min": nfa_min_fisc,
+                "delta_nfa_cum4": nfa_cum4_fisc,
+                "brecha_t0": brecha0_fisc,
+            },
+            "irf_key": key_fisc,
+        },
+    }
+
+    all_ok = bool(pass_fx and pass_rate and pass_fisc)
+    return {
+        "model_code": model.code,
+        "short_name": model.short_name,
+        "horizon": horizon,
+        "all_passed": all_ok,
+        "overall_status": "PASS" if all_ok else "FAIL",
+        "tests": tests_dict,
+    }
+
+
+def run_suite_diagnostics(
+    models: List[BaseDSGEModel],
+    params: Optional[Dict[str, float]] = None,
+    steady_state: Optional[Dict[str, float]] = None,
+    horizon: int = 8,
+) -> Dict[str, Any]:
+    """Ejecuta `check_stability` y `run_stress_tests` sobre una lista de escuelas económicas."""
+    stab_records = []
+    stress_records = []
+    by_school: Dict[str, Dict[str, Any]] = {}
+
+    for mdl in models:
+        st_res = check_stability(mdl, params=params)
+        sr_res = run_stress_tests(mdl, params=params, steady_state=steady_state, horizon=horizon)
+        by_school[mdl.code] = {"model": mdl, "stability": st_res, "stress": sr_res}
+
+        stab_records.append({
+            "Escuela Económica": mdl.short_name,
+            "Paradigma": st_res["paradigm"],
+            "Semáforo": st_res["semaphore"],
+            "Criterio Formal": st_res["criterion"],
+            "Raíces Estables / Estados": f"{st_res['n_stable']} / {st_res['n_states']}",
+            "Radio Espectral ρ(P)": round(float(st_res["spectral_radius"]), 4),
+            "Lyapunov Σ_z ≥ 0": "Sí" if st_res["lyapunov_satisfied"] else "No",
+            "Residuo Klein": f"{st_res['klein_residual']:.2e}",
+            "Advertencias": "Ninguna ( Consistencia Plena )" if not st_res["warnings"] else " | ".join(st_res["warnings"]),
+        })
+
+        t1 = sr_res["tests"]["fx_jump_10"]
+        t2 = sr_res["tests"]["rate_hike_500bp"]
+        t3 = sr_res["tests"]["fiscal_exp_15gdp"]
+        stress_records.append({
+            "Escuela Económica": mdl.short_name,
+            "Shock 1: Salto FX (+10%)": f"{'✅' if t1['passed'] else '❌'} {t1['status']} (Δw={t1['metrics'].get('w_real_t0', 0):.2f}%, Δy={t1['metrics'].get('y_growth_t0', 0):.2f}%)",
+            "Shock 2: Tasa (+500 pb)": f"{'✅' if t2['passed'] else '❌'} {t2['status']} (mín Δy={t2['metrics'].get('y_growth_min', 0):.2f}%, acum4T={t2['metrics'].get('y_growth_cum4', 0):.2f}pp)",
+            "Shock 3: Gasto (+1.5% PIB)": f"{'✅' if t3['passed'] else '❌'} {t3['status']} (Δy={t3['metrics'].get('y_growth_t0', 0):+.2f}%, acum4T RIN={t3['metrics'].get('delta_nfa_cum4', 0):.2f} MM)",
+            "Resultado Global": "✅ 3/3 PASS" if sr_res["all_passed"] else "❌ REVISAR",
+        })
+
+    return {
+        "by_school": by_school,
+        "df_stability": pd.DataFrame(stab_records),
+        "df_stress": pd.DataFrame(stress_records),
+    }

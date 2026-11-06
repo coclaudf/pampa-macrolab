@@ -4,9 +4,10 @@ Cumple estrictamente SPEC_TEORICA_AR.md: dimensiones dinámicas N = len(state_na
 M = len(obs_names), K = len(shock_names) y ecuación de medida Y_t = D + Z z_t + v_t.
 """
 
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 import numpy as np
 from data.dataset_loader import NUMERIC_OBS_COLUMNS
+from .catalog import KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS
 from .solver import solve_klein_qz
 
 
@@ -17,6 +18,7 @@ class BaseDSGEModel:
     school_id: str = "BASE"
     short_name: str = "Base DSGE"
     color: str = "#2563eb"
+    paradigm: str = "DSGE"
 
     def __init__(
         self,
@@ -31,6 +33,7 @@ class BaseDSGEModel:
         obs_names: List[str],
         shock_names: List[str],
         shock_labels: Dict[str, str],
+        paradigm: str = "DSGE",
     ):
         self.code = code
         self.school_id = school_id
@@ -43,6 +46,7 @@ class BaseDSGEModel:
         self.obs_names = list(obs_names)
         self.shock_names = list(shock_names)
         self.shock_labels = dict(shock_labels)
+        self.paradigm = paradigm
 
     @property
     def n_states(self) -> int:
@@ -103,14 +107,18 @@ class BaseDSGEModel:
         self, obs_col: str, p: Dict[str, float], ss: Dict[str, float]
     ) -> Tuple[np.ndarray, float]:
         """
-        Construye una fila satélite lineal (z_row, d_const) para series del diccionario
-        maestro que no formen parte nativa de `self.obs_names` en modelos agregados (ej. M1),
-        permitiendo comparabilidad completa en los tableros de 14 variables.
+        Construye una fila puente contable/estructural (z_row, d_const) para series del
+        diccionario maestro que no formen parte nativa de `self.obs_names`, imponiendo las
+        identidades duras de Balanza de Pagos (elas_imp_y > 1.8), salario real y brecha.
         """
         n = self.n_states
         row = np.zeros(n)
         s_idx = {name: i for i, name in enumerate(self.state_names)}
         omega = float(p.get("omega_prim", 0.22))
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.85)
+        s_m_bop = 0.18 * elas_imp  # drenaje marginal comercial con elasticidad > 1.8
+        theta_w = float(p.get("theta_w_q", 0.42))
+        gamma_w = float(p.get("gamma_w_y", 0.24))
 
         if obs_col == "pib_total":
             d = float(ss["pib_pot_growth"])
@@ -126,7 +134,7 @@ class BaseDSGEModel:
                 if "q_gap" in s_idx:
                     row[s_idx["q_gap"]] = 0.12
                 if "y_gap" in s_idx:
-                    row[s_idx["y_gap"]] = 0.25
+                    row[s_idx["y_gap"]] = 0.22
         elif obs_col == "pib_no_transable":
             d = float(ss["pib_dom_pot"])
             if "y_dom" in s_idx:
@@ -172,7 +180,11 @@ class BaseDSGEModel:
                 if "r_real" in s_idx:
                     row[s_idx["r_real"]] = -0.45
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = -0.30
+                    row[s_idx["q_gap"]] = -0.25
+                if "fisc" in s_idx:
+                    row[s_idx["fisc"]] = 0.85
+                if "res_var" in s_idx:
+                    row[s_idx["res_var"]] = -1.15
         elif obs_col == "tasa_bcra":
             d = float(ss["r_neutral"] + ss["pi_meta"])
             if "i_nom" in s_idx:
@@ -195,22 +207,33 @@ class BaseDSGEModel:
                 row[s_idx["w_real"]] = 1.0
             else:
                 if "y_gap" in s_idx:
-                    row[s_idx["y_gap"]] = 0.45
+                    row[s_idx["y_gap"]] = gamma_w
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = -0.28
+                    row[s_idx["q_gap"]] = -theta_w
                 if "pi" in s_idx:
-                    row[s_idx["pi"]] = -0.06
+                    row[s_idx["pi"]] = -0.10
+                if "brecha" in s_idx:
+                    row[s_idx["brecha"]] = -0.06
         elif obs_col == "reservas_netas_var":
             d = float(ss["reservas_var_eq"])
             if "res_var" in s_idx:
                 row[s_idx["res_var"]] = 1.0
             else:
+                # Identidad contable dura de Balanza de Pagos (SPEC_TEORICA_AR.md §1.2)
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = 0.14
+                    row[s_idx["q_gap"]] = 0.06
                 if "tot_ext" in s_idx:
-                    row[s_idx["tot_ext"]] = 0.16
+                    row[s_idx["tot_ext"]] = 0.18
                 if "y_gap" in s_idx:
-                    row[s_idx["y_gap"]] = -0.22
+                    row[s_idx["y_gap"]] = -s_m_bop
+                if "embi" in s_idx:
+                    row[s_idx["embi"]] = -0.18
+                if "fisc" in s_idx:
+                    row[s_idx["fisc"]] = -0.26
+                if "w_real" in s_idx:
+                    row[s_idx["w_real"]] = -0.08
+                if "brecha" in s_idx:
+                    row[s_idx["brecha"]] = -0.04
         else:
             d = 0.0
         return row, d
@@ -245,6 +268,52 @@ class BaseDSGEModel:
 
         return Z_all, D_all, is_native
 
+    def key_output_matrix(
+        self, p: Dict[str, float], steady_state: Optional[Dict[str, float]] = None
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Devuelve (Z_key, D_key) con Z_key in R^{6 x N} y D_key in R^6 para las 6 variables
+        macroeconómicas clave unificadas:
+            [y_growth, pi_anual, rer, w_real, brecha, delta_nfa]
+        """
+        ss = steady_state if steady_state is not None else STEADY_STATE_DEFAULTS
+        Z_all, D_all, _ = self.extended_observable_matrix(p, ss)
+        obs_idx_map = {col: i for i, col in enumerate(NUMERIC_OBS_COLUMNS)}
+
+        Z_key = np.zeros((len(KEY_OUTPUT_SPECS), self.n_states))
+        D_key = np.zeros(len(KEY_OUTPUT_SPECS))
+        for k_i, spec in enumerate(KEY_OUTPUT_SPECS):
+            col_i = obs_idx_map[spec["obs_col"]]
+            Z_key[k_i, :] = Z_all[col_i, :]
+            D_key[k_i] = D_all[col_i]
+        return Z_key, D_key
+
+    def project_key_outputs(
+        self,
+        states_2d: np.ndarray,
+        p: Dict[str, float],
+        steady_state: Optional[Dict[str, float]] = None,
+        deviations_only: bool = False,
+    ) -> Dict[str, np.ndarray]:
+        """
+        Proyecta una trayectoria de estados (T x N) al diccionario estandarizado de las
+        6 variables clave (incluyendo alias `y_gap` y `reservas_usd`).
+        """
+        Z_key, D_key = self.key_output_matrix(p, steady_state)
+        arr = np.atleast_2d(states_2d)
+        proj = arr @ Z_key.T
+        if not deviations_only:
+            proj = proj + D_key[None, :]
+
+        out: Dict[str, np.ndarray] = {}
+        for k_i, spec in enumerate(KEY_OUTPUT_SPECS):
+            series = proj[:, k_i].copy()
+            out[spec["key"]] = series
+            if spec["alias"] not in out:
+                out[spec["alias"]] = series
+        return out
+
     def solve(self, p: Dict[str, float], compute_moments: bool = True) -> Dict:
         F, G, H, M, Sigma_eps = self.build_structural_matrices(p)
         return solve_klein_qz(F, G, H, M, Sigma_eps, compute_moments=compute_moments)
+
