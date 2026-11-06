@@ -15,12 +15,15 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from core import (
+    BacktestEngine,
     DEFAULT_PARAMS,
     KEY_OUTPUT_CODES,
     SCENARIOS_2026Q4_2028Q4,
     STEADY_STATE_DEFAULTS,
     check_stability,
+    compute_irf,
     forecast_fanchart,
+    resolve_structural_params,
     run_bayesian_map_and_mcmc,
     run_comparative_forecasts,
     run_kalman_filter,
@@ -246,6 +249,115 @@ class TestPampaMacroLabV3(unittest.TestCase):
         sr_bad = run_stress_tests(qpm, exp_deval_params, STEADY_STATE_DEFAULTS, horizon=8)
         self.assertEqual(sr_bad["tests"]["fx_jump_10"]["status"], "FAIL")
         self.assertFalse(sr_bad["all_passed"])
+
+    def test_10_hysteresis_w_real_smooth_rer_and_import_compression(self):
+        horizon = 20
+        for school in FIVE_SCHOOLS_LIST:
+            school.reset_params()
+            sol = school.solve()
+            self.assertTrue(sol["solved"])
+
+            # 1) Shock cambiario positivo (eps_q = +10%):
+            #    - w_real se contrae en t=1..3, se recupera monótonamente desde el piso y nunca supera 0
+            #    - rer converge suavemente sin sobreapreciación espuria
+            #    - delta_nfa aporta flujo positivo de reservas en el corto plazo
+            irf_fx = compute_irf(sol, school.shock_index("eps_q"), 10.0, horizon)
+            key_fx = school.project_key_outputs(irf_fx, DEFAULT_PARAMS, STEADY_STATE_DEFAULTS, deviations_only=True)
+            w_path = key_fx["w_real"]
+            rer_path = key_fx["rer"]
+            nfa_fx = key_fx["delta_nfa"]
+
+            self.assertTrue(np.all(w_path[:3] < -0.50), f"Sin caída salarial inicial en {school.code}: {w_path[:3]}")
+            self.assertLessEqual(float(np.max(w_path)), 0.0, f"Sobrepaso espurio de w_real en {school.code}: {w_path}")
+            trough_idx = int(np.argmin(w_path))
+            diffs_after_trough = np.diff(w_path[trough_idx:])
+            self.assertTrue(
+                np.all(diffs_after_trough >= -1e-6),
+                f"Recuperación no monótona de w_real en {school.code}: {w_path}",
+            )
+            self.assertGreaterEqual(
+                float(np.min(rer_path)),
+                -0.05,
+                f"Sobreapreciación espuria del TCR en {school.code}: {rer_path}",
+            )
+            self.assertGreater(float(nfa_fx[0]), 0.20, f"Sin mejora externa inicial en {school.code}")
+
+            # 2) Contracción del PIB (eps_y < 0 con eta_m >= 1.90) aporta flujo positivo de reservas en corto plazo
+            y_shock_name = "eps_dom" if "eps_dom" in school.shock_names else "eps_y"
+            irf_rec = compute_irf(sol, school.shock_index(y_shock_name), -2.5, 8)
+            key_rec = school.project_key_outputs(irf_rec, DEFAULT_PARAMS, STEADY_STATE_DEFAULTS, deviations_only=True)
+            self.assertLess(float(key_rec["y_growth"][0]), -0.5)
+            self.assertGreater(
+                float(key_rec["delta_nfa"][0]),
+                0.20,
+                f"Compresión importadora insuficiente en {school.code}: {key_rec['delta_nfa'][:3]}",
+            )
+
+    def test_11_historical_backtest_engine_2020_2026(self):
+        engine = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2020Q1", "2026Q3")
+        res = engine.run(FIVE_SCHOOLS_LIST)
+
+        self.assertEqual(res["start_quarter"], "2020Q1")
+        self.assertEqual(res["end_quarter"], "2026Q3")
+        self.assertEqual(len(res["df_ranking"]), 5)
+        self.assertEqual(len(res["df_metrics"]), 30)  # 5 escuelas x 6 variables clave
+
+        for _, row in res["df_metrics"].iterrows():
+            self.assertGreater(float(row["RMSE"]), 0.0)
+            self.assertGreaterEqual(float(row["U de Theil"]), 0.0)
+            self.assertLessEqual(float(row["U de Theil"]), 1.0)
+            sum_props = (
+                float(row["Prop. Sesgo (UM)"])
+                + float(row["Prop. Varianza (US)"])
+                + float(row["Prop. Covarianza (UC)"])
+            )
+            self.assertAlmostEqual(sum_props, 1.0, delta=0.005)
+            self.assertGreaterEqual(float(row["Correlación Dinámica"]), -1.0)
+            self.assertLessEqual(float(row["Correlación Dinámica"]), 1.0)
+
+    def test_12_sandbox_realtime_in_memory_calibration(self):
+        hank = MODEL_REGISTRY_V3["HANK_LITE"]
+        pk = MODEL_REGISTRY_V3["PK_SFC"]
+        try:
+            base_fc = run_comparative_forecasts(
+                models=[hank, pk],
+                df_hist=self.df_master,
+                base_params=DEFAULT_PARAMS,
+                steady_state=STEADY_STATE_DEFAULTS,
+                scenario=SCENARIOS_2026Q4_2028Q4["salida_cepo"],
+                horizon=9,
+            )
+            base_hank_pi = base_fc["schools"]["HANK_LITE"]["forecast"]["df_mean_all"]["ipc_total"].to_numpy()
+            base_pk_rin = base_fc["schools"]["PK_SFC"]["forecast"]["df_mean_all"]["reservas_netas_var"].to_numpy()
+
+            custom_hank = resolve_structural_params(
+                {**DEFAULT_PARAMS, "omega_b": 0.62, "gamma_e": 0.44, "rho_w": 0.84, "eta_m": 2.65},
+                paradigm="DSGE",
+            )
+            custom_pk = resolve_structural_params(
+                {**DEFAULT_PARAMS, "omega_b": 0.70, "gamma_e": 0.52, "rho_w": 0.85, "eta_m": 2.80},
+                paradigm="PK_SFC",
+            )
+            hank.set_params(custom_hank)
+            pk.set_params(custom_pk)
+
+            mod_fc = run_comparative_forecasts(
+                models=[hank, pk],
+                df_hist=self.df_master,
+                base_params=DEFAULT_PARAMS,
+                steady_state=STEADY_STATE_DEFAULTS,
+                scenario=SCENARIOS_2026Q4_2028Q4["salida_cepo"],
+                horizon=9,
+                school_params={"HANK_LITE": custom_hank, "PK_SFC": custom_pk},
+            )
+            mod_hank_pi = mod_fc["schools"]["HANK_LITE"]["forecast"]["df_mean_all"]["ipc_total"].to_numpy()
+            mod_pk_rin = mod_fc["schools"]["PK_SFC"]["forecast"]["df_mean_all"]["reservas_netas_var"].to_numpy()
+
+            self.assertGreater(float(np.max(np.abs(mod_hank_pi - base_hank_pi))), 0.15)
+            self.assertGreater(float(np.max(np.abs(mod_pk_rin - base_pk_rin))), 0.05)
+        finally:
+            hank.reset_params()
+            pk.reset_params()
 
 
 if __name__ == "__main__":

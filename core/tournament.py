@@ -91,6 +91,7 @@ def run_school_tournament(
     steady_state: Dict[str, float],
     cutoff_quarter: str = "2024Q1",
     eval_variables: List[str] | None = None,
+    school_params: Dict[str, Dict[str, float]] | None = None,
 ) -> Dict:
     """
     Ejecuta el Torneo de Backtesting Fuera de Muestra desde `cutoff_quarter` (último dato
@@ -130,10 +131,11 @@ def run_school_tournament(
     school_summary_rows: List[Dict] = []
 
     for model in models:
-        sol = model.solve(params, compute_moments=True)
+        p_m = model.get_params((school_params or {}).get(model.code, params))
+        sol = model.solve(p_m, compute_moments=True)
         if not sol["solved"]:
             continue
-        kf_tr = run_kalman_filter(model, sol, df_train, params, steady_state, only_likelihood=False)
+        kf_tr = run_kalman_filter(model, sol, df_train, p_m, steady_state, only_likelihood=False)
         if not kf_tr["valid"]:
             continue
 
@@ -142,12 +144,12 @@ def run_school_tournament(
             sol=sol,
             z_last=kf_tr["z_filt"][-1, :],
             horizon=n_holdout,
-            params=params,
+            params=p_m,
             steady_state=steady_state,
             cond_shocks=None,
             last_quarter=cutoff_quarter,
         )
-        mdd_info = _fast_school_marginal_likelihood(model, df_train, params, steady_state)
+        mdd_info = _fast_school_marginal_likelihood(model, df_train, p_m, steady_state)
 
         school_bt[model.code] = {
             "model": model,

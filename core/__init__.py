@@ -10,6 +10,8 @@ from .catalog import (
     COMMON_CORE_OBS,
     KEY_OUTPUT_SPECS,
     KEY_OUTPUT_CODES,
+    SANDBOX_SCHOOL_BLOCKS,
+    resolve_structural_params,
 )
 from .base_model import BaseDSGEModel
 from .solver import solve_klein_qz, compute_irf
@@ -29,6 +31,11 @@ from .bayesian import (
 )
 from .tournament import run_school_tournament
 from .diagnostics import check_stability, run_stress_tests, run_suite_diagnostics
+from .backtest import (
+    BacktestEngine,
+    compute_theil_decomposition,
+    classify_backtest_semaphore,
+)
 
 __all__ = [
     "ParamSpec",
@@ -40,6 +47,8 @@ __all__ = [
     "COMMON_CORE_OBS",
     "KEY_OUTPUT_SPECS",
     "KEY_OUTPUT_CODES",
+    "SANDBOX_SCHOOL_BLOCKS",
+    "resolve_structural_params",
     "BaseDSGEModel",
     "solve_klein_qz",
     "compute_irf",
@@ -58,4 +67,7 @@ __all__ = [
     "check_stability",
     "run_stress_tests",
     "run_suite_diagnostics",
+    "BacktestEngine",
+    "compute_theil_decomposition",
+    "classify_backtest_semaphore",
 ]

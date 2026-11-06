@@ -106,6 +106,7 @@ def run_comparative_forecasts(
     horizon: int = 9,
     custom_adjustments: Optional[Dict[int, Dict[str, float]]] = None,
     model_weights: Optional[Dict[str, float]] = None,
+    school_params: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> Dict:
     """
     Ejecuta en simultáneo la resolución Klein QZ, el filtrado de Kalman hasta el ancla
@@ -115,10 +116,11 @@ def run_comparative_forecasts(
     last_quarter = str(df_hist["trimestre"].iloc[-1])
     future_q = next_quarters(last_quarter, horizon)
 
-    eff_params = {**base_params, **scenario.param_overrides}
     school_outputs: Dict[str, Dict] = {}
 
     for model in models:
+        raw_m_params = (school_params or {}).get(model.code, base_params)
+        eff_params = model.get_params({**raw_m_params, **scenario.param_overrides})
         sol = model.solve(eff_params, compute_moments=True)
         if not sol["solved"]:
             continue
@@ -145,6 +147,7 @@ def run_comparative_forecasts(
             "kalman": kf,
             "forecast": fc,
             "cond_shocks": cond_mat,
+            "params": eff_params,
         }
 
     # Construcción del Pronóstico de Consenso Ponderado (BMA / Pesos iguales si no se proveen)

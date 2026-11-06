@@ -33,16 +33,18 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("alpha_ext", "Elasticidad a Términos de Intercambio", "1. Demanda Agregada (IS)", 0.16, 0.02, 0.50, 0.02, "Gamma", 0.16, 0.06, False, "Impacto del ciclo externo sobre la demanda agregada."),
 
     # Bloque 2: Oferta y Precios (Phillips)
-    ParamSpec("beta_lag", "Inercia Inflacionaria / Indexación", "2. Oferta y Precios (Phillips)", 0.52, 0.45, 0.85, 0.02, "Beta", 0.52, 0.10, True, "Ponderación retrospectiva de la inflación pasada en contratos (>= 0.45 en Argentina)."),
+    ParamSpec("beta_lag", "Inercia Inflacionaria (omega_b)", "2. Oferta y Precios (Phillips)", 0.52, 0.45, 0.85, 0.02, "Beta", 0.52, 0.10, True, "Ponderación retrospectiva de la inflación pasada en contratos (>= 0.45 en Argentina)."),
     ParamSpec("beta_lead", "Expectativas Forward-Looking Inflación", "2. Oferta y Precios (Phillips)", 0.42, 0.05, 0.52, 0.02, "Beta", 0.42, 0.09, False, "Ponderación racional forward-looking de precios."),
-    ParamSpec("kappa_y", "Pendiente de Phillips (Brecha PIB)", "2. Oferta y Precios (Phillips)", 0.22, 0.05, 0.70, 0.02, "Gamma", 0.22, 0.08, True, "Sensibilidad de la inflación al ciclo de actividad."),
-    ParamSpec("kappa_q", "Pass-Through Cambiario Oficial", "2. Oferta y Precios (Phillips)", 0.26, 0.02, 0.75, 0.02, "Gamma", 0.26, 0.09, True, "Traspaso de depreciación cambiaria oficial a precios."),
+    ParamSpec("kappa_y", "Sensibilidad Brecha PIB (gamma_gap)", "2. Oferta y Precios (Phillips)", 0.22, 0.05, 0.70, 0.02, "Gamma", 0.22, 0.08, True, "Sensibilidad de la inflación al ciclo de actividad."),
+    ParamSpec("kappa_q", "Pass-Through Cambiario Oficial (gamma_e)", "2. Oferta y Precios (Phillips)", 0.26, 0.02, 0.75, 0.02, "Gamma", 0.26, 0.09, True, "Traspaso de depreciación cambiaria oficial a precios."),
     ParamSpec("omega_brecha_pt", "Ponderación Brecha en Pass-Through", "2. Oferta y Precios (Phillips)", 0.28, 0.05, 0.65, 0.02, "Beta", 0.28, 0.08, False, "Peso relativo de la brecha cambiaria frente al oficial en formación de precios."),
 
     # Bloque 3: Mercado Cambiario, Balanza de Pagos y Riesgo País
-    ParamSpec("gamma_q_lead", "Expectativas en Mercado Cambiario", "3. Mercado Cambiario y Riesgo País", 0.62, 0.15, 0.92, 0.02, "Beta", 0.62, 0.10, False, "Peso forward-looking en la paridad descubierta UIP."),
-    ParamSpec("gamma_r_diff", "Sensibilidad TCR a Diferencial Tasas", "3. Mercado Cambiario y Riesgo País", 0.35, 0.05, 0.90, 0.05, "Gamma", 0.35, 0.10, False, "Respuesta cambiaria al retorno en pesos neto de EMBI."),
-    ParamSpec("elas_imp_y", "Elasticidad Ingreso Importaciones (BoP)", "3. Mercado Cambiario y Riesgo País", 2.15, 1.85, 3.50, 0.05, "Gamma", 2.15, 0.30, False, "Elasticidad ingreso de importaciones en el cierre estricto de Balanza de Pagos (> 1.8)."),
+    ParamSpec("gamma_q_lead", "Expectativas en Mercado Cambiario", "3. Mercado Cambiario y Riesgo País", 0.58, 0.15, 0.88, 0.02, "Beta", 0.58, 0.10, False, "Peso forward-looking en la paridad descubierta UIP administrada."),
+    ParamSpec("gamma_r_diff", "Sensibilidad TCR a Diferencial Tasas", "3. Mercado Cambiario y Riesgo País", 0.30, 0.05, 0.85, 0.05, "Gamma", 0.30, 0.10, False, "Respuesta cambiaria al retorno en pesos neto de EMBI."),
+    ParamSpec("elas_imp_y", "Elasticidad Ingreso Importaciones (eta_m)", "3. Mercado Cambiario y Riesgo País", 2.15, 1.90, 3.50, 0.05, "Gamma", 2.15, 0.30, False, "Elasticidad ingreso de importaciones en el cierre estricto de Balanza de Pagos (>= 1.9)."),
+    ParamSpec("eta_x_q", "Sensibilidad Exportaciones al TCR (eta_x_q)", "3. Mercado Cambiario y Riesgo País", 0.16, 0.04, 0.50, 0.02, "Gamma", 0.16, 0.06, False, "Respuesta comercial exportadora ante mejoras de competitividad cambiaria real."),
+    ParamSpec("rho_b", "Persistencia de Brecha Cambiaria (rho_b)", "3. Mercado Cambiario y Riesgo País", 0.62, 0.25, 0.88, 0.02, "Beta", 0.62, 0.09, False, "Inercia trimestral de la brecha financiera CCL."),
     ParamSpec("rho_embi", "Persistencia del Riesgo País (EMBI)", "3. Mercado Cambiario y Riesgo País", 0.72, 0.20, 0.95, 0.02, "Beta", 0.72, 0.10, False, "Autocorrelación trimestral de la prima soberana."),
     ParamSpec("eta_fisc_embi", "Sensibilidad Riesgo País al Déficit", "3. Mercado Cambiario y Riesgo País", 0.45, 0.05, 1.20, 0.05, "Gamma", 0.45, 0.15, True, "Aumento endógeno del EMBI ante deterioro fiscal."),
     ParamSpec("eta_ext_embi", "Alivio Riesgo País por Términos Interc.", "3. Mercado Cambiario y Riesgo País", 0.22, 0.02, 0.70, 0.02, "Gamma", 0.22, 0.08, False, "Compresión del EMBI por mejora externa."),
@@ -57,18 +59,19 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("theta_qf", "Carga Cuasifiscal Tasa Real (BCRA)", "4. Reglas de Política (BCRA y Tesoro)", 0.10, 0.02, 0.35, 0.02, "Gamma", 0.10, 0.04, False, "Retroalimentación cuasifiscal del costo real de pasivos remunerados."),
     ParamSpec("rho_ext", "Persistencia Términos de Intercambio", "4. Reglas de Política (BCRA y Tesoro)", 0.75, 0.20, 0.95, 0.02, "Beta", 0.75, 0.10, False, "Autocorrelación del índice de términos de intercambio."),
 
-    # Bloque 5: Heterogeneidad Sectorial, Financiera y Distributiva (Escuelas M2-M5)
+    # Bloque 5: Heterogeneidad Sectorial, Salarial, Financiera y Distributiva (Escuelas M1-M5)
+    ParamSpec("rho_w", "Persistencia e Histéresis Salarial (rho_w)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.72, 0.45, 0.88, 0.02, "Beta", 0.72, 0.08, False, "Inercia contractual e histéresis del salario real ante saltos cambiarios."),
     ParamSpec("omega_prim", "Ponderación PIB Primario (SOE-Multi)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.22, 0.10, 0.40, 0.01, "Beta", 0.22, 0.04, False, "Peso de Agro, Energía (Vaca Muerta) y Minería en el PIB total."),
     ParamSpec("theta_tot_prim", "Elasticidad Agro/Minería a TdI (SOE)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.36, 0.05, 0.80, 0.02, "Gamma", 0.36, 0.10, False, "Expansión primaria ante suba de términos de intercambio."),
-    ParamSpec("mu_imp_dom", "Drenaje Importador Doméstico (SOE)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.38, 0.33, 0.70, 0.02, "Gamma", 0.38, 0.08, False, "Drenaje marginal de reservas por absorción doméstica (atado a elasticidad > 1.8)."),
+    ParamSpec("mu_imp_dom", "Drenaje Importador Doméstico (SOE)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.40, 0.36, 0.70, 0.02, "Gamma", 0.40, 0.08, False, "Drenaje marginal de reservas por absorción doméstica (atado a elasticidad >= 1.9)."),
     ParamSpec("eta_res_embi", "Compresión EMBI por Reservas (SOE/PK)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.30, 0.05, 0.80, 0.02, "Gamma", 0.30, 0.10, False, "Baja del riesgo soberano por acumulación de RIN."),
     ParamSpec("lambda_htm", "Cuota Agentes Hand-to-Mouth (TANK)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.45, 0.35, 0.55, 0.01, "Beta", 0.45, 0.05, False, "Fracción de trabajadores sin acceso a suavización financiera."),
-    ParamSpec("theta_w_q", "Licuación Salarial por Salto TCR (TANK)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.42, 0.10, 0.85, 0.02, "Gamma", 0.42, 0.12, False, "Caída del salario real de corto plazo ante salto devaluatorio."),
-    ParamSpec("gamma_w_y", "Elasticidad Cíclica Salarial (TANK/PK)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.24, 0.05, 0.60, 0.02, "Gamma", 0.24, 0.08, False, "Recuperación salarial inducida por menor desempleo."),
+    ParamSpec("theta_w_q", "Licuación Salarial por Salto TCR (theta_w)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.42, 0.15, 0.85, 0.02, "Gamma", 0.42, 0.12, False, "Caída del salario real de corto plazo ante salto devaluatorio."),
+    ParamSpec("gamma_w_y", "Sensibilidad Salarial a Demanda (psi_y)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.20, 0.04, 0.55, 0.02, "Gamma", 0.20, 0.08, False, "Recuperación salarial inducida por expansión de actividad y empleo."),
     ParamSpec("mpc_m", "MPC sobre Liquidez en Pesos (HANK)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.22, 0.05, 0.55, 0.02, "Gamma", 0.22, 0.07, False, "Propensión marginal a consumir saldos reales líquidos."),
-    ParamSpec("kappa_b", "Pass-Through de Brecha CCL (HANK)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.18, 0.02, 0.55, 0.02, "Gamma", 0.18, 0.06, False, "Traspaso de la variación de la brecha cambiaria a inflación núcleo."),
-    ParamSpec("psi_1", "Inercia Indexatoria Precios (PK-SFC)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.58, 0.45, 0.78, 0.02, "Beta", 0.58, 0.08, False, "Indexación contractual retrospectiva poskeynesiana (>= 0.45)."),
-    ParamSpec("psi_2", "Traspaso Costos Cambiarios (PK-SFC)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.34, 0.05, 0.75, 0.02, "Gamma", 0.34, 0.10, False, "Impacto inflacionario del costo de insumos importados/exportables."),
+    ParamSpec("kappa_b", "Pass-Through de Brecha CCL (kappa_b)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.18, 0.02, 0.55, 0.02, "Gamma", 0.18, 0.06, False, "Traspaso de la variación de la brecha cambiaria a inflación."),
+    ParamSpec("psi_1", "Inercia Indexatoria Precios PK (omega_b)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.58, 0.45, 0.78, 0.02, "Beta", 0.58, 0.08, False, "Indexación contractual retrospectiva poskeynesiana (>= 0.45)."),
+    ParamSpec("psi_2", "Traspaso Costos Cambiarios PK (gamma_e)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.34, 0.05, 0.75, 0.02, "Gamma", 0.34, 0.10, False, "Impacto inflacionario del costo de insumos importados/exportables."),
     ParamSpec("psi_3", "Incidencia Tarifas Reguladas (PK-SFC)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.16, 0.02, 0.45, 0.02, "Gamma", 0.16, 0.06, False, "Impacto de tarifas públicas sobre inflación general."),
     ParamSpec("psi_4", "Intensidad Puja Distributiva (PK-SFC)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.24, 0.05, 0.65, 0.02, "Gamma", 0.24, 0.08, False, "Aceleración inflacionaria por brecha de aspiración salarial."),
     ParamSpec("alpha_w_pk", "Impulso Consumo Wage-Led (PK-SFC)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.30, 0.05, 0.65, 0.02, "Gamma", 0.30, 0.08, False, "Efecto expansivo del salario real sobre el mercado interno."),
@@ -114,22 +117,23 @@ REGIME_PRESETS: Dict[str, Dict[str, float]] = {
     "Estabilización Macro + Desinflación Gradual (Base 2026Q3)": {
         "beta_lag": 0.50, "beta_lead": 0.44, "kappa_q": 0.24, "kappa_b": 0.18, "omega_brecha_pt": 0.28,
         "phi_pi": 1.60, "phi_y": 0.30, "phi_q": 0.22, "eta_fisc_embi": 0.42, "alpha_q": -0.06,
-        "elas_imp_y": 2.15, "theta_qf": 0.10, "psi_1": 0.58,
+        "elas_imp_y": 2.15, "eta_x_q": 0.16, "rho_w": 0.72, "theta_qf": 0.10, "psi_1": 0.58,
     },
     "Alta Indexación + Fricción Cambiaria / Cepo": {
-        "beta_lag": 0.53, "beta_lead": 0.40, "kappa_q": 0.34, "kappa_b": 0.26, "omega_brecha_pt": 0.40,
-        "phi_pi": 1.38, "phi_y": 0.18, "phi_q": 0.48, "eta_fisc_embi": 0.52, "alpha_q": -0.14,
-        "elas_imp_y": 2.35, "theta_qf": 0.14, "psi_1": 0.68, "psi_4": 0.30,
+        "beta_lag": 0.53, "beta_lead": 0.40, "kappa_q": 0.28, "kappa_b": 0.22, "omega_brecha_pt": 0.36,
+        "phi_pi": 1.56, "phi_y": 0.22, "phi_q": 0.28, "eta_fisc_embi": 0.48, "alpha_q": -0.12,
+        "elas_imp_y": 2.35, "eta_x_q": 0.14, "rho_w": 0.76, "rho_b": 0.68, "theta_qf": 0.12, "psi_1": 0.68, "psi_4": 0.30,
     },
     "Unificación Cambiaria + Credibilidad Monetaria Alta": {
         "beta_lag": 0.45, "beta_lead": 0.48, "kappa_q": 0.16, "kappa_b": 0.08, "omega_brecha_pt": 0.12,
         "phi_pi": 1.90, "phi_y": 0.35, "phi_q": 0.14, "eta_fisc_embi": 0.28, "alpha_q": -0.04,
-        "elas_imp_y": 2.00, "theta_qf": 0.06, "theta_w_q": 0.32, "psi_1": 0.48,
+        "elas_imp_y": 1.95, "eta_x_q": 0.22, "rho_w": 0.66, "rho_b": 0.48, "theta_qf": 0.06, "theta_w_q": 0.32, "psi_1": 0.48,
     },
     "Fragilidad Externa + Puja Distributiva Intensa": {
-        "beta_lag": 0.52, "beta_lead": 0.41, "kappa_q": 0.38, "kappa_b": 0.28, "omega_brecha_pt": 0.42,
-        "phi_pi": 1.32, "phi_y": 0.15, "phi_q": 0.38, "eta_fisc_embi": 0.60, "alpha_q": -0.16,
-        "elas_imp_y": 2.55, "theta_qf": 0.15, "lambda_htm": 0.52, "psi_1": 0.64, "psi_4": 0.34, "zeta_res_q": 0.52,
+        "beta_lag": 0.52, "beta_lead": 0.41, "kappa_q": 0.30, "kappa_b": 0.24, "omega_brecha_pt": 0.38,
+        "phi_pi": 1.62, "phi_y": 0.20, "phi_q": 0.26, "eta_fisc_embi": 0.52, "alpha_q": -0.14,
+        "elas_imp_y": 2.55, "eta_x_q": 0.12, "rho_w": 0.78, "rho_b": 0.64, "theta_qf": 0.13,
+        "lambda_htm": 0.52, "psi_1": 0.64, "psi_4": 0.34, "zeta_res_q": 0.52,
     },
 }
 
@@ -154,4 +158,82 @@ KEY_OUTPUT_SPECS: List[Dict[str, str]] = [
 ]
 
 KEY_OUTPUT_CODES: List[str] = [spec["key"] for spec in KEY_OUTPUT_SPECS]
+
+
+def resolve_structural_params(
+    raw_params: Dict[str, float] | None = None, paradigm: str = "DSGE"
+) -> Dict[str, float]:
+    """
+    Sincroniza el diccionario de parámetros estructurales con los alias canónicos
+    del Sandbox (`omega_b`, `gamma_e`, `gamma_gap`, `rho_w`, `psi_y`, `eta_m`).
+    """
+    raw = raw_params or {}
+    p = {**DEFAULT_PARAMS, **raw}
+
+    if "omega_b" in raw:
+        val_ob = float(raw["omega_b"])
+        if paradigm == "PK_SFC" and "psi_1" not in raw:
+            p["psi_1"] = val_ob
+        elif "beta_lag" not in raw:
+            p["beta_lag"] = val_ob
+
+    if "gamma_e" in raw:
+        val_ge = float(raw["gamma_e"])
+        if paradigm == "PK_SFC" and "psi_2" not in raw:
+            p["psi_2"] = val_ge
+        elif "kappa_q" not in raw:
+            p["kappa_q"] = val_ge
+
+    if "gamma_gap" in raw and "kappa_y" not in raw:
+        p["kappa_y"] = float(raw["gamma_gap"])
+
+    if "psi_y" in raw and "gamma_w_y" not in raw:
+        p["gamma_w_y"] = float(raw["psi_y"])
+
+    if "eta_m" in raw and "elas_imp_y" not in raw:
+        p["elas_imp_y"] = float(raw["eta_m"])
+
+    # Espejar alias canónicos de salida para serialización / inspección
+    p["omega_b"] = float(p["psi_1"] if paradigm == "PK_SFC" else p["beta_lag"])
+    p["gamma_e"] = float(p["psi_2"] if paradigm == "PK_SFC" else p["kappa_q"])
+    p["gamma_gap"] = float(p["kappa_y"])
+    p["psi_y"] = float(p["gamma_w_y"])
+    p["eta_m"] = float(p["elas_imp_y"])
+    return p
+
+
+# Bloques conceptuales del Sandbox Interactivo de Calibración Paramétrica por Escuela
+SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
+    "QPM_AR": {
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "gamma_w_y", "theta_w_q", "alpha_y_lag"],
+        "3. Sector Externo y Reservas": ["elas_imp_y", "eta_x_q", "alpha_ext", "alpha_q"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_y", "phi_q", "kappa_b"],
+    },
+    "SOE_MULTI": {
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "gamma_w_y", "theta_w_q", "omega_prim"],
+        "3. Sector Externo y Reservas": ["elas_imp_y", "eta_x_q", "theta_tot_prim", "mu_imp_dom", "eta_res_embi"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_y", "phi_q", "kappa_b"],
+    },
+    "TANK_AR": {
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "gamma_w_y", "theta_w_q", "lambda_htm"],
+        "3. Sector Externo y Reservas": ["elas_imp_y", "eta_x_q", "alpha_ext", "alpha_q"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "rho_b", "kappa_b"],
+    },
+    "HANK_LITE": {
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "gamma_w_y", "theta_w_q", "mpc_m"],
+        "3. Sector Externo y Reservas": ["elas_imp_y", "eta_x_q", "alpha_ext", "alpha_q"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "rho_b", "kappa_b"],
+    },
+    "PK_SFC": {
+        "1. Inercia Inflacionaria y Pass-Through": ["psi_1", "psi_2", "psi_3", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "gamma_w_y", "theta_w_q", "psi_4", "alpha_w_pk"],
+        "3. Sector Externo y Reservas": ["elas_imp_y", "eta_x_q", "zeta_res_q", "eta_res_embi"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_q", "kappa_b", "theta_qf"],
+    },
+}
+
 

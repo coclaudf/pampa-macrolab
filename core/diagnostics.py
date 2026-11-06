@@ -33,7 +33,7 @@ def check_stability(
       ($\rho(P) < 1$ con margen estacionario y solución simétrica semidefinida positiva
       de la ecuación discreta de Lyapunov $\Sigma_z - P \Sigma_z P^\top = Q \Sigma_\varepsilon Q^\top$).
     """
-    p = {**DEFAULT_PARAMS, **(params or {})}
+    p = model.get_params(params)
     warnings_list: List[str] = []
 
     try:
@@ -227,9 +227,9 @@ def check_stability(
                 f"Inercia inflacionaria retrospectiva beta_lag={p.get('beta_lag'):.2f} inferior al piso argentino (0.45)."
             )
 
-    if float(p.get("elas_imp_y", 2.15)) <= 1.80:
+    if float(p.get("elas_imp_y", 2.15)) < 1.90 - 1e-6:
         warnings_list.append(
-            f"Elasticidad ingreso de importaciones elas_imp_y={p.get('elas_imp_y'):.2f} debe superar 1.80 en el cierre de BoP."
+            f"Elasticidad ingreso de importaciones elas_imp_y={p.get('elas_imp_y'):.2f} debe ser >= 1.90 en el cierre de BoP."
         )
 
     # Determinar estado semafórico final
@@ -296,13 +296,15 @@ def run_stress_tests(
     r"""
     Ejecuta 3 pruebas de estrés macroeconómico estandarizadas a `horizon` trimestres (default=8):
       1. Shock 1 (`fx_jump_10`): Salto cambiario / crawl (+10% en TCR). Verifica caída inicial
-         del salario real (`w_real`) y contracción/estancamiento transitorio de actividad (`y_growth`).
+         del salario real (`w_real`) con recuperación asintótica sin sobrepasar 0, convergencia
+         suave del TCR (`rer`) sin sobreapreciación espuria, contracción de actividad (`y_growth`)
+         y aporte positivo de reservas netas (`delta_nfa > 0`) por compresión importadora.
       2. Shock 2 (`rate_hike_500bp`): Suba de tasa de política monetaria (+500 pb = +5.0 pp TNA).
          Verifica transmisión gradual convergente y costo contractivo en nivel de actividad.
       3. Shock 3 (`fiscal_exp_15gdp`): Expansión de gasto público primario (+1.5% PIB).
          Verifica impulso expansivo interno y deterioro en cuenta corriente / reservas (`delta_nfa`).
     """
-    p = {**DEFAULT_PARAMS, **(params or {})}
+    p = model.get_params(params)
     ss = {**STEADY_STATE_DEFAULTS, **(steady_state or {})}
     sol = model.solve(p)
 
@@ -331,37 +333,63 @@ def run_stress_tests(
     # SHOCK 1: Salto cambiario / crawl (+10% en TCR / q_gap)
     # --------------------------------------------------------------------------
     s_fx = _calibrated_shock_size(model, sol, "eps_q", "q_gap", 10.0)
-    irf_fx_states = compute_irf(sol, model.shock_index("eps_q"), s_fx, horizon=horizon)
-    key_fx = model.project_key_outputs(irf_fx_states, p, ss, deviations_only=True)
+    irf_fx_long = compute_irf(sol, model.shock_index("eps_q"), s_fx, horizon=max(horizon, 16))
+    key_fx_long = model.project_key_outputs(irf_fx_long, p, ss, deviations_only=True)
+    key_fx = {k: v[:horizon] for k, v in key_fx_long.items()}
 
+    w_long = key_fx_long["w_real"]
+    rer_long = key_fx_long["rer"]
     w0_fx = float(key_fx["w_real"][0])
-    w_min_fx = float(np.min(key_fx["w_real"][:3]))
+    w_min_fx = float(np.min(w_long[:4]))
+    w_max_fx = float(np.max(w_long))
+    trough_w = int(np.argmin(w_long[:5]))
+    cond_w_monotonic = bool(np.all(np.diff(w_long[trough_w:]) >= -1e-5))
+    cond_w_no_overshoot = bool(w_max_fx <= 1e-4)
+    cond_rer_smooth = bool(float(np.min(rer_long)) >= -0.25)
+
     y0_fx = float(key_fx["y_growth"][0])
     y_min_fx = float(np.min(key_fx["y_growth"][:3]))
     y_end_fx = float(key_fx["y_growth"][-1])
     pi0_fx = float(key_fx["pi_anual"][0])
+    nfa0_fx = float(key_fx["delta_nfa"][0])
 
-    cond_w_drop = w0_fx < -0.05
+    cond_w_drop = bool(np.all(w_long[:3] < -0.05))
     cond_y_contraction = (y0_fx <= 0.02) and (y_min_fx < -0.03)
     cond_fx_transient = abs(y_end_fx) <= max(abs(y_min_fx), 0.25) + 1e-6
-    pass_fx = bool(cond_w_drop and cond_y_contraction and cond_fx_transient)
+    cond_bop_compression = nfa0_fx > 0.05
+    pass_fx = bool(
+        cond_w_drop
+        and cond_w_monotonic
+        and cond_w_no_overshoot
+        and cond_rer_smooth
+        and cond_y_contraction
+        and cond_fx_transient
+        and cond_bop_compression
+    )
 
     if pass_fx:
         exp_fx = (
-            f"PASS — Efecto Díaz-Alejandro / Krugman-Taylor verificado: ante el salto cambiario real "
-            f"(+{key_fx['rer'][0]:.1f}%), el pass-through acelera la inflación (+{pi0_fx:.2f} pp), licúa el "
-            f"salario real en impacto ({w0_fx:.2f}%) y contrae transitoriamente la actividad "
-            f"(impacto {y0_fx:.2f}%, piso {y_min_fx:.2f}%), disipándose hacia T+8 ({y_end_fx:+.2f}%)."
+            f"PASS — Efecto Díaz-Alejandro, histéresis salarial y compresión importadora verificados: "
+            f"ante el salto cambiario (+{key_fx['rer'][0]:.1f}%), la inflación sube (+{pi0_fx:.2f} pp), "
+            f"el salario real cae en t=1..3 (impacto {w0_fx:.2f}%, piso {w_min_fx:.2f}%) y converge "
+            f"monótonamente sin sobrepasar 0 (máx {w_max_fx:.2f}%), la actividad cae ({y0_fx:.2f}%) "
+            f"y la balanza comercial suma reservas (+{nfa0_fx:.2f} USD MM)."
         )
     else:
         reasons_fx = []
         if not cond_w_drop:
-            reasons_fx.append(f"el salario real inicial no cayó ({w0_fx:+.2f}%)")
+            reasons_fx.append(f"el salario real no se contrajo en t=1..3 ({w0_fx:+.2f}%)")
+        if not cond_w_no_overshoot or not cond_w_monotonic:
+            reasons_fx.append(f"el salario real sobrepasó el basal o no fue monótono (máx {w_max_fx:+.2f}%)")
+        if not cond_rer_smooth:
+            reasons_fx.append(f"sobreapreciación espuria del TCR (mín {float(np.min(rer_long)):+.2f}%)")
         if not cond_y_contraction:
             reasons_fx.append(f"la actividad fue expansiva de entrada ({y0_fx:+.2f}%, mín {y_min_fx:+.2f}%)")
+        if not cond_bop_compression:
+            reasons_fx.append(f"reservas no mejoraron ante caída del PIB ({nfa0_fx:+.2f} USD MM)")
         if not cond_fx_transient:
             reasons_fx.append(f"la respuesta del producto no converge en T+8 ({y_end_fx:+.2f}%)")
-        exp_fx = "FAIL — Violación del canal contractivo de devaluación: " + "; ".join(reasons_fx) + "."
+        exp_fx = "FAIL — Violación dinámica ante devaluación: " + "; ".join(reasons_fx) + "."
 
     # --------------------------------------------------------------------------
     # SHOCK 2: Suba de tasa de política monetaria (+500 pb = +5.0 pp TNA)
@@ -421,7 +449,7 @@ def run_stress_tests(
     if pass_fisc:
         exp_fisc = (
             f"PASS — Restricción externa y déficit gemelo verificados: el impulso fiscal (+1.5% PIB) "
-            f"expande la actividad ({y0_fisc:+.2f}%), dispara importaciones (elasticidad > 1.8) y prima soberana, "
+            f"expande la actividad ({y0_fisc:+.2f}%), dispara importaciones (elasticidad >= 1.9) y prima soberana, "
             f"drenando reservas netas ({nfa0_fisc:.2f} USD MM en T+1; {nfa_cum4_fisc:.2f} USD MM acumulados en 4 trim.) "
             f"con presión cambiaria sobre brecha ({brecha0_fisc:+.2f} pp)."
         )
@@ -443,10 +471,13 @@ def run_stress_tests(
             "explanation": exp_fx,
             "metrics": {
                 "rer_t0": float(key_fx["rer"][0]),
+                "rer_min": float(np.min(rer_long)),
                 "w_real_t0": w0_fx,
+                "w_real_max": w_max_fx,
                 "y_growth_t0": y0_fx,
                 "y_growth_min": y_min_fx,
                 "pi_anual_t0": pi0_fx,
+                "delta_nfa_t0": nfa0_fx,
             },
             "irf_key": key_fx,
         },
@@ -495,6 +526,7 @@ def run_suite_diagnostics(
     params: Optional[Dict[str, float]] = None,
     steady_state: Optional[Dict[str, float]] = None,
     horizon: int = 8,
+    school_params: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> Dict[str, Any]:
     """Ejecuta `check_stability` y `run_stress_tests` sobre una lista de escuelas económicas."""
     stab_records = []
@@ -502,8 +534,9 @@ def run_suite_diagnostics(
     by_school: Dict[str, Dict[str, Any]] = {}
 
     for mdl in models:
-        st_res = check_stability(mdl, params=params)
-        sr_res = run_stress_tests(mdl, params=params, steady_state=steady_state, horizon=horizon)
+        p_mdl = (school_params or {}).get(mdl.code, params)
+        st_res = check_stability(mdl, params=p_mdl)
+        sr_res = run_stress_tests(mdl, params=p_mdl, steady_state=steady_state, horizon=horizon)
         by_school[mdl.code] = {"model": mdl, "stability": st_res, "stress": sr_res}
 
         stab_records.append({

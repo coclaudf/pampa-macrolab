@@ -7,7 +7,7 @@ M = len(obs_names), K = len(shock_names) y ecuación de medida Y_t = D + Z z_t +
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 from data.dataset_loader import NUMERIC_OBS_COLUMNS
-from .catalog import KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS
+from .catalog import DEFAULT_PARAMS, KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS, resolve_structural_params
 from .solver import solve_klein_qz
 
 
@@ -47,6 +47,22 @@ class BaseDSGEModel:
         self.shock_names = list(shock_names)
         self.shock_labels = dict(shock_labels)
         self.paradigm = paradigm
+        self.params: Dict[str, float] = resolve_structural_params(DEFAULT_PARAMS, paradigm=self.paradigm)
+
+    def get_params(self, p: Optional[Dict[str, float]] = None) -> Dict[str, float]:
+        """Retorna el vector paramétrico efectivo fusionando `self.params` con overrides opcionales."""
+        if p is None:
+            return resolve_structural_params(self.params, paradigm=self.paradigm)
+        merged = {**self.params, **p}
+        return resolve_structural_params(merged, paradigm=self.paradigm)
+
+    def set_params(self, new_params: Dict[str, float]) -> None:
+        """Actualiza en memoria los parámetros estructurales de la instancia del modelo."""
+        self.params = resolve_structural_params({**self.params, **new_params}, paradigm=self.paradigm)
+
+    def reset_params(self) -> None:
+        """Restablece la calibración empírica de fábrica en la instancia del modelo."""
+        self.params = resolve_structural_params(DEFAULT_PARAMS, paradigm=self.paradigm)
 
     @property
     def n_states(self) -> int:
@@ -82,7 +98,7 @@ class BaseDSGEModel:
         """
         raise NotImplementedError
 
-    def measurement_noise_cov(self, p: Dict[str, float]) -> np.ndarray:
+    def measurement_noise_cov(self, p: Optional[Dict[str, float]] = None) -> np.ndarray:
         """Matriz de covarianza del error de medición R in R^{M x M} para el filtro de Kalman."""
         noise_std_map = {
             "pib_total": 0.55,
@@ -109,16 +125,17 @@ class BaseDSGEModel:
         """
         Construye una fila puente contable/estructural (z_row, d_const) para series del
         diccionario maestro que no formen parte nativa de `self.obs_names`, imponiendo las
-        identidades duras de Balanza de Pagos (elas_imp_y > 1.8), salario real y brecha.
+        identidades duras de Balanza de Pagos (elas_imp_y >= 1.9), salario real y brecha.
         """
         n = self.n_states
         row = np.zeros(n)
         s_idx = {name: i for i, name in enumerate(self.state_names)}
         omega = float(p.get("omega_prim", 0.22))
-        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.85)
-        s_m_bop = 0.18 * elas_imp  # drenaje marginal comercial con elasticidad > 1.8
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
+        s_m_bop = 0.20 * elas_imp  # compresión/drenaje comercial con elasticidad >= 1.9
+        eta_x = float(p.get("eta_x_q", 0.16))
         theta_w = float(p.get("theta_w_q", 0.42))
-        gamma_w = float(p.get("gamma_w_y", 0.24))
+        gamma_w = float(p.get("gamma_w_y", 0.20))
 
         if obs_col == "pib_total":
             d = float(ss["pib_pot_growth"])
@@ -219,19 +236,19 @@ class BaseDSGEModel:
             if "res_var" in s_idx:
                 row[s_idx["res_var"]] = 1.0
             else:
-                # Identidad contable dura de Balanza de Pagos (SPEC_TEORICA_AR.md §1.2)
+                # Identidad contable dura de Balanza de Pagos (elas_imp_y >= 1.9)
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = 0.06
+                    row[s_idx["q_gap"]] = eta_x
                 if "tot_ext" in s_idx:
                     row[s_idx["tot_ext"]] = 0.18
                 if "y_gap" in s_idx:
                     row[s_idx["y_gap"]] = -s_m_bop
                 if "embi" in s_idx:
-                    row[s_idx["embi"]] = -0.18
+                    row[s_idx["embi"]] = -0.16
                 if "fisc" in s_idx:
-                    row[s_idx["fisc"]] = -0.26
+                    row[s_idx["fisc"]] = -0.24
                 if "w_real" in s_idx:
-                    row[s_idx["w_real"]] = -0.08
+                    row[s_idx["w_real"]] = -0.06
                 if "brecha" in s_idx:
                     row[s_idx["brecha"]] = -0.04
         else:
@@ -239,14 +256,16 @@ class BaseDSGEModel:
         return row, d
 
     def extended_observable_matrix(
-        self, p: Dict[str, float], steady_state: Dict[str, float]
+        self, p: Optional[Dict[str, float]] = None, steady_state: Optional[Dict[str, float]] = None
     ) -> Tuple[np.ndarray, np.ndarray, List[bool]]:
         """
         Devuelve (Z_all, D_all, is_native) sobre las 14 series numéricas del dataset maestro
         (`NUMERIC_OBS_COLUMNS`). Usa exactamente las filas de `measurement_matrix` para las
         observables nativas del modelo y ecuaciones puente consistentes para el resto.
         """
-        Z_nat, D_nat = self.measurement_matrix(p, steady_state)
+        eff_p = self.get_params(p)
+        ss = steady_state if steady_state is not None else STEADY_STATE_DEFAULTS
+        Z_nat, D_nat = self.measurement_matrix(eff_p, ss)
         nat_map = {obs: idx for idx, obs in enumerate(self.obs_names)}
 
         n_all = len(NUMERIC_OBS_COLUMNS)
@@ -261,7 +280,7 @@ class BaseDSGEModel:
                 D_all[i] = D_nat[m_idx]
                 is_native.append(True)
             else:
-                z_row, d_val = self._default_satellite_row(col, p, steady_state)
+                z_row, d_val = self._default_satellite_row(col, eff_p, ss)
                 Z_all[i, :] = z_row
                 D_all[i] = d_val
                 is_native.append(False)
@@ -269,15 +288,16 @@ class BaseDSGEModel:
         return Z_all, D_all, is_native
 
     def key_output_matrix(
-        self, p: Dict[str, float], steady_state: Optional[Dict[str, float]] = None
+        self, p: Optional[Dict[str, float]] = None, steady_state: Optional[Dict[str, float]] = None
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Devuelve (Z_key, D_key) con Z_key in R^{6 x N} y D_key in R^6 para las 6 variables
         macroeconómicas clave unificadas:
             [y_growth, pi_anual, rer, w_real, brecha, delta_nfa]
         """
+        eff_p = self.get_params(p)
         ss = steady_state if steady_state is not None else STEADY_STATE_DEFAULTS
-        Z_all, D_all, _ = self.extended_observable_matrix(p, ss)
+        Z_all, D_all, _ = self.extended_observable_matrix(eff_p, ss)
         obs_idx_map = {col: i for i, col in enumerate(NUMERIC_OBS_COLUMNS)}
 
         Z_key = np.zeros((len(KEY_OUTPUT_SPECS), self.n_states))
@@ -291,7 +311,7 @@ class BaseDSGEModel:
     def project_key_outputs(
         self,
         states_2d: np.ndarray,
-        p: Dict[str, float],
+        p: Optional[Dict[str, float]] = None,
         steady_state: Optional[Dict[str, float]] = None,
         deviations_only: bool = False,
     ) -> Dict[str, np.ndarray]:
@@ -313,7 +333,9 @@ class BaseDSGEModel:
                 out[spec["alias"]] = series
         return out
 
-    def solve(self, p: Dict[str, float], compute_moments: bool = True) -> Dict:
-        F, G, H, M, Sigma_eps = self.build_structural_matrices(p)
+    def solve(self, p: Optional[Dict[str, float]] = None, compute_moments: bool = True) -> Dict:
+        eff_p = self.get_params(p)
+        F, G, H, M, Sigma_eps = self.build_structural_matrices(eff_p)
         return solve_klein_qz(F, G, H, M, Sigma_eps, compute_moments=compute_moments)
+
 
