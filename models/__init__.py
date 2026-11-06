@@ -6,7 +6,7 @@ from .qpm_ar import QPMArgentinaModel, CrawlCepoModel, FTPLBimonetarioModel
 from .soe_multi_ar import SOEMultiSectorModel
 from .tank_ar import TANKArgentinaModel
 from .hank_lite_ar import HANKLiteBimonetarioModel
-from .pk_sfc_ar import PKSFCArgentinaModel
+from .m5_pk_sfc_kalecki import PKSFCArgentinaModel, M5PKSFCKaleckiModel
 
 
 def build_five_schools() -> List[BaseDSGEModel]:
@@ -45,6 +45,7 @@ __all__ = [
     "TANKArgentinaModel",
     "HANKLiteBimonetarioModel",
     "PKSFCArgentinaModel",
+    "M5PKSFCKaleckiModel",
     "FIVE_SCHOOLS_LIST",
     "MODEL_REGISTRY_V3",
     "build_five_schools",

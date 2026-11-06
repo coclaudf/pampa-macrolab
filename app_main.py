@@ -1007,6 +1007,73 @@ with tabs[1]:
     )
     st.plotly_chart(fig_irf, use_container_width=True)
 
+    # --------------------------------------------------------------------------
+    # Panel Explicativo Conceptual: Mecanismos Estructuralistas y Escuelas Macroeconómicas
+    # --------------------------------------------------------------------------
+    st.divider()
+    st.markdown("#### 📖 Fundamentos Teóricos y Mecanismos de Transmisión Dinámica")
+    c_exp_sch, _ = st.columns([1.5, 2])
+    with c_exp_sch:
+        irf_school_inspect = st.selectbox(
+            "Seleccionar Escuela Económica para Inspección Conceptual:",
+            options=list(comp_forecast["schools"].keys()),
+            index=(
+                list(comp_forecast["schools"].keys()).index("PK_SFC")
+                if "PK_SFC" in comp_forecast["schools"]
+                else 0
+            ),
+            format_func=lambda c: comp_forecast["schools"][c]["model"].name,
+            key="irf_school_conceptual_select",
+        )
+
+    if irf_school_inspect == "PK_SFC":
+        st.markdown(
+            """
+            <div style="background-color: #fef2f2; border-left: 5px solid #dc2626; padding: 16px 20px; border-radius: 8px; border: 1px solid #fecaca; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #991b1b; margin-bottom: 8px;">
+                    🏛️ Escuela 5: PostKeynesiano SFC (Díaz-Alejandro, Mark-up Frenkel & Consistencia Stock-Flujo)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Efecto Díaz-Alejandro (Devaluación Contractiva por Caída de Masa Salarial):</b><br>
+                            Siguiendo a <i>Díaz-Alejandro (1963)</i> y <i>Krugman & Taylor (1978)</i>, una depreciación cambiaria redistribuye regresivamente el ingreso desde los asalariados (cuya propensión marginal a consumir ronda 0.90–1.00) hacia exportadores primarios y perceptores de rentas (con menor propensión marginal al gasto doméstico). Al licuarse la masa salarial real (<code>w_real &lt; 0</code>), el consumo privado y las ventas domésticas se desploman, induciendo una contracción transitoria del producto interno (<code>y_gap &lt; 0</code> en \(t=1..3\)) en lugar de una reactivación automática.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Dinámica de Reservas y Curva J (Compresión de Importaciones en \(t=2..4\)):</b><br>
+                            Las reservas netas no saltan inmediatamente en el impacto (\(t=1\)): el encarecimiento en pesos de los contratos de importación vigentes y las deudas en moneda extranjera (efecto precio perverso \(-\chi_{\text{costo}} \Delta e_t\)) neutraliza las ganancias comerciales iniciales (Curva J). Es recién a partir de \(t=2..4\) cuando el desplome del PIB comprime drásticamente las cantidades importadas (elasticidad ingreso \(\eta_m \ge 1.90\)), generando un superávit comercial por recesión que recompone genuinamente las Reservas Internacionales Netas (<code>delta_nfa &gt; 0</code>).
+                        </li>
+                        <li>
+                            <b>3. Puja Distributiva e Inercia Contractual sin Creación Mágica de Salario Real:</b><br>
+                            Los precios se fijan por mark-up sobre costos con inercia indexatoria (\(\omega_{\text{inercia}} = 0.50\), \(\alpha_w = 0.40\), \(\alpha_e = 0.35\), \(\alpha_m = 0.25\); <i>Frenkel, 1983; Blecker, 2002</i>). Las paritarias salariales reaccionan con rezago contractual; bajo la regla de consistencia estricta \(\Delta w\_real_t = \hat{w}_t - \pi_t\), una devaluación pura nunca puede generar ganancias netas de poder adquisitivo. El salario real cae en \(t=1..2\) y converge de forma estrictamente monótona y asintótica hacia 0 (<code>w_real &le; 0</code> en todo el horizonte, sin cruzar jamás a terreno positivo).
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    elif irf_school_inspect == "QPM_AR":
+        st.info(
+            "**1. QPM-AR (Línea Base BCRA/FMI):** Economía abierta Nuevo-Keynesiana con curva IS tradicional "
+            "(Céspedes-Chang-Velasco), pass-through ponderado por brecha y regla de política Taylor con suavización de tasa."
+        )
+    elif irf_school_inspect == "SOE_MULTI":
+        st.info(
+            "**2. SOE-Multi (Agro/Minería):** Economía multisectorial donde el sector primario exportador responde a términos "
+            "de intercambio internacionales, mientras el sector no transable urbano absorbe el costo contractivo del salto cambiario."
+        )
+    elif irf_school_inspect == "TANK_AR":
+        st.info(
+            "**3. TANK-AR (Hand-to-Mouth):** Coexistencia de hogares optimizadores Ricardianos y agentes Hand-to-Mouth (45%) "
+            "que consumen su ingreso corriente; la licuación salarial deprime directamente el consumo de los trabajadores informales."
+        )
+    elif irf_school_inspect == "HANK_LITE":
+        st.info(
+            "**4. HANK-Lite Bimonetario:** Modelo con fricciones de liquidez y portafolio bimonetario; la depreciación cambiaria "
+            "licúa los saldos reales en pesos y amplifica la transmisión a precios a través de la brecha financiera CCL."
+        )
+
 
 # ==============================================================================
 # PESTAÑA 3: SANDBOX INTERACTIVO DE CALIBRACIÓN PARAMÉTRICA POR ESCUELA

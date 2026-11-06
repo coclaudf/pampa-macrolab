@@ -280,7 +280,8 @@ class TestPampaMacroLabV3(unittest.TestCase):
                 -0.05,
                 f"Sobreapreciación espuria del TCR en {school.code}: {rer_path}",
             )
-            self.assertGreater(float(nfa_fx[0]), 0.20, f"Sin mejora externa inicial en {school.code}")
+            self.assertGreater(float(nfa_fx[0]), 0.05, f"Sin mejora externa inicial en {school.code}")
+            self.assertGreater(float(np.max(nfa_fx[1:4])), 0.50, f"Sin recomposición de reservas en t=2..4 en {school.code}")
 
             # 2) Contracción del PIB (eps_y < 0 con eta_m >= 1.90) aporta flujo positivo de reservas en corto plazo
             y_shock_name = "eps_dom" if "eps_dom" in school.shock_names else "eps_y"
