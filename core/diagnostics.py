@@ -290,6 +290,145 @@ def _calibrated_shock_size(
     return float(target_impact)
 
 
+def diagnose_stress_failure(
+    model_code: str,
+    shock_key: str,
+    test_dict: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Traduce las violaciones dinámicas del stress-testing a lenguaje macroeconómico
+    riguroso y genera sugerencias directas de sliders a mover en el Sandbox.
+    """
+    passed = bool(test_dict.get("passed", False))
+    title = str(test_dict.get("title", shock_key))
+    explanation = str(test_dict.get("explanation", ""))
+    metrics = test_dict.get("metrics", {})
+
+    if passed:
+        return {
+            "model_code": model_code,
+            "shock_key": shock_key,
+            "passed": True,
+            "status": "PASS",
+            "severity": "success",
+            "headline": f"🟢 {title}: Consistencia Dinámica Verificada",
+            "macro_problem": "Ninguno. La respuesta del modelo cumple estrictamente los postulados teóricos.",
+            "theoretical_explanation": explanation,
+            "suggested_fix": "Mantener la calibración paramétrica actual en el Sandbox.",
+            "recommended_params": [],
+        }
+
+    # Diagnósticos para tests fallidos o a revisar
+    if shock_key == "fx_jump_10":
+        w_max = float(metrics.get("w_real_max", 0.0))
+        rer_min = float(metrics.get("rer_min", 0.0))
+        nfa_t0 = float(metrics.get("delta_nfa_t0", 0.0))
+
+        if w_max > 0.0001:
+            problem = "Rebote Espurio de Salario Real / Violación de Histéresis Salarial"
+            macro_theory = (
+                "En economías estructuralistas y bimonetarias (Díaz-Alejandro, 1963; Krugman & Taylor, 1978), "
+                "una devaluación transfiere ingresos del trabajo al capital y comprime el salario real. Si la "
+                "indexación salarial retrospectiva es demasiado agresiva o simétrica, el salario real rebota "
+                "por encima del nivel previo al shock (overshoot), generando una reactivación ficticia contraria "
+                "a la histéresis observada en Argentina."
+            )
+            fix = "Ajustar el slider 'rho_w' (Persistencia Salarial) a >= 0.72 para anclar la histéresis, y moderar 'alpha_w' (Sensibilidad al Desempleo) a <= 0.28."
+            params = ["rho_w", "alpha_w", "omega_index", "psi_1"]
+        elif rer_min < -0.25:
+            problem = "Sobreapreciación Cíclica Espuria del Tipo de Cambio Real (TCR)"
+            macro_theory = (
+                "El tipo de cambio real sobreaprecia de manera exagerada en el mediano plazo debido a una "
+                "sobre-reacción inflacionaria desanclada o a una respuesta de tasa de interés desmedida."
+            )
+            fix = "Elevar el slider 'rho_i' (Suavizamiento de Tasa) a >= 0.60 y reducir el pass-through 'kappa_q' a <= 0.26."
+            params = ["rho_i", "kappa_q", "beta_lag"]
+        elif nfa_t0 <= 0.05:
+            problem = "Compresión Importadora Insuficiente / Falla en Balanza de Pagos"
+            macro_theory = (
+                "La contracción del producto tras devaluar no genera la acumulación esperada de reservas netas "
+                "internacionales debido a una baja elasticidad de importaciones respecto al producto (Thirlwall, 1979)."
+            )
+            fix = "Elevar el slider 'elas_imp_y' (Elasticidad de Importaciones) a >= 2.10 en el Sandbox."
+            params = ["elas_imp_y", "chi_costo", "omega_prim"]
+        else:
+            problem = "Ausencia de Contracción Económica ante Devaluación (Efecto Díaz-Alejandro)"
+            macro_theory = (
+                "La devaluación no genera la redistribución regresiva esperada hacia sectores de menor propensión "
+                "al consumo, diluyendo la contracción tradicional de la demanda agregada argentina."
+            )
+            fix = "Elevar el slider 'lambda_htm' (Hogares Hand-to-Mouth) a >= 0.45 en TANK o aumentar 'alpha_w' y 'alpha_q'."
+            params = ["lambda_htm", "alpha_w", "alpha_q"]
+
+    elif shock_key == "rate_hike_500bp":
+        r_real = float(metrics.get("r_real_t0", 0.0))
+        y_min = float(metrics.get("y_growth_min", 0.0))
+
+        if r_real <= 0.10:
+            problem = "Tasa Real Ex-Ante Negativa o Inelástica"
+            macro_theory = (
+                "La aceleración de expectativas inflacionarias neutraliza la suba nominal de la tasa del BCRA, "
+                "impidiendo una postura monetaria contractiva efectiva (Principio de Taylor no verificado)."
+            )
+            fix = "Elevar el slider 'phi_pi' (Respuesta a la Inflación) a >= 1.55 en la regla de política monetaria."
+            params = ["phi_pi", "rho_i"]
+        elif y_min > -0.05:
+            problem = "Canal de Transmisión Tasa-Actividad Inoperante"
+            macro_theory = (
+                "La curva IS no responde al encarecimiento del crédito, indicando desensibilización del gasto "
+                "frente al costo del capital."
+            )
+            fix = "Elevar el slider 'alpha_r' (Sensibilidad a la Tasa Real) a >= 0.08 en el Sandbox."
+            params = ["alpha_r", "rho_i", "beta_ccl"]
+        else:
+            problem = "Price Puzzle o Sobredepreciación de Brecha ante Suba de Tasa"
+            macro_theory = (
+                "El costo de financiamiento del capital de trabajo ('chi_costo') presiona los precios más que el "
+                "efecto de enfriamiento de la demanda agregada, generando un impulso inflacionario contraproducente."
+            )
+            fix = "Reducir el slider 'chi_costo' (Costo de Financiamiento) a <= 0.048 y elevar 'phi_pi' a >= 1.55."
+            params = ["chi_costo", "phi_pi", "rho_i"]
+
+    elif shock_key == "fiscal_exp_15gdp":
+        y0 = float(metrics.get("y_growth_t0", 0.0))
+
+        if y0 <= 0.02:
+            problem = "Multiplicador Fiscal Nulo o Negativo (Crowding-Out Financiero)"
+            macro_theory = (
+                "El impulso fiscal primario es absorbido completamente por el encarecimiento de la prima soberana "
+                "o la suba de tasas de interés, anulando el multiplicador keynesiano de corto plazo."
+            )
+            fix = "Elevar el slider 'alpha_fisc' (Multiplicador de Gasto) a >= 0.15 y moderar la sensibilidad de la tasa 'phi_y'."
+            params = ["alpha_fisc", "phi_y", "rho_w"]
+        else:
+            problem = "Drenaje Externo Insuficiente / Inconsistencia de Déficits Gemelos"
+            macro_theory = (
+                "La expansión de la demanda agregada no se filtra a un mayor déficit de cuenta corriente "
+                "y pérdida de reservas internacionales, violando la restricción externa de balance de pagos."
+            )
+            fix = "Elevar el slider 'elas_imp_y' (Elasticidad de Importaciones) a >= 2.10 y calibrar 'beta_ccl' a >= 0.75."
+            params = ["elas_imp_y", "beta_ccl", "chi_costo"]
+
+    else:
+        problem = "Violación de Criterios Dinámicos Estandarizados"
+        macro_theory = explanation
+        fix = "Revisar los parámetros estructurales en el Sandbox de Calibración."
+        params = ["beta_lag", "rho_w", "rho_i"]
+
+    return {
+        "model_code": model_code,
+        "shock_key": shock_key,
+        "passed": False,
+        "status": "FAIL",
+        "severity": "error",
+        "headline": f"⚠️ {title}: {problem}",
+        "macro_problem": problem,
+        "theoretical_explanation": macro_theory,
+        "suggested_fix": fix,
+        "recommended_params": params,
+    }
+
+
 def run_stress_tests(
     model: BaseDSGEModel,
     params: Optional[Dict[str, float]] = None,
@@ -319,17 +458,20 @@ def run_stress_tests(
             "metrics": {},
             "irf_key": {spec["key"]: np.zeros(horizon) for spec in KEY_OUTPUT_SPECS},
         }
+        fail_t = {
+            "fx_jump_10": {**fail_entry, "title": "Shock 1: Salto Cambiario / Crawl (+10%)"},
+            "rate_hike_500bp": {**fail_entry, "title": "Shock 2: Suba de Tasa de Política (+500 pb)"},
+            "fiscal_exp_15gdp": {**fail_entry, "title": "Shock 3: Expansión de Gasto Público (+1.5% PIB)"},
+        }
+        for sh_k, sh_val in fail_t.items():
+            sh_val["diagnostic"] = diagnose_stress_failure(model.code, sh_k, sh_val)
         return {
             "model_code": model.code,
             "short_name": model.short_name,
             "horizon": horizon,
             "all_passed": False,
             "overall_status": "FAIL",
-            "tests": {
-                "fx_jump_10": {**fail_entry, "title": "Shock 1: Salto Cambiario / Crawl (+10%)"},
-                "rate_hike_500bp": {**fail_entry, "title": "Shock 2: Suba de Tasa de Política (+500 pb)"},
-                "fiscal_exp_15gdp": {**fail_entry, "title": "Shock 3: Expansión de Gasto Público (+1.5% PIB)"},
-            },
+            "tests": fail_t,
         }
 
     # --------------------------------------------------------------------------
@@ -533,6 +675,9 @@ def run_stress_tests(
             "irf_key": key_fisc,
         },
     }
+
+    for sh_k, sh_val in tests_dict.items():
+        sh_val["diagnostic"] = diagnose_stress_failure(model.code, sh_k, sh_val)
 
     all_ok = bool(pass_fx and pass_rate and pass_fisc)
     return {

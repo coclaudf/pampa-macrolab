@@ -748,6 +748,120 @@ class TestPampaMacroLabV3(unittest.TestCase):
         diag_via_engine = engine_2024.diagnose_theil_error("QPM_AR", "y_growth", st_ok)
         self.assertEqual(diag_via_engine["severity"], "success")
 
+    def test_18_stress_testing_diagnostic_and_per_tab_memory(self):
+        """
+        Prueba unitaria para:
+        1. Asistente clínico de diagnóstico de fallas en stress-testing (diagnose_stress_failure).
+        2. Inclusión de 'diagnostic' en cada prueba de run_stress_tests.
+        3. Flexibilidad del selector de memoria temporal en BacktestEngine para cualquier trimestre.
+        """
+        from core.diagnostics import diagnose_stress_failure, run_stress_tests
+
+        # 1. Caso PASS
+        pass_test = {
+            "passed": True,
+            "title": "Shock 1: Salto Cambiario / Crawl (+10%)",
+            "status": "PASS",
+            "explanation": "Devaluación contractiva verificada.",
+            "metrics": {"w_real_max": -0.05, "rer_min": -0.10, "delta_nfa_t0": 0.40},
+        }
+        d_pass = diagnose_stress_failure("TANK_AR", "fx_jump_10", pass_test)
+        self.assertTrue(d_pass["passed"])
+        self.assertEqual(d_pass["severity"], "success")
+        self.assertIn("Consistencia Dinámica Verificada", d_pass["headline"])
+
+        # 2. Casos de Falla en Shock 1 (FX Jump)
+        # 2a. Rebote espurio de salario real (w_max > 0.0001)
+        fail_w = {
+            "passed": False,
+            "title": "Shock 1: Salto Cambiario / Crawl (+10%)",
+            "status": "FAIL",
+            "explanation": "Salario real rebota sobrepasando cero.",
+            "metrics": {"w_real_max": 0.02, "rer_min": -0.10, "delta_nfa_t0": 0.40},
+        }
+        d_fail_w = diagnose_stress_failure("TANK_AR", "fx_jump_10", fail_w)
+        self.assertFalse(d_fail_w["passed"])
+        self.assertEqual(d_fail_w["severity"], "error")
+        self.assertIn("Histéresis Salarial", d_fail_w["headline"])
+        self.assertIn("rho_w", d_fail_w["recommended_params"])
+        self.assertIn("Díaz-Alejandro", d_fail_w["theoretical_explanation"])
+
+        # 2b. Sobreapreciación cíclica espuria de TCR (rer_min < -0.25)
+        fail_rer = {
+            "passed": False,
+            "title": "Shock 1: Salto Cambiario / Crawl (+10%)",
+            "status": "FAIL",
+            "explanation": "TCR sobreaprecia de manera exagerada.",
+            "metrics": {"w_real_max": -0.01, "rer_min": -0.35, "delta_nfa_t0": 0.40},
+        }
+        d_fail_rer = diagnose_stress_failure("HANK_LITE", "fx_jump_10", fail_rer)
+        self.assertIn("Sobreapreciación Cíclica", d_fail_rer["macro_problem"])
+        self.assertIn("rho_i", d_fail_rer["recommended_params"])
+
+        # 2c. Compresión importadora insuficiente (delta_nfa_t0 <= 0.05)
+        fail_nfa = {
+            "passed": False,
+            "title": "Shock 1: Salto Cambiario / Crawl (+10%)",
+            "status": "FAIL",
+            "explanation": "Reservas no acumulan lo esperado.",
+            "metrics": {"w_real_max": -0.01, "rer_min": -0.10, "delta_nfa_t0": 0.01},
+        }
+        d_fail_nfa = diagnose_stress_failure("SOE_MULTI", "fx_jump_10", fail_nfa)
+        self.assertIn("Balanza de Pagos", d_fail_nfa["macro_problem"])
+        self.assertIn("elas_imp_y", d_fail_nfa["recommended_params"])
+
+        # 3. Casos de Falla en Shock 2 (Rate Hike)
+        # 3a. Tasa real ex-ante negativa o inelástica (r_real_t0 <= 0.10)
+        fail_r = {
+            "passed": False,
+            "title": "Shock 2: Suba de Tasa (+500 pb)",
+            "status": "FAIL",
+            "explanation": "Tasa real no sube por inflación desanclada.",
+            "metrics": {"r_real_t0": 0.05, "y_growth_min": -0.20},
+        }
+        d_fail_r = diagnose_stress_failure("QPM_AR", "rate_hike_500bp", fail_r)
+        self.assertIn("Tasa Real Ex-Ante Negativa", d_fail_r["macro_problem"])
+        self.assertIn("phi_pi", d_fail_r["recommended_params"])
+
+        # 3b. Canal tasa-actividad inoperante (y_min > -0.05)
+        fail_y = {
+            "passed": False,
+            "title": "Shock 2: Suba de Tasa (+500 pb)",
+            "status": "FAIL",
+            "explanation": "Actividad no se contrae.",
+            "metrics": {"r_real_t0": 1.50, "y_growth_min": -0.01},
+        }
+        d_fail_y = diagnose_stress_failure("QPM_AR", "rate_hike_500bp", fail_y)
+        self.assertIn("Canal de Transmisión Tasa-Actividad Inoperante", d_fail_y["macro_problem"])
+        self.assertIn("alpha_r", d_fail_y["recommended_params"])
+
+        # 4. Inclusión de 'diagnostic' en run_stress_tests para todas las escuelas
+        for school in FIVE_SCHOOLS_LIST:
+            st_out = run_stress_tests(school, DEFAULT_PARAMS, STEADY_STATE_DEFAULTS, horizon=8)
+            self.assertIn("tests", st_out)
+            for sh_k in ["fx_jump_10", "rate_hike_500bp", "fiscal_exp_15gdp"]:
+                self.assertIn(sh_k, st_out["tests"])
+                t_k = st_out["tests"][sh_k]
+                self.assertIn("diagnostic", t_k)
+                diag = t_k["diagnostic"]
+                self.assertEqual(diag["model_code"], school.code)
+                self.assertEqual(diag["shock_key"], sh_k)
+                self.assertIn("suggested_fix", diag)
+                self.assertIn("macro_problem", diag)
+
+        # 5. Flexibilidad de memoria temporal en BacktestEngine
+        for q_start in ["2020Q1", "2021Q3", "2023Q1", "2024Q1", "2025Q2"]:
+            bt_flex = BacktestEngine(
+                df_hist=self.df_master,
+                steady_state=STEADY_STATE_DEFAULTS,
+                start_quarter=q_start,
+                end_quarter="2026Q3",
+            )
+            self.assertEqual(bt_flex.start_quarter, q_start)
+            self.assertEqual(bt_flex.quarters[0], q_start)
+            self.assertEqual(bt_flex.quarters[-1], "2026Q3")
+            self.assertGreater(len(bt_flex.quarters), 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

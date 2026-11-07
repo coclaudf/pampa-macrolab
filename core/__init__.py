@@ -30,7 +30,12 @@ from .bayesian import (
     run_bayesian_map_and_mcmc,
 )
 from .tournament import run_school_tournament
-from .diagnostics import check_stability, run_stress_tests, run_suite_diagnostics
+from .diagnostics import (
+    check_stability,
+    run_stress_tests,
+    run_suite_diagnostics,
+    diagnose_stress_failure,
+)
 from .backtest import (
     BacktestEngine,
     PseudoOOSResult,
@@ -69,6 +74,7 @@ __all__ = [
     "check_stability",
     "run_stress_tests",
     "run_suite_diagnostics",
+    "diagnose_stress_failure",
     "BacktestEngine",
     "PseudoOOSResult",
     "compute_theil_decomposition",
