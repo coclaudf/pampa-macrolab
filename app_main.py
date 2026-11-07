@@ -1095,9 +1095,35 @@ with tabs[1]:
             unsafe_allow_html=True,
         )
     elif irf_school_inspect == "HANK_LITE":
-        st.info(
-            "**4. HANK-Lite Bimonetario:** Modelo con fricciones de liquidez y portafolio bimonetario; la depreciación cambiaria "
-            "licúa los saldos reales en pesos y amplifica la transmisión a precios a través de la brecha financiera CCL."
+        st.markdown(
+            """
+            <div style="background-color: #faf5ff; border-left: 5px solid #7c3aed; padding: 16px 20px; border-radius: 8px; border: 1px solid #f3e8ff; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #5b21b6; margin-bottom: 8px;">
+                    ⚡ Escuela 4: HANK-Lite Bimonetario (Acelerador Financiero, Descalce Patrimonial y Portafolio CCL)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Descalce Patrimonial y Efecto Hoja de Balance (Calvo, Izquierdo & Talvi, 2003):</b><br>
+                            En una economía con pasivos dolarizados y flujos de ingresos en pesos, una devaluación del tipo de cambio oficial (\(q\\_gap &gt; 0\)) deteriora bruscamente la posición de riqueza neta de las empresas y del Estado. A través del acelerador financiero (<i>Bernanke, Gertler & Gilchrist, 1999</i>), el salto cambiario tensa inicialmente el riesgo soberano (\(embi_t\)), encareciendo el crédito corporativo y frenando la inversión productiva de corto plazo.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Por qué la Brecha CCL y el EMBI Condicionan la Efectividad de la Tasa de Interés:</b><br>
+                            Los agentes con capacidad de ahorro arbitran entre depósitos remunerados en moneda local (\(i_t\)) y dólares financieros libres (\(ccl_t\)) según el diferencial \(spread\\_ccl_t = \\mathbb{E}_t[\\Delta ccl_{t+1}] + embi_t - (i_t - \\pi_{t+1}^e)\). Si el riesgo país es elevado o las expectativas de devaluación son agudas, subas en la tasa de política del BCRA resultan impotentes para contener la brecha cambiaria, forzando primas de tasa real extraordinarias que dañan la solvencia cuasifiscal.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>3. Costos Financieros de Capital de Trabajo y Ausencia de Deflación:</b><br>
+                            Las firmas financian nóminas e insumos mediante crédito bancario de corto plazo (\(\\alpha_{fin} [i_t - \\pi_t]\)). Las altas tasas de política requeridas para estabilizar la brecha, combinadas con los costos de reposición de insumos transables (\(\\alpha_{imp} = 0.38\)), ejercen un empuje de costos (cost-push) que supera la presión desinflacionaria de la recesión. Por ello, la inflación se mantiene <b>estrictamente positiva (\(\\pi_t \\ge 0\))</b>, erradicando oscilaciones deflacionarias espurias.
+                        </li>
+                        <li>
+                            <b>4. Curva J y Dinámica Asintótica del TCR y Reservas Netas:</b><br>
+                            En \(t=1\), el efecto precio perverso de las importaciones dolarizadas comprometidas neutraliza el superávit inicial (\(\\Delta rin_1 \\approx +0.28\) USD MM). A partir de \(t=2..5\), el desplome de la absorción interna (\(\\eta_m = 1.95 \\ge 1.90\)) revierte la cuenta corriente, permitiendo acumular reservas (\(\\Delta rin &gt; +3.5\) USD MM) y comprimiendo el EMBI. El TCR (\(rer_t\)) converge suavemente hacia el equilibrio sin registrar sobreapreciaciones cíclicas artificiales bajo cero.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
 

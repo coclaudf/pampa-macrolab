@@ -5,7 +5,7 @@ from core.base_model import BaseDSGEModel
 from .qpm_ar import QPMArgentinaModel, CrawlCepoModel, FTPLBimonetarioModel
 from .soe_multi_ar import SOEMultiSectorModel
 from .m3_tank import TANKArgentinaModel, M3TANKModel
-from .hank_lite_ar import HANKLiteBimonetarioModel
+from .m4_hank_lite import HANKLiteBimonetarioModel, M4HANKLiteModel
 from .m5_pk_sfc_kalecki import PKSFCArgentinaModel, M5PKSFCKaleckiModel
 
 
@@ -45,6 +45,7 @@ __all__ = [
     "TANKArgentinaModel",
     "M3TANKModel",
     "HANKLiteBimonetarioModel",
+    "M4HANKLiteModel",
     "PKSFCArgentinaModel",
     "M5PKSFCKaleckiModel",
     "FIVE_SCHOOLS_LIST",
