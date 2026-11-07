@@ -481,15 +481,28 @@ def style_backtest_dataframe(df: pd.DataFrame) -> Any:
             return "background-color: #fefce8; color: #854d0e;"
         return "background-color: #fef2f2; color: #991b1b;"
 
+    def _hit_style(val: Any) -> str:
+        try:
+            v = float(val)
+        except (TypeError, ValueError):
+            return ""
+        if v >= 60.0:
+            return "background-color: #ecfdf5; color: #065f46; font-weight: 600;"
+        if v >= 45.0:
+            return "background-color: #fefce8; color: #854d0e;"
+        return "background-color: #fef2f2; color: #991b1b;"
+
     styler = df.style
     if "Semáforo" in df.columns:
         styler = styler.map(_sem_style, subset=["Semáforo"])
-    for col_u in ("U de Theil", "U de Theil Medio"):
+    for col_u in ("U de Theil", "U de Theil Medio", "U de Theil OOS"):
         if col_u in df.columns:
             styler = styler.map(_theil_style, subset=[col_u])
-    for col_r in ("RMSE / σ_obs", "RMSE Normalizado Medio"):
+    for col_r in ("RMSE / σ_obs", "RMSE Normalizado Medio", "RMSE Normalizado OOS"):
         if col_r in df.columns:
             styler = styler.map(_nrmse_style, subset=[col_r])
+    if "Acierto Dirección (%)" in df.columns:
+        styler = styler.map(_hit_style, subset=["Acierto Dirección (%)"])
     return styler
 
 
@@ -1506,237 +1519,441 @@ with tabs[2]:
 # PESTAÑA 4: BACKTESTING Y VALIDACIÓN HISTÓRICA RETROSPECTIVA (2020-2026)
 # ==============================================================================
 with tabs[3]:
-    st.subheader("📊 Backtesting y Validación Histórica Condicionada (2020Q1 – 2026Q3)")
-    st.caption(
-        "Evalúa retrospectivamente la precisión empírica de las 5 escuelas macroeconómicas sobre el período "
-        "2020Q1–2026Q3 condicionando en factores externos y de política exógena, desglosando RMSE, "
-        "Coeficiente U de Theil (Sesgo UM + Varianza US + Covarianza UC = 1) y correlación dinámica contemporánea."
-    )
-
     bt_engine = BacktestEngine(
         df_hist=st.session_state["df_hist"],
         steady_state=st.session_state["steady_state"],
         start_quarter="2020Q1",
         end_quarter="2026Q3",
     )
-    bt_res = bt_engine.run(
-        models=FIVE_SCHOOLS_LIST,
-        base_params=st.session_state["params"],
-        school_params=st.session_state["school_params"],
-    )
 
-    df_bt_rank = bt_res["df_ranking"]
-    df_bt_metrics = bt_res["df_metrics"]
-    obs_key_df = bt_res["observed_df"]
-    sim_by_school = bt_res["simulated_by_school"]
-    bt_quarters = bt_res["quarters"]
+    tab_bt_oos, tab_bt_hist = st.tabs([
+        "🔮 Pronóstico Ciego Fuera de Muestra (Pseudo Out-of-Sample)",
+        "📊 Backtesting Retrospectivo Muestra Completa (2020Q1–2026Q3)",
+    ])
 
-    if not df_bt_rank.empty:
-        top_r = df_bt_rank.iloc[0]
-        bk1, bk2, bk3, bk4 = st.columns(4)
-        bk1.metric(
-            "Escuela #1 en Precisión Histórica",
-            str(top_r["Escuela Económica"]),
-            delta=f"{top_r['Semáforo']} | Score {top_r['Índice Precisión (0-100)']:.1f}/100",
-            delta_color="off",
-        )
-        bk2.metric(
-            "Menor U de Theil Medio (2020–2026)",
-            f"{top_r['U de Theil Medio']:.4f}",
-            delta=f"RMSE/σ medio: {top_r['RMSE Normalizado Medio']:.3f}",
-            delta_color="off",
-        )
-        bk3.metric(
-            "Mayor Correlación Dinámica Media",
-            f"{df_bt_rank['Correlación Dinámica Media'].max():.3f}",
-            delta=str(df_bt_rank.loc[df_bt_rank["Correlación Dinámica Media"].idxmax(), "Escuela Económica"]),
-            delta_color="off",
-        )
-        bk4.metric(
-            "Prop. Covarianza Media (UC Óptima)",
-            f"{df_bt_rank['Prop. Covarianza (UC)'].mean():.3f}",
-            delta=f"Sesgo medio UM: {df_bt_rank['Prop. Sesgo (UM)'].mean():.3f}",
-            delta_color="off",
+    # --------------------------------------------------------------------------
+    # SUBPESTAÑA 1: PSEUDO REAL-TIME OUT-OF-SAMPLE FORECASTING
+    # --------------------------------------------------------------------------
+    with tab_bt_oos:
+        st.subheader("🔮 Pronóstico Ciego Fuera de Muestra (Pseudo Real-Time Out-of-Sample)")
+        st.caption(
+            "Evalúa la capacidad predictiva genuina de las 5 escuelas macroeconómicas sin sesgo de anticipación "
+            "(cero look-ahead bias). El modelo acondiciona su espacio de estados exclusivamente hasta la Fecha de Corte "
+            "elegida y proyecta autónomamente sobre los trimestres ciegos posteriores frente a la realidad observada."
         )
 
-    # 1) Gráfico Superpuesto: Serie Observada vs. Trayectoria Simulada de cada Escuela
-    bt_ctl1, bt_ctl2 = st.columns([1.3, 1.5])
-    with bt_ctl1:
-        sel_bt_key = st.selectbox(
-            "Seleccionar Variable Clave para Inspección Histórica Detallada:",
-            options=[sp["key"] for sp in KEY_OUTPUT_SPECS],
-            index=1,  # pi_anual por defecto
-            format_func=lambda k: next(f"{sp['label']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS if sp["key"] == k),
-        )
-    with bt_ctl2:
-        sel_bt_schools = st.multiselect(
-            "Escuelas Visibles en la Superposición:",
-            options=[m.code for m in FIVE_SCHOOLS_LIST],
-            default=[m.code for m in FIVE_SCHOOLS_LIST],
-            format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
-        )
-        if not sel_bt_schools:
-            sel_bt_schools = [m.code for m in FIVE_SCHOOLS_LIST]
+        # Barra de control interactiva
+        c_mem, c_cut, c_hor = st.columns([1.3, 1.2, 1.5])
+        with c_mem:
+            sel_mem_start = st.selectbox(
+                "Inicio de Memoria del Régimen:",
+                options=["2024Q1 (Régimen Actual)", "2020Q1 (Muestra Completa)"],
+                index=0,
+                key="oos_sel_mem_start",
+            )
+        with c_cut:
+            sel_cutoff = st.selectbox(
+                "Fecha de Corte (Origen del Pronóstico):",
+                options=["2024Q4", "2025Q1", "2025Q2", "2025Q3", "2025Q4"],
+                index=2,
+                key="oos_sel_cutoff",
+            )
+        with c_hor:
+            sel_horizon = st.slider(
+                "Horizonte Ciego a Validar (Trimestres):",
+                min_value=1,
+                max_value=8,
+                value=4,
+                key="oos_sel_horizon",
+            )
 
-    sel_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_bt_key)
-    fig_bt_main = go.Figure()
-    fig_bt_main.add_trace(
-        go.Scatter(
-            x=bt_quarters,
-            y=obs_key_df[sel_bt_key].to_numpy(dtype=float),
-            mode="lines+markers",
-            name="Serie Histórica Observada (2020Q1–2026Q3)",
-            line=dict(color="#0f172a", width=3.5),
-            marker=dict(size=6),
+        clean_mem = sel_mem_start.split()[0]
+        oos_res = bt_engine.run_pseudo_out_of_sample(
+            models_list=FIVE_SCHOOLS_LIST,
+            memory_start=clean_mem,
+            cutoff_quarter=sel_cutoff,
+            horizon=sel_horizon,
+            base_params=st.session_state["params"],
+            school_params=st.session_state["school_params"],
         )
-    )
-    for m_obj in FIVE_SCHOOLS_LIST:
-        if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
-            fig_bt_main.add_trace(
+        df_obs_win = oos_res.df_observed_window
+        sim_paths_oos = oos_res.dict_simulated_paths
+        df_metrics_oos = oos_res.df_metrics_oos
+
+        if not df_metrics_oos.empty:
+            top_oos = df_metrics_oos.iloc[0]
+            ok1, ok2, ok3, ok4 = st.columns(4)
+            ok1.metric(
+                "Escuela #1 Fuera de Muestra",
+                str(top_oos["Escuela Económica"]),
+                delta=f"{top_oos['Semáforo']} | Rank #1 OOS",
+                delta_color="off",
+            )
+            ok2.metric(
+                f"Menor U de Theil OOS ({sel_cutoff}+{sel_horizon}Q)",
+                f"{top_oos['U de Theil OOS']:.4f}",
+                delta=f"RMSE Normalizado: {top_oos['RMSE Normalizado OOS']:.3f}",
+                delta_color="off",
+            )
+            ok3.metric(
+                "Acierto de Dirección Máximo",
+                f"{df_metrics_oos['Acierto Dirección (%)'].max():.1f}%",
+                delta=str(df_metrics_oos.loc[df_metrics_oos["Acierto Dirección (%)"].idxmax(), "Escuela Económica"]),
+                delta_color="off",
+            )
+            ok4.metric(
+                "RMSE Global OOS Promedio",
+                f"{df_metrics_oos['RMSE Global OOS'].mean():.2f}",
+                delta=f"Corte: {sel_cutoff} | Memoria: {clean_mem}",
+                delta_color="off",
+            )
+
+        # Gráfico Superpuesto OOS
+        c_ch_v, c_ch_s = st.columns([1.3, 1.7])
+        with c_ch_v:
+            sel_oos_key = st.selectbox(
+                "Seleccionar Variable Clave para el Gráfico Fuera de Muestra:",
+                options=[sp["key"] for sp in KEY_OUTPUT_SPECS],
+                index=1,
+                format_func=lambda k: next(f"{sp['label']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS if sp["key"] == k),
+                key="oos_chart_var",
+            )
+        with c_ch_s:
+            sel_oos_schools = st.multiselect(
+                "Escuelas Proyectadas en la Ventana Ciega:",
+                options=[m.code for m in FIVE_SCHOOLS_LIST],
+                default=[m.code for m in FIVE_SCHOOLS_LIST],
+                format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
+                key="oos_chart_schools",
+            )
+            if not sel_oos_schools:
+                sel_oos_schools = [m.code for m in FIVE_SCHOOLS_LIST]
+
+        sel_oos_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_oos_key)
+        quarters_win = list(df_obs_win.index)
+        q_left = [q for q in quarters_win if q <= sel_cutoff]
+        q_right = [sel_cutoff] + [q for q in quarters_win if q > sel_cutoff]
+
+        fig_oos = go.Figure()
+
+        # Línea histórica observada (a la izquierda del corte)
+        if q_left:
+            fig_oos.add_trace(
                 go.Scatter(
-                    x=bt_quarters,
-                    y=sim_by_school[m_obj.code][sel_bt_key].to_numpy(dtype=float),
+                    x=q_left,
+                    y=df_obs_win.loc[q_left, sel_oos_key].to_numpy(dtype=float),
                     mode="lines+markers",
-                    name=f"{m_obj.short_name} (Simulada)",
-                    line=dict(color=m_obj.color, width=2.3),
+                    name=f"Serie Histórica Observada ({clean_mem}–{sel_cutoff})",
+                    line=dict(color="#475569", width=2.5),
                     marker=dict(size=5),
                 )
             )
-    fig_bt_main.update_layout(
-        height=440,
-        title=f"Serie Observada vs. Trayectorias Simuladas ({bt_res['start_quarter']}–{bt_res['end_quarter']}): {sel_spec['label']}",
-        template="plotly_white",
-        xaxis=dict(categoryorder="array", categoryarray=bt_quarters),
-        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
-        margin=dict(l=30, r=25, t=80, b=30),
-    )
-    st.plotly_chart(fig_bt_main, use_container_width=True)
 
-    with st.expander("🔎 Ver Mosaico Multipantalla de las 6 Variables Clave (2020Q1–2026Q3)", expanded=False):
-        fig_bt_grid = make_subplots(
-            rows=2,
-            cols=3,
-            subplot_titles=[f"{sp['short']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS],
-            vertical_spacing=0.14,
-            horizontal_spacing=0.06,
-        )
-        for idx_sp, sp in enumerate(KEY_OUTPUT_SPECS):
-            r_i, c_i = (idx_sp // 3) + 1, (idx_sp % 3) + 1
-            k_c = sp["key"]
-            fig_bt_grid.add_trace(
+        # Realidad observada (a la derecha del corte: línea negra gruesa)
+        if len(q_right) > 1:
+            fig_oos.add_trace(
                 go.Scatter(
-                    x=bt_quarters,
-                    y=obs_key_df[k_c].to_numpy(dtype=float),
-                    mode="lines",
-                    name="Observada",
-                    line=dict(color="#0f172a", width=2.8),
-                    showlegend=(idx_sp == 0),
-                ),
-                row=r_i,
-                col=c_i,
+                    x=q_right,
+                    y=df_obs_win.loc[q_right, sel_oos_key].to_numpy(dtype=float),
+                    mode="lines+markers",
+                    name="Realidad Observada (Ventana Ciega)",
+                    line=dict(color="#000000", width=4.0),
+                    marker=dict(size=7, symbol="circle"),
+                )
             )
-            for m_obj in FIVE_SCHOOLS_LIST:
-                if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
-                    fig_bt_grid.add_trace(
-                        go.Scatter(
-                            x=bt_quarters,
-                            y=sim_by_school[m_obj.code][k_c].to_numpy(dtype=float),
-                            mode="lines",
-                            name=m_obj.short_name,
-                            line=dict(color=m_obj.color, width=1.9),
-                            showlegend=(idx_sp == 0),
-                        ),
-                        row=r_i,
-                        col=c_i,
+
+        # Proyecciones ciegas de cada escuela (a la derecha del corte)
+        val_cutoff = float(df_obs_win.loc[sel_cutoff, sel_oos_key])
+        oos_blind_quarters = [q for q in q_right if q != sel_cutoff]
+
+        for m_obj in FIVE_SCHOOLS_LIST:
+            if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
+                sim_df_m = sim_paths_oos[m_obj.code]
+                y_proj = [val_cutoff] + [
+                    float(sim_df_m.loc[q, sel_oos_key]) if q in sim_df_m.index else np.nan
+                    for q in oos_blind_quarters
+                ]
+                fig_oos.add_trace(
+                    go.Scatter(
+                        x=q_right,
+                        y=y_proj,
+                        mode="lines+markers",
+                        name=f"{m_obj.short_name} (Proyección Ciega)",
+                        line=dict(color=m_obj.color, width=2.4, dash="dash"),
+                        marker=dict(size=5),
                     )
-            fig_bt_grid.update_xaxes(categoryorder="array", categoryarray=bt_quarters, row=r_i, col=c_i)
-        fig_bt_grid.update_layout(
-            height=540,
+                )
+
+        # Línea vertical discontinua roja en la fecha de corte
+        fig_oos.add_vline(
+            x=sel_cutoff,
+            line_width=2.5,
+            line_dash="dash",
+            line_color="#ef4444",
+            annotation_text="Corte de Información",
+            annotation_position="top left",
+            annotation_font=dict(color="#dc2626", size=12),
+        )
+
+        fig_oos.update_layout(
+            height=460,
+            title=f"Validación Ciega Fuera de Muestra: {sel_oos_spec['label']} (Corte en {sel_cutoff}, Memoria desde {clean_mem})",
             template="plotly_white",
-            legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
-            margin=dict(l=25, r=25, t=65, b=25),
+            xaxis=dict(categoryorder="array", categoryarray=quarters_win),
+            legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
+            margin=dict(l=30, r=25, t=80, b=30),
         )
-        st.plotly_chart(fig_bt_grid, use_container_width=True)
+        st.plotly_chart(fig_oos, use_container_width=True, key="oos_plotly_chart")
 
-    st.divider()
-
-    # 2) Ranking Global de Precisión Empírica con Semáforo de Colores
-    st.markdown("#### 🥇 Ranking Global de Precisión Empírica por Escuela (2020Q1 – 2026Q3)")
-    df_rank_disp = df_bt_rank.drop(columns=["model_code"], errors="ignore")
-    st.dataframe(
-        style_backtest_dataframe(df_rank_disp),
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    # 3) Tabla de Desempeño por Variable con Semáforo (RMSE, U de Theil, Sesgo, Varianza, Covarianza, Correlación)
-    st.markdown(f"#### 📋 Tabla de Desempeño y Descomposición de Theil para `{sel_spec['label']}`")
-    df_var_bt = df_bt_metrics[df_bt_metrics["key"] == sel_bt_key].drop(
-        columns=["model_code", "key", "Variable Clave"], errors="ignore"
-    )
-    st.dataframe(
-        style_backtest_dataframe(df_var_bt),
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    c_theil_chart, c_full_matrix = st.columns([1.05, 1.35])
-    with c_theil_chart:
-        fig_theil = go.Figure()
-        fig_theil.add_trace(
-            go.Bar(
-                y=df_bt_rank["Escuela Económica"],
-                x=df_bt_rank["Prop. Sesgo (UM)"],
-                name="Sesgo (UM)",
-                orientation="h",
-                marker_color="#ef4444",
-            )
-        )
-        fig_theil.add_trace(
-            go.Bar(
-                y=df_bt_rank["Escuela Económica"],
-                x=df_bt_rank["Prop. Varianza (US)"],
-                name="Varianza (US)",
-                orientation="h",
-                marker_color="#f59e0b",
-            )
-        )
-        fig_theil.add_trace(
-            go.Bar(
-                y=df_bt_rank["Escuela Económica"],
-                x=df_bt_rank["Prop. Covarianza (UC)"],
-                name="Covarianza No Sistemática (UC)",
-                orientation="h",
-                marker_color="#10b981",
-            )
-        )
-        fig_theil.update_layout(
-            barmode="stack",
-            height=320,
-            title="Descomposición Media de U de Theil (UM + US + UC = 1)",
-            template="plotly_white",
-            xaxis=dict(range=[0, 1.0]),
-            legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
-            margin=dict(l=20, r=20, t=65, b=25),
-        )
-        st.plotly_chart(fig_theil, use_container_width=True)
-
-    with c_full_matrix:
-        st.markdown("**Matriz Completa (5 Escuelas × 6 Variables Clave = 30 Evaluaciones)**")
-        df_all_bt_disp = df_bt_metrics.drop(columns=["model_code", "key"], errors="ignore")
+        # Tabla de ranking estilizada de precisión fuera de muestra
+        st.markdown("#### 🏆 Ranking de Precisión Fuera de Muestra (Out-of-Sample)")
+        df_oos_disp = df_metrics_oos.drop(columns=["model_code"], errors="ignore")
         st.dataframe(
-            style_backtest_dataframe(df_all_bt_disp),
+            style_backtest_dataframe(df_oos_disp),
             use_container_width=True,
             hide_index=True,
-            height=275,
         )
 
-    st.download_button(
-        label="📥 Descargar Métricas Completas de Backtesting Histórico (CSV)",
-        data=df_bt_metrics.to_csv(index=False).encode("utf-8"),
-        file_name="backtesting_historico_2020_2026_pampa_v3.csv",
-        mime="text/csv",
-    )
+        st.download_button(
+            label="📥 Descargar Métricas de Pseudo Out-of-Sample (CSV)",
+            data=df_metrics_oos.to_csv(index=False).encode("utf-8"),
+            file_name=f"pseudo_oos_metrics_{sel_cutoff}_{clean_mem}.csv",
+            mime="text/csv",
+            key="oos_dl_btn",
+        )
+
+    # --------------------------------------------------------------------------
+    # SUBPESTAÑA 2: BACKTESTING RETROSPECTIVO MUESTRA COMPLETA
+    # --------------------------------------------------------------------------
+    with tab_bt_hist:
+        st.subheader("📊 Backtesting y Validación Histórica Condicionada (2020Q1 – 2026Q3)")
+        st.caption(
+            "Evalúa retrospectivamente la precisión empírica de las 5 escuelas macroeconómicas sobre el período "
+            "2020Q1–2026Q3 condicionando en factores externos y de política exógena, desglosando RMSE, "
+            "Coeficiente U de Theil (Sesgo UM + Varianza US + Covarianza UC = 1) y correlación dinámica contemporánea."
+        )
+
+        bt_res = bt_engine.run(
+            models=FIVE_SCHOOLS_LIST,
+            base_params=st.session_state["params"],
+            school_params=st.session_state["school_params"],
+        )
+
+        df_bt_rank = bt_res["df_ranking"]
+        df_bt_metrics = bt_res["df_metrics"]
+        obs_key_df = bt_res["observed_df"]
+        sim_by_school = bt_res["simulated_by_school"]
+        bt_quarters = bt_res["quarters"]
+
+        if not df_bt_rank.empty:
+            top_r = df_bt_rank.iloc[0]
+            bk1, bk2, bk3, bk4 = st.columns(4)
+            bk1.metric(
+                "Escuela #1 en Precisión Histórica",
+                str(top_r["Escuela Económica"]),
+                delta=f"{top_r['Semáforo']} | Score {top_r['Índice Precisión (0-100)']:.1f}/100",
+                delta_color="off",
+            )
+            bk2.metric(
+                "Menor U de Theil Medio (2020–2026)",
+                f"{top_r['U de Theil Medio']:.4f}",
+                delta=f"RMSE/σ medio: {top_r['RMSE Normalizado Medio']:.3f}",
+                delta_color="off",
+            )
+            bk3.metric(
+                "Mayor Correlación Dinámica Media",
+                f"{df_bt_rank['Correlación Dinámica Media'].max():.3f}",
+                delta=str(df_bt_rank.loc[df_bt_rank["Correlación Dinámica Media"].idxmax(), "Escuela Económica"]),
+                delta_color="off",
+            )
+            bk4.metric(
+                "Prop. Covarianza Media (UC Óptima)",
+                f"{df_bt_rank['Prop. Covarianza (UC)'].mean():.3f}",
+                delta=f"Sesgo medio UM: {df_bt_rank['Prop. Sesgo (UM)'].mean():.3f}",
+                delta_color="off",
+            )
+
+        # 1) Gráfico Superpuesto: Serie Observada vs. Trayectoria Simulada de cada Escuela
+        bt_ctl1, bt_ctl2 = st.columns([1.3, 1.5])
+        with bt_ctl1:
+            sel_bt_key = st.selectbox(
+                "Seleccionar Variable Clave para Inspección Histórica Detallada:",
+                options=[sp["key"] for sp in KEY_OUTPUT_SPECS],
+                index=1,  # pi_anual por defecto
+                format_func=lambda k: next(f"{sp['label']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS if sp["key"] == k),
+                key="hist_chart_var",
+            )
+        with bt_ctl2:
+            sel_bt_schools = st.multiselect(
+                "Escuelas Visibles en la Superposición:",
+                options=[m.code for m in FIVE_SCHOOLS_LIST],
+                default=[m.code for m in FIVE_SCHOOLS_LIST],
+                format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
+                key="hist_chart_schools",
+            )
+            if not sel_bt_schools:
+                sel_bt_schools = [m.code for m in FIVE_SCHOOLS_LIST]
+
+        sel_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_bt_key)
+        fig_bt_main = go.Figure()
+        fig_bt_main.add_trace(
+            go.Scatter(
+                x=bt_quarters,
+                y=obs_key_df[sel_bt_key].to_numpy(dtype=float),
+                mode="lines+markers",
+                name="Serie Histórica Observada (2020Q1–2026Q3)",
+                line=dict(color="#0f172a", width=3.5),
+                marker=dict(size=6),
+            )
+        )
+        for m_obj in FIVE_SCHOOLS_LIST:
+            if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
+                fig_bt_main.add_trace(
+                    go.Scatter(
+                        x=bt_quarters,
+                        y=sim_by_school[m_obj.code][sel_bt_key].to_numpy(dtype=float),
+                        mode="lines+markers",
+                        name=f"{m_obj.short_name} (Simulada)",
+                        line=dict(color=m_obj.color, width=2.3),
+                        marker=dict(size=5),
+                    )
+                )
+        fig_bt_main.update_layout(
+            height=440,
+            title=f"Serie Observada vs. Trayectorias Simuladas ({bt_res['start_quarter']}–{bt_res['end_quarter']}): {sel_spec['label']}",
+            template="plotly_white",
+            xaxis=dict(categoryorder="array", categoryarray=bt_quarters),
+            legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
+            margin=dict(l=30, r=25, t=80, b=30),
+        )
+        st.plotly_chart(fig_bt_main, use_container_width=True, key="hist_plotly_main")
+
+        with st.expander("🔎 Ver Mosaico Multipantalla de las 6 Variables Clave (2020Q1–2026Q3)", expanded=False):
+            fig_bt_grid = make_subplots(
+                rows=2,
+                cols=3,
+                subplot_titles=[f"{sp['short']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS],
+                vertical_spacing=0.14,
+                horizontal_spacing=0.06,
+            )
+            for idx_sp, sp in enumerate(KEY_OUTPUT_SPECS):
+                r_i, c_i = (idx_sp // 3) + 1, (idx_sp % 3) + 1
+                k_c = sp["key"]
+                fig_bt_grid.add_trace(
+                    go.Scatter(
+                        x=bt_quarters,
+                        y=obs_key_df[k_c].to_numpy(dtype=float),
+                        mode="lines",
+                        name="Observada",
+                        line=dict(color="#0f172a", width=2.8),
+                        showlegend=(idx_sp == 0),
+                    ),
+                    row=r_i,
+                    col=c_i,
+                )
+                for m_obj in FIVE_SCHOOLS_LIST:
+                    if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
+                        fig_bt_grid.add_trace(
+                            go.Scatter(
+                                x=bt_quarters,
+                                y=sim_by_school[m_obj.code][k_c].to_numpy(dtype=float),
+                                mode="lines",
+                                name=m_obj.short_name,
+                                line=dict(color=m_obj.color, width=1.9),
+                                showlegend=(idx_sp == 0),
+                            ),
+                            row=r_i,
+                            col=c_i,
+                        )
+                fig_bt_grid.update_xaxes(categoryorder="array", categoryarray=bt_quarters, row=r_i, col=c_i)
+            fig_bt_grid.update_layout(
+                height=540,
+                template="plotly_white",
+                legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
+                margin=dict(l=25, r=25, t=65, b=25),
+            )
+            st.plotly_chart(fig_bt_grid, use_container_width=True, key="hist_plotly_grid")
+
+        st.divider()
+
+        # 2) Ranking Global de Precisión Empírica con Semáforo de Colores
+        st.markdown("#### 🥇 Ranking Global de Precisión Empírica por Escuela (2020Q1 – 2026Q3)")
+        df_rank_disp = df_bt_rank.drop(columns=["model_code"], errors="ignore")
+        st.dataframe(
+            style_backtest_dataframe(df_rank_disp),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        # 3) Tabla de Desempeño por Variable con Semáforo
+        st.markdown(f"#### 📋 Tabla de Desempeño y Descomposición de Theil para `{sel_spec['label']}`")
+        df_var_bt = df_bt_metrics[df_bt_metrics["key"] == sel_bt_key].drop(
+            columns=["model_code", "key", "Variable Clave"], errors="ignore"
+        )
+        st.dataframe(
+            style_backtest_dataframe(df_var_bt),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        c_theil_chart, c_full_matrix = st.columns([1.05, 1.35])
+        with c_theil_chart:
+            fig_theil = go.Figure()
+            fig_theil.add_trace(
+                go.Bar(
+                    y=df_bt_rank["Escuela Económica"],
+                    x=df_bt_rank["Prop. Sesgo (UM)"],
+                    name="Sesgo (UM)",
+                    orientation="h",
+                    marker_color="#ef4444",
+                )
+            )
+            fig_theil.add_trace(
+                go.Bar(
+                    y=df_bt_rank["Escuela Económica"],
+                    x=df_bt_rank["Prop. Varianza (US)"],
+                    name="Varianza (US)",
+                    orientation="h",
+                    marker_color="#f59e0b",
+                )
+            )
+            fig_theil.add_trace(
+                go.Bar(
+                    y=df_bt_rank["Escuela Económica"],
+                    x=df_bt_rank["Prop. Covarianza (UC)"],
+                    name="Covarianza No Sistemática (UC)",
+                    orientation="h",
+                    marker_color="#10b981",
+                )
+            )
+            fig_theil.update_layout(
+                barmode="stack",
+                height=320,
+                title="Descomposición Media de U de Theil (UM + US + UC = 1)",
+                template="plotly_white",
+                xaxis=dict(range=[0, 1.0]),
+                legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
+                margin=dict(l=20, r=20, t=65, b=25),
+            )
+            st.plotly_chart(fig_theil, use_container_width=True, key="hist_plotly_theil")
+
+        with c_full_matrix:
+            st.markdown("**Matriz Completa (5 Escuelas × 6 Variables Clave = 30 Evaluaciones)**")
+            df_all_bt_disp = df_bt_metrics.drop(columns=["model_code", "key"], errors="ignore")
+            st.dataframe(
+                style_backtest_dataframe(df_all_bt_disp),
+                use_container_width=True,
+                hide_index=True,
+                height=275,
+            )
+
+        st.download_button(
+            label="📥 Descargar Métricas Completas de Backtesting Histórico (CSV)",
+            data=df_bt_metrics.to_csv(index=False).encode("utf-8"),
+            file_name="backtesting_historico_2020_2026_pampa_v3.csv",
+            mime="text/csv",
+            key="hist_dl_btn",
+        )
 
 
 # ==============================================================================

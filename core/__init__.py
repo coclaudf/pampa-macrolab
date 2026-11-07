@@ -33,6 +33,7 @@ from .tournament import run_school_tournament
 from .diagnostics import check_stability, run_stress_tests, run_suite_diagnostics
 from .backtest import (
     BacktestEngine,
+    PseudoOOSResult,
     compute_theil_decomposition,
     classify_backtest_semaphore,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "run_stress_tests",
     "run_suite_diagnostics",
     "BacktestEngine",
+    "PseudoOOSResult",
     "compute_theil_decomposition",
     "classify_backtest_semaphore",
 ]

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from data.dataset_loader import NUMERIC_OBS_COLUMNS
+from data.dataset_loader import NUMERIC_OBS_COLUMNS, next_quarters
 from .base_model import BaseDSGEModel
 from .catalog import DEFAULT_PARAMS, KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS
 
@@ -29,6 +29,58 @@ from .catalog import DEFAULT_PARAMS, KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS
 # simulación retrospectiva en t sin incluir ninguna de las 6 variables macro clave evaluadas
 # ni distorsionar la tasa real ex-ante con la tasa nominal pura en trimestres de alta inflación.
 CONDITIONING_INSTRUMENTS: Tuple[str, ...] = ("tot", "fisc_primario", "embi", "ipc_regulados")
+
+
+class PseudoOOSResult(tuple):
+    r"""
+    Resultado estructurado de Pseudo Out-of-Sample Forecasting que permite:
+    1. Desempaquetado como 3-tupla:
+       df_observed_window, dict_simulated_paths, df_metrics_oos = res
+    2. Acceso por nombre de atributo:
+       res.df_observed_window, res.dict_simulated_paths, res.df_metrics_oos
+    3. Acceso por clave de diccionario:
+       res["df_observed_window"], res["dict_simulated_paths"], res["df_metrics_oos"]
+    """
+
+    def __new__(
+        cls,
+        df_observed_window: pd.DataFrame,
+        dict_simulated_paths: Dict[str, pd.DataFrame],
+        df_metrics_oos: pd.DataFrame,
+    ):
+        return super().__new__(cls, (df_observed_window, dict_simulated_paths, df_metrics_oos))
+
+    @property
+    def df_observed_window(self) -> pd.DataFrame:
+        return self[0]
+
+    @property
+    def dict_simulated_paths(self) -> Dict[str, pd.DataFrame]:
+        return self[1]
+
+    @property
+    def df_metrics_oos(self) -> pd.DataFrame:
+        return self[2]
+
+    def __getitem__(self, item: Any) -> Any:
+        if isinstance(item, str):
+            if item == "df_observed_window":
+                return self[0]
+            if item == "dict_simulated_paths":
+                return self[1]
+            if item == "df_metrics_oos":
+                return self[2]
+            raise KeyError(f"Clave desconocida en PseudoOOSResult: {item}")
+        return super().__getitem__(item)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def keys(self) -> List[str]:
+        return ["df_observed_window", "dict_simulated_paths", "df_metrics_oos"]
 
 
 def compute_theil_decomposition(
@@ -251,6 +303,9 @@ class BacktestEngine:
         self,
         params: Optional[Dict[str, float]] = None,
         school_code: str = "QPM_AR",
+        s_idx: Optional[int] = None,
+        e_idx: Optional[int] = None,
+        df_custom: Optional[pd.DataFrame] = None,
     ) -> List[Dict[str, float]]:
         r"""
         Construye la secuencia de anclas adaptativas estrictamente causales
@@ -260,7 +315,14 @@ class BacktestEngine:
         responde estructuralmente a la indexación retrospectiva, la inercia salarial,
         el arbitraje financiero CCL y la regla monetaria de cada escuela.
         """
-        df_slice = self.df_full.iloc[: self.e_idx + 1]
+        eff_s = self.s_idx if s_idx is None else s_idx
+        eff_e = self.e_idx if e_idx is None else e_idx
+        if df_custom is not None:
+            df_slice = df_custom
+        elif e_idx is not None:
+            df_slice = self.df_full.iloc[: eff_e + 1]
+        else:
+            df_slice = self.df_full.iloc[: self.e_idx + 1]
         ss_base = self.steady_state
         p = {**DEFAULT_PARAMS, **(params or {})}
 
@@ -372,7 +434,8 @@ class BacktestEngine:
 
         r_wt = float(np.clip(0.65 + 0.35 * delta_rho_i - 0.06 * delta_phi_pi, 0.45, 0.80))
         anchors_window: List[Dict[str, float]] = []
-        for idx in range(self.s_idx, self.e_idx + 2):
+        max_valid_idx = len(pi_tr) - 1
+        for idx in range(eff_s, min(eff_e + 2, max_valid_idx + 1)):
             ss_t = ss_base.copy()
             pi_t = float(pi_tr[idx])
             i_t = float(i_nom_tr[idx])
@@ -670,3 +733,262 @@ class BacktestEngine:
     ) -> pd.DataFrame:
         """Atajo directo que retorna el DataFrame estructurado con el ranking empírico."""
         return self.run(models, base_params=base_params, school_params=school_params)["df_ranking"]
+
+    def simulate_pseudo_out_of_sample(
+        self,
+        model: BaseDSGEModel,
+        memory_start: str = "2024Q1",
+        cutoff_quarter: str = "2025Q2",
+        horizon: int = 4,
+        params: Optional[Dict[str, float]] = None,
+    ) -> Tuple[pd.DataFrame, bool]:
+        r"""
+        Ejecuta la proyección pseudo fuera de muestra (Pseudo Real-Time Out-of-Sample)
+        para una escuela macroeconómica:
+        1. Ventana de Inicialización/Memoria: utiliza observaciones desde `memory_start`
+           hasta `cutoff_quarter` para condicionar los estados iniciales latentes y el ancla
+           adaptativa con cero sesgo de anticipación (look-ahead bias = 0).
+        2. Ventana Ciega (Out-of-Sample): desde `cutoff_quarter + 1` hasta `min(cutoff_quarter + horizon, "2026Q3")`,
+           el modelo no observa variables contemporáneas; proyecta autónomamente el espacio de
+           estados ($z_h = P z_{h-1}$) alrededor del ancla fija en el corte ($ss_{\text{cutoff}}$).
+        """
+        all_q = self.df_full["trimestre"].astype(str).tolist()
+        clean_mem = memory_start.strip().split()[0]
+        clean_cut = cutoff_quarter.strip().split()[0]
+
+        m_idx = all_q.index(clean_mem) if clean_mem in all_q else 0
+        c_idx = all_q.index(clean_cut) if clean_cut in all_q else len(all_q) - 1
+        m_idx = max(0, min(m_idx, len(all_q) - 1))
+        c_idx = max(m_idx, min(c_idx, len(all_q) - 1))
+
+        oos_quarters = next_quarters(clean_cut, int(horizon))
+
+        p_m = model.get_params(params)
+        sol = model.solve(p_m, compute_moments=True)
+
+        if not sol.get("solved", False) or len(oos_quarters) == 0:
+            nan_df = pd.DataFrame(
+                np.nan,
+                index=oos_quarters,
+                columns=[spec["key"] for spec in KEY_OUTPUT_SPECS],
+            )
+            return nan_df, False
+
+        anchors_slice = self._build_adaptive_anchors(
+            params=p_m,
+            school_code=model.code,
+            s_idx=m_idx,
+            e_idx=c_idx,
+        )
+        ss_cutoff = anchors_slice[-1]
+
+        P: np.ndarray = sol["P"]
+        Q: np.ndarray = sol["Q"]
+        Sigma_eps: np.ndarray = sol["Sigma_eps"]
+        Q_state = Q @ Sigma_eps @ Q.T
+        n = model.n_states
+
+        ext_cols = list(NUMERIC_OBS_COLUMNS)
+        present_mask = [col in self.df_full.columns for col in ext_cols]
+        ext_cols_present = [col for col, keep in zip(ext_cols, present_mask) if keep]
+        _, _, is_nat_ref = model.extended_observable_matrix(p_m, anchors_slice[0])
+        nat_present = np.array([nat for nat, keep in zip(is_nat_ref, present_mask) if keep], dtype=bool)
+        Y_all = self.df_full[ext_cols_present].to_numpy(dtype=float)
+
+        # Cero sesgo de anticipación: las desviaciones típicas de observación se computan estrictamente hasta el corte
+        obs_stds = np.maximum(np.nanstd(Y_all[: c_idx + 1], axis=0), 0.5)
+        nat_mult_post = np.where(nat_present, 0.06, 0.14)
+        R_diag_post = (nat_mult_post * obs_stds) ** 2
+
+        z_post = np.zeros(n)
+        Sigma_base = sol.get("Sigma_z", np.eye(n) * 4.0).copy()
+        if not np.all(np.isfinite(Sigma_base)):
+            Sigma_base = np.eye(n) * 4.0
+        P_post = Sigma_base.copy()
+
+        carry_mult = float(
+            np.clip(
+                0.35
+                + 0.45 * (float(p_m.get("rho_i", 0.60)) - 0.60)
+                + 0.08 * (float(p_m.get("phi_pi", 1.55)) - 1.55),
+                0.24,
+                0.52,
+            )
+        )
+
+        for idx, t in enumerate(range(m_idx, c_idx + 1)):
+            ss_t = anchors_slice[idx]
+            ss_next = anchors_slice[idx + 1]
+
+            if idx == 0:
+                z_pred = z_post.copy()
+                P_pred = P_post.copy()
+            else:
+                z_pred = P @ z_post
+                P_pred = P @ P_post @ P.T + Q_state
+                P_pred = 0.5 * (P_pred + P_pred.T)
+
+            Z_ext_next, D_ext_next, _ = model.extended_observable_matrix(p_m, ss_next)
+            Z_all_next = Z_ext_next[present_mask, :]
+            D_all_next = D_ext_next[present_mask]
+            z_prior_next = carry_mult * _rebase_state_vector(model.state_names, z_pred, ss_t, ss_next)
+            P_prior_next = P_pred + 0.50 * Sigma_base
+
+            y_t = Y_all[t, :]
+            valid_all = np.isfinite(y_t)
+            if np.any(valid_all):
+                Za = Z_all_next[valid_all, :]
+                Da = D_all_next[valid_all]
+                v_a = y_t[valid_all] - (Da + Za @ z_prior_next)
+                Ra = np.diag(R_diag_post[valid_all])
+                F_a = Za @ P_prior_next @ Za.T + Ra + np.eye(Za.shape[0]) * 1e-6
+                K_a = P_prior_next @ Za.T @ np.linalg.inv(F_a)
+                z_post = z_prior_next + K_a @ v_a
+                I_KZ = np.eye(n) - K_a @ Za
+                P_post = I_KZ @ P_prior_next @ I_KZ.T + K_a @ Ra @ K_a.T
+                P_post = 0.5 * (P_post + P_post.T)
+            else:
+                z_post = z_prior_next
+                P_post = P_prior_next
+
+        z_curr = z_post.copy()
+        Z_key, D_key = model.key_output_matrix(p_m, ss_cutoff)
+        H_oos = len(oos_quarters)
+        sim_oos = np.zeros((H_oos, len(KEY_OUTPUT_SPECS)))
+
+        for step in range(H_oos):
+            z_curr = P @ z_curr
+            sim_oos[step, :] = D_key + Z_key @ z_curr
+
+        df_sim_oos = pd.DataFrame(
+            sim_oos,
+            index=oos_quarters,
+            columns=[spec["key"] for spec in KEY_OUTPUT_SPECS],
+        )
+        return df_sim_oos, True
+
+    def run_pseudo_out_of_sample(
+        self,
+        models_list: List[BaseDSGEModel],
+        memory_start: str = "2024Q1",
+        cutoff_quarter: str = "2025Q2",
+        horizon: int = 4,
+        base_params: Optional[Dict[str, float]] = None,
+        school_params: Optional[Dict[str, Dict[str, float]]] = None,
+    ) -> PseudoOOSResult:
+        r"""
+        Ejecuta el torneo interactivo de Pseudo Out-of-Sample Forecasting sobre todas las escuelas
+        provistas, evaluando precisión ciega (RMSE OOS, U de Theil, Sign Hit Rate) contra los
+        datos observados reales en el horizonte fuera de muestra.
+        """
+        all_q = self.df_full["trimestre"].astype(str).tolist()
+        clean_mem = memory_start.strip().split()[0]
+        clean_cut = cutoff_quarter.strip().split()[0]
+
+        m_idx = all_q.index(clean_mem) if clean_mem in all_q else 0
+        c_idx = all_q.index(clean_cut) if clean_cut in all_q else len(all_q) - 1
+        m_idx = max(0, min(m_idx, len(all_q) - 1))
+        c_idx = max(m_idx, min(c_idx, len(all_q) - 1))
+
+        oos_quarters = next_quarters(clean_cut, int(horizon))
+        oos_eval_quarters = [q for q in oos_quarters if q in all_q]
+        window_quarters = all_q[m_idx : c_idx + 1] + [q for q in oos_eval_quarters if q not in all_q[m_idx : c_idx + 1]]
+        win_indices = [all_q.index(q) for q in window_quarters]
+
+        df_observed_window = pd.DataFrame(
+            {
+                spec["key"]: self.df_full.loc[win_indices, spec["obs_col"]].to_numpy(dtype=float)
+                for spec in KEY_OUTPUT_SPECS
+            },
+            index=window_quarters,
+        )
+
+        dict_simulated_paths: Dict[str, pd.DataFrame] = {}
+        ranking_rows: List[Dict[str, Any]] = []
+        H_eval = len(oos_eval_quarters)
+
+        for model in models_list:
+            raw_p = (school_params or {}).get(model.code, base_params or DEFAULT_PARAMS)
+            eff_p = model.get_params(raw_p)
+
+            sim_oos, ok = self.simulate_pseudo_out_of_sample(
+                model=model,
+                memory_start=clean_mem,
+                cutoff_quarter=clean_cut,
+                horizon=horizon,
+                params=eff_p,
+            )
+            dict_simulated_paths[model.code] = sim_oos
+            if model.short_name != model.code:
+                dict_simulated_paths[model.short_name] = sim_oos
+
+            if not ok or H_eval == 0:
+                continue
+
+            theils, nrmses, hits = [], [], []
+            rmses_by_key: Dict[str, float] = {}
+            eval_indices = [all_q.index(q) for q in oos_eval_quarters]
+
+            for spec in KEY_OUTPUT_SPECS:
+                k_code = spec["key"]
+                obs_col = spec["obs_col"]
+                y_obs = self.df_full.loc[eval_indices, obs_col].to_numpy(dtype=float)
+                y_sim = sim_oos.loc[oos_eval_quarters, k_code].to_numpy(dtype=float)
+                y_cutoff = float(self.df_full.loc[c_idx, obs_col])
+
+                d_obs = np.empty(H_eval)
+                d_sim = np.empty(H_eval)
+                d_obs[0] = y_obs[0] - y_cutoff
+                d_sim[0] = y_sim[0] - y_cutoff
+                if H_eval > 1:
+                    d_obs[1:] = np.diff(y_obs)
+                    d_sim[1:] = np.diff(y_sim)
+
+                hit_k = float(
+                    np.mean(
+                        (d_obs * d_sim > 0)
+                        | ((np.abs(d_obs) < 1e-4) & (np.abs(d_sim) < 1e-4))
+                    )
+                )
+                hits.append(hit_k)
+
+                stats = compute_theil_decomposition(y_obs, y_sim)
+                theils.append(stats["theil_u"])
+                nrmses.append(stats["nrmse"])
+                rmses_by_key[k_code] = stats["rmse"]
+
+            mean_theil = float(np.nanmean(theils))
+            mean_nrmse = float(np.nanmean(nrmses))
+            sem = classify_backtest_semaphore(mean_theil, mean_nrmse)
+            hit_pct = float(np.nanmean(hits)) * 100.0
+            global_rmse = float(np.nanmean(list(rmses_by_key.values())))
+
+            ranking_rows.append({
+                "model_code": model.code,
+                "Escuela Económica": model.short_name,
+                "Semáforo": sem,
+                "U de Theil OOS": round(mean_theil, 4),
+                "RMSE Global OOS": round(global_rmse, 2),
+                "RMSE Normalizado OOS": round(mean_nrmse, 3),
+                "Acierto Dirección (%)": round(hit_pct, 1),
+                "RMSE Inflación (% i.a.)": round(rmses_by_key.get("pi_anual", np.nan), 2),
+                "RMSE Salario Real (%)": round(rmses_by_key.get("w_real", np.nan), 2),
+                "RMSE PIB (% i.a.)": round(rmses_by_key.get("y_growth", np.nan), 2),
+                "RMSE Reservas (MM USD)": round(rmses_by_key.get("delta_nfa", np.nan), 2),
+                "RMSE Brecha CCL (%)": round(rmses_by_key.get("brecha", np.nan), 2),
+                "RMSE TCR Real": round(rmses_by_key.get("rer", np.nan), 2),
+            })
+
+        df_metrics_oos = pd.DataFrame(ranking_rows)
+        if not df_metrics_oos.empty:
+            df_metrics_oos = (
+                df_metrics_oos.sort_values(
+                    by=["U de Theil OOS", "RMSE Normalizado OOS"],
+                    ascending=[True, True],
+                )
+                .reset_index(drop=True)
+            )
+            df_metrics_oos.insert(0, "Ranking", [f"#{i + 1}" for i in range(len(df_metrics_oos))])
+
+        return PseudoOOSResult(df_observed_window, dict_simulated_paths, df_metrics_oos)
+

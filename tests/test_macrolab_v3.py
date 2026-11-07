@@ -18,6 +18,7 @@ from core import (
     BacktestEngine,
     DEFAULT_PARAMS,
     KEY_OUTPUT_CODES,
+    KEY_OUTPUT_SPECS,
     SCENARIOS_2026Q4_2028Q4,
     STEADY_STATE_DEFAULTS,
     check_stability,
@@ -550,8 +551,107 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertLess(rmse_cal, rmse_base, f"Sin mejora de RMSE en {code}: {rmse_cal:.4f} vs {rmse_base:.4f}")
             self.assertGreater(float(s_info["rmse_reduction_pct"]), 0.0)
 
+    def test_16_pseudo_out_of_sample_forecasting(self):
+        """Verifica el módulo interactivo de Pseudo Out-of-Sample Forecasting sin sesgo de anticipación."""
+        from core.backtest import PseudoOOSResult
+
+        bt_engine = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2020Q1", "2026Q3")
+
+        # 1. Ejecutar pseudo OOS con corte en 2025Q2 y horizonte de 4 trimestres
+        oos_res = bt_engine.run_pseudo_out_of_sample(
+            models_list=FIVE_SCHOOLS_LIST,
+            memory_start="2024Q1",
+            cutoff_quarter="2025Q2",
+            horizon=4,
+        )
+
+        # 2. Verificar desempaquetado de 3 elementos y tipos
+        self.assertIsInstance(oos_res, PseudoOOSResult)
+        df_obs, sim_paths, df_metrics = oos_res
+        self.assertEqual(len(oos_res), 3)
+        self.assertIs(df_obs, oos_res.df_observed_window)
+        self.assertIs(sim_paths, oos_res["dict_simulated_paths"])
+        self.assertIs(df_metrics, oos_res.df_metrics_oos)
+
+        # 3. Verificar ventana observada y trimestres ciegos
+        expected_blind_quarters = ["2025Q3", "2025Q4", "2026Q1", "2026Q2"]
+        for sp in KEY_OUTPUT_SPECS:
+            self.assertIn(sp["key"], df_obs.columns)
+        self.assertIn("2024Q1", df_obs.index)
+        self.assertIn("2025Q2", df_obs.index)
+        for q in expected_blind_quarters:
+            self.assertIn(q, df_obs.index)
+
+        # 4. Verificar simulación autónoma para cada escuela
+        for school in FIVE_SCHOOLS_LIST:
+            self.assertIn(school.code, sim_paths)
+            sim_df = sim_paths[school.code]
+            self.assertEqual(list(sim_df.index), expected_blind_quarters)
+            self.assertEqual(len(sim_df), 4)
+            for sp in KEY_OUTPUT_SPECS:
+                self.assertIn(sp["key"], sim_df.columns)
+                vals = sim_df[sp["key"]].to_numpy(dtype=float)
+                self.assertTrue(np.all(np.isfinite(vals)), f"NaN detectado en {school.code}.{sp['key']}")
+
+        # 5. Verificar métricas fuera de muestra
+        self.assertEqual(len(df_metrics), len(FIVE_SCHOOLS_LIST))
+        self.assertEqual(list(df_metrics["Ranking"]), [f"#{i+1}" for i in range(len(FIVE_SCHOOLS_LIST))])
+        for col in [
+            "Ranking",
+            "model_code",
+            "Escuela Económica",
+            "Semáforo",
+            "U de Theil OOS",
+            "RMSE Global OOS",
+            "RMSE Normalizado OOS",
+            "Acierto Dirección (%)",
+            "RMSE Inflación (% i.a.)",
+            "RMSE Salario Real (%)",
+            "RMSE PIB (% i.a.)",
+            "RMSE Reservas (MM USD)",
+            "RMSE Brecha CCL (%)",
+            "RMSE TCR Real",
+        ]:
+            self.assertIn(col, df_metrics.columns)
+
+        for _, row in df_metrics.iterrows():
+            self.assertGreaterEqual(float(row["U de Theil OOS"]), 0.0)
+            self.assertLessEqual(float(row["U de Theil OOS"]), 1.0)
+            self.assertGreaterEqual(float(row["Acierto Dirección (%)"]), 0.0)
+            self.assertLessEqual(float(row["Acierto Dirección (%)"]), 100.0)
+            self.assertIn(row["Semáforo"], ["🟢 Sólido", "🟡 Aceptable", "🔴 Débil"])
+
+        # 6. Prueba Matemática Estricta de Cero Sesgo de Anticipación (Zero Look-Ahead Bias)
+        c_idx = self.df_master["trimestre"].tolist().index("2025Q2")
+        df_truncated = self.df_master.iloc[: c_idx + 1].copy()
+        engine_trunc = BacktestEngine(df_truncated, STEADY_STATE_DEFAULTS, "2020Q1", "2025Q2")
+
+        for school in FIVE_SCHOOLS_LIST:
+            sim_full, ok_f = bt_engine.simulate_pseudo_out_of_sample(
+                model=school,
+                memory_start="2024Q1",
+                cutoff_quarter="2025Q2",
+                horizon=4,
+            )
+            sim_trunc, ok_t = engine_trunc.simulate_pseudo_out_of_sample(
+                model=school,
+                memory_start="2024Q1",
+                cutoff_quarter="2025Q2",
+                horizon=4,
+            )
+            self.assertTrue(ok_f)
+            self.assertTrue(ok_t)
+            for sp in KEY_OUTPUT_SPECS:
+                diff = float(np.max(np.abs(sim_full[sp["key"]].values - sim_trunc[sp["key"]].values)))
+                self.assertLess(
+                    diff,
+                    1e-9,
+                    f"Sesgo de anticipación detectado en {school.code}.{sp['key']}: max diff = {diff}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
 
