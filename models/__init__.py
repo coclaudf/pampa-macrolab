@@ -2,7 +2,7 @@
 
 from typing import Dict, List
 from core.base_model import BaseDSGEModel
-from .qpm_ar import QPMArgentinaModel, CrawlCepoModel, FTPLBimonetarioModel
+from .m1_qpm import QPMModel, QPMArgentinaModel, M1QPMModel, CrawlCepoModel, FTPLBimonetarioModel
 from .m2_soe_multisector import SOEMultisectorModel, SOEMultiSectorModel, M2SOEMultisectorModel
 from .m3_tank import TANKArgentinaModel, M3TANKModel
 from .m4_hank_lite import HANKLiteBimonetarioModel, M4HANKLiteModel
@@ -38,7 +38,9 @@ FIVE_SCHOOLS_LIST: List[BaseDSGEModel] = build_five_schools()
 MODEL_REGISTRY_V3: Dict[str, BaseDSGEModel] = build_all_models_registry()
 
 __all__ = [
+    "QPMModel",
     "QPMArgentinaModel",
+    "M1QPMModel",
     "CrawlCepoModel",
     "FTPLBimonetarioModel",
     "SOEMultisectorModel",

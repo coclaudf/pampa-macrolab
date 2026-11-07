@@ -1054,9 +1054,46 @@ with tabs[1]:
             unsafe_allow_html=True,
         )
     elif irf_school_inspect == "QPM_AR":
-        st.info(
-            "**1. QPM-AR (Línea Base BCRA/FMI):** Economía abierta Nuevo-Keynesiana con curva IS tradicional "
-            "(Céspedes-Chang-Velasco), pass-through ponderado por brecha y regla de política Taylor con suavización de tasa."
+        st.markdown(
+            """
+            <div style="background-color: #eff6ff; border-left: 5px solid #2563eb; padding: 16px 20px; border-radius: 8px; border: 1px solid #dbeafe; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #1e40af; margin-bottom: 8px;">
+                    🏛️ Escuela 1: QPM-AR (Línea Base FPAS de Banca Central adaptada a Economía Bimonetaria y Crawling Peg)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Arquitectura Canónica del FPAS de Banca Central (Berg, Karam & Laxton, 2006; Benes et al., 2014):</b><br>
+                            El modelo estándar de proyección trimestral integra cuatro bloques microfundamentados en espacio de estados:
+                            Curva IS abierta con suavización intertemporal, Curva de Phillips híbrida con anclaje de expectativas,
+                            Paridad Descubierta de Tasas (UIP) modificada y Regla de Política de Taylor con suavizamiento de tasa nominal (\(\\rho_i = 0.60\)).
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Canal de Absorción Salarial y Devaluación Contractiva (\(\\beta_w \\, w\\_real_t\)):</b><br>
+                            Siguiendo las regularidades empíricas de economías en desarrollo y la literatura bimonetaria (<i>Castillo, Montoro & Tuesta, 2013; Escudé, 2012</i>),
+                            la curva IS incorpora el poder adquisitivo del salario real urbano formal (\(\\beta_w = 0.07\)). Ante un salto cambiario oficial (\(\\varepsilon_q &gt; 0\)),
+                            la licuación inmediata del salario real (\(w\\_real_t &lt; 0\)) deprime el gasto de los hogares, generando una contracción de corto plazo del PIB
+                            en lugar del estímulo expansivo del modelo de sustitución intertemporal puro.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>3. Inercia Inflacionaria Argentina y Erradicación de Deflación Espuria:</b><br>
+                            La curva de Phillips incorpora una inercia retrospectiva contractual de paritarias y tarifas (\(a_1 = 0.52 \\ge 0.45\)) y un pass-through cambiario
+                            ponderado por el tipo de cambio oficial mayorista y la brecha financiera CCL (\(a_3 = 0.23, a_4 = 0.043\)). La persistencia de costos importados
+                            y contractuales supera a la fuerza desinflacionaria de la brecha recesiva, garantizando que la inflación se mantenga <b>estrictamente positiva (\(\\pi_t \\ge 0\))</b>
+                            en todo el horizonte sin oscilaciones deflacionarias artificiales.
+                        </li>
+                        <li>
+                            <b>4. Regla Mixta con Miedo a Flotar, Dominancia Cuasifiscal y Balanza de Pagos:</b><br>
+                            El BCRA interviene frente al desvío del tipo de cambio oficial (\(\\phi_q = 0.25\)) coordinando la tasa de interés con el ritmo de <i>crawling peg</i>,
+                            al tiempo que la restricción presupuestaria consolidada internaliza el costo de esterilización cuasifiscal (\(\\theta_{\\text{qf}} = 0.10\)).
+                            La Balanza de Pagos impone un cierre estricto donde la contracción de la demanda comprime importaciones con elasticidad \(\\varepsilon_{M,Y} \\ge 1.90\),
+                            asegurando acumulación genuina de reservas internacionales netas (\(\\Delta\\text{RIN}_1 \\approx +2.75\) USD MM).
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
     elif irf_school_inspect == "SOE_MULTI":
         st.markdown(
