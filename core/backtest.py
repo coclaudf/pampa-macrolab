@@ -106,6 +106,10 @@ def compute_theil_decomposition(
             "var_prop": np.nan,
             "cov_prop": np.nan,
             "corr": np.nan,
+            "mean_obs": np.nan,
+            "mean_sim": np.nan,
+            "std_obs": np.nan,
+            "std_sim": np.nan,
         }
 
     err = sim - obs
@@ -151,6 +155,10 @@ def compute_theil_decomposition(
         "var_prop": var_prop,
         "cov_prop": cov_prop,
         "corr": corr,
+        "mean_obs": mean_obs,
+        "mean_sim": mean_sim,
+        "std_obs": std_obs,
+        "std_sim": std_sim,
     }
 
 
@@ -163,6 +171,211 @@ def classify_backtest_semaphore(theil_u: float, nrmse: float) -> str:
     if theil_u <= 0.48 or nrmse <= 1.08:
         return "🟡 Aceptable"
     return "🔴 Débil"
+
+
+def diagnose_theil_error(
+    school_code: str,
+    variable_code: str,
+    theil_stats: Dict[str, Any],
+) -> Dict[str, Any]:
+    r"""
+    Analiza la descomposición del error cuadrático medio de Theil (Sesgo U^M, Varianza U^S,
+    Covarianza U^C) para una escuela y variable específica, proporcionando un diagnóstico
+    clínico pedagógico macroeconómico y sugerencias de ajuste paramétrico concretas para el Sandbox.
+    """
+    theil_u = float(theil_stats.get("theil_u", theil_stats.get("U de Theil", 0.0)))
+    um = float(theil_stats.get("bias_prop", theil_stats.get("Prop. Sesgo (UM)", 0.0)))
+    us = float(theil_stats.get("var_prop", theil_stats.get("Prop. Varianza (US)", 0.0)))
+    uc = float(theil_stats.get("cov_prop", theil_stats.get("Prop. Covarianza (UC)", 0.0)))
+    mean_obs = theil_stats.get("mean_obs")
+    mean_sim = theil_stats.get("mean_sim")
+    std_obs = theil_stats.get("std_obs")
+    std_sim = theil_stats.get("std_sim")
+
+    # Mapeo clínico exhaustivo por variable macroeconómica
+    var_param_map = {
+        "pi_anual": {
+            "name": "Inflación Anualizada",
+            "steady_state": "pi_meta",
+            "params_bias": ["pi_meta", "kappa_q", "psi_2", "beta_lag", "omega_index"],
+            "params_var": ["beta_lag", "omega_index", "rho_i", "phi_pi", "kappa_q"],
+            "bias_advice": (
+                "Ajustar el ancla nominal 'pi_meta' en el Steady State para alinearlo con el régimen macroeconómico. "
+                "Si la inflación simulada supera a la observada, reducir el pass-through cambiario 'kappa_q' (o 'psi_2' en PK-SFC)."
+            ),
+        },
+        "w_real": {
+            "name": "Salario Real",
+            "steady_state": "salario_real_eq",
+            "params_bias": ["salario_real_eq", "rho_w", "alpha_w", "alpha_w_pk"],
+            "params_var": ["rho_w", "alpha_w", "lambda_htm", "alpha_w_pk"],
+            "bias_advice": (
+                "Modificar el ancla 'salario_real_eq' en el Steady State. "
+                "Calibrar la inercia salarial contractual 'rho_w' o la sensibilidad a la brecha 'alpha_w'."
+            ),
+        },
+        "y_growth": {
+            "name": "Crecimiento PIB",
+            "steady_state": "pib_pot_growth",
+            "params_bias": ["pib_pot_growth", "alpha_w", "sigma_c", "omega_prim"],
+            "params_var": ["rho_y", "sigma_c", "alpha_w", "omega_prim"],
+            "bias_advice": (
+                "Alinear el ancla 'pib_pot_growth' con el crecimiento tendencial observado. "
+                "Calibrar la elasticidad intertemporal 'sigma_c' o el peso del sector primario 'omega_prim' (en SOE-Multi)."
+            ),
+        },
+        "rer": {
+            "name": "Tipo de Cambio Real (TCR)",
+            "steady_state": "tcr_eq",
+            "params_bias": ["tcr_eq", "theta_rer", "kappa_q"],
+            "params_var": ["theta_rer", "kappa_q", "rho_i"],
+            "bias_advice": (
+                "Ajustar el ancla de tipo de cambio real 'tcr_eq' en el Steady State. "
+                "Calibrar la velocidad de reversión a la paridad 'theta_rer' para evitar sobreapreciaciones espurias."
+            ),
+        },
+        "brecha": {
+            "name": "Brecha Cambiaria CCL",
+            "steady_state": "brecha_eq",
+            "params_bias": ["brecha_eq", "beta_ccl", "chi_ccl"],
+            "params_var": ["beta_ccl", "chi_ccl", "rho_i"],
+            "bias_advice": (
+                "Ajustar el ancla de brecha de equilibrio 'brecha_eq' en el Steady State. "
+                "Calibrar la persistencia del arbitraje financiero 'beta_ccl' o la sensibilidad a reservas 'chi_ccl'."
+            ),
+        },
+        "delta_nfa": {
+            "name": "Variación de Reservas Netas",
+            "steady_state": "reservas_var_eq",
+            "params_bias": ["reservas_var_eq", "elas_imp_y", "chi_costo"],
+            "params_var": ["elas_imp_y", "chi_costo", "rho_w"],
+            "bias_advice": (
+                "Alinear 'reservas_var_eq' en el Steady State con el sendero de acumulación de reservas. "
+                "Ajustar la elasticidad de importaciones a la actividad 'elas_imp_y' (cota argentina: 1.90 - 2.50) o el canal 'chi_costo'."
+            ),
+        },
+    }
+
+    info_v = var_param_map.get(variable_code, {
+        "name": variable_code,
+        "steady_state": "steady_state",
+        "params_bias": ["beta_lag", "rho_w"],
+        "params_var": ["rho_w", "rho_i"],
+        "bias_advice": "Revisar los valores de estado estacionario y parámetros estructurales en el Sandbox.",
+    })
+
+    # Caso 1: Ajuste Satisfactorio (Theil U < 0.35 y U_C >= 0.65)
+    if theil_u < 0.35 and uc >= 0.65:
+        return {
+            "school_code": school_code,
+            "variable_code": variable_code,
+            "theil_u": round(theil_u, 4),
+            "um": round(um, 3),
+            "us": round(us, 3),
+            "uc": round(uc, 3),
+            "severity": "success",
+            "headline": f"🟢 Ajuste Satisfactorio (Covarianza U^C = {uc * 100:.1f}%)",
+            "diagnosis": f"Ajuste empírico satisfactorio. El error se concentra en ruido aleatorio no sistemático (Covarianza U^C = {uc * 100:.1f}%).",
+            "macro_explanation": (
+                f"La trayectoria simulada por la escuela {school_code} replica fielmente el nivel promedio y el ciclo de {info_v['name']}. "
+                f"La proporción de covarianza (U^C = {uc * 100:.1f}%) confirma que las discrepancias corresponden a perturbaciones estocásticas transitorias sin desfasajes de nivel ni amplitud."
+            ),
+            "suggested_actions": [
+                f"Mantener la calibración paramétrica actual para {info_v['name']}.",
+                "Auditar la respuesta ante shocks de política en el Sandbox de Calibración para asegurar la estabilidad asintótica de las IRFs.",
+            ],
+            "recommended_params": [],
+        }
+
+    # Caso 2: Falla de Nivel / Sesgo Sistemático (U_M >= 0.20)
+    if um >= 0.20:
+        sev = "error" if (um >= 0.35 or theil_u >= 0.45) else "warning"
+        dir_bias = ""
+        if mean_sim is not None and mean_obs is not None:
+            dir_bias = " (el modelo sobreestima el nivel medio)" if mean_sim > mean_obs else " (el modelo subestima el nivel medio)"
+        return {
+            "school_code": school_code,
+            "variable_code": variable_code,
+            "theil_u": round(theil_u, 4),
+            "um": round(um, 3),
+            "us": round(us, 3),
+            "uc": round(uc, 3),
+            "severity": sev,
+            "headline": f"⚠️ Falla de Nivel / Sesgo Sistemático (U^M = {um * 100:.1f}%)",
+            "diagnosis": f"Falla de Nivel / Sesgo Sistemático (U^M = {um * 100:.1f}%). El modelo proyecta una media desfasada respecto a la serie observada{dir_bias}.",
+            "macro_explanation": (
+                f"En {info_v['name']}, el sesgo sistemático representa el {um * 100:.1f}% del error total. "
+                f"Esto indica que el ancla de estado estacionario ('{info_v['steady_state']}') o las reglas de fijación nominal/real "
+                f"están desfasadas con respecto a la media del régimen evaluado."
+            ),
+            "suggested_actions": [
+                info_v["bias_advice"],
+                f"Ir a '2. Sandbox de Calibración' y ajustar los parámetros de anclaje: {', '.join(info_v['params_bias'])}.",
+            ],
+            "recommended_params": info_v["params_bias"],
+        }
+
+    # Caso 3: Falla de Amplitud / Varianza (U_S >= 0.25)
+    if us >= 0.25:
+        sev = "error" if (us >= 0.40 or theil_u >= 0.45) else "warning"
+        is_rigid = (std_sim is not None and std_obs is not None and std_sim < std_obs)
+        if is_rigid:
+            diag_txt = f"Falla de Amplitud / Varianza (U^S = {us * 100:.1f}%). La volatilidad simulada discrepa con la amplitud observada: el modelo es excesivamente rígido."
+            macro_txt = (
+                f"La simulación en {info_v['name']} amortigua excesivamente las fluctuaciones cíclicas observadas. "
+                "Los parámetros de inercia retrospectiva o rigidez contractual impiden que el modelo acompañe oportunamente los puntos de giro."
+            )
+            actions = [
+                "El modelo es excesivamente rígido. Disminuye la inercia (beta_lag, rho_w, omega_index o psi_1) o incrementa la sensibilidad cíclica.",
+                "Incrementar la sensibilidad cíclica o elasticidad ante shocks ('alpha_w', 'kappa_q').",
+            ]
+        else:
+            diag_txt = f"Falla de Amplitud / Varianza (U^S = {us * 100:.1f}%). La volatilidad simulada discrepa con la amplitud observada: el modelo sobre-oscila."
+            macro_txt = (
+                f"La escuela {school_code} genera oscilaciones desproporcionadas en {info_v['name']}, "
+                "induciendo sobre-reacción o ciclos espurios ante impulsos de política monetaria o cambiaria."
+            )
+            actions = [
+                "El modelo sobre-oscila. Incrementa el suavizamiento (rho_w, rho_i, beta_lag).",
+                "Aumentar el coeficiente de suavizamiento de la tasa de interés ('rho_i') en la regla monetaria para evitar oscilaciones desmedidas.",
+            ]
+        return {
+            "school_code": school_code,
+            "variable_code": variable_code,
+            "theil_u": round(theil_u, 4),
+            "um": round(um, 3),
+            "us": round(us, 3),
+            "uc": round(uc, 3),
+            "severity": sev,
+            "headline": f"⚠️ Falla de Amplitud / Varianza (U^S = {us * 100:.1f}%)",
+            "diagnosis": diag_txt,
+            "macro_explanation": macro_txt,
+            "suggested_actions": actions + [f"Parámetros a calibrar en el Sandbox: {', '.join(info_v['params_var'])}."],
+            "recommended_params": info_v["params_var"],
+        }
+
+    # Caso 4: Ajuste Mixto Aceptable
+    sev = "info" if theil_u <= 0.40 else "warning"
+    return {
+        "school_code": school_code,
+        "variable_code": variable_code,
+        "theil_u": round(theil_u, 4),
+        "um": round(um, 3),
+        "us": round(us, 3),
+        "uc": round(uc, 3),
+        "severity": sev,
+        "headline": f"ℹ️ Ajuste Mixto Aceptable (U = {theil_u:.3f}, U^C = {uc * 100:.1f}%)",
+        "diagnosis": f"El error se distribuye de manera balanceada: Sesgo U^M = {um * 100:.1f}%, Varianza U^S = {us * 100:.1f}% y Covarianza U^C = {uc * 100:.1f}%.",
+        "macro_explanation": (
+            f"El comportamiento de {info_v['name']} en {school_code} no muestra fallas patológicas severas de nivel ni sobre-oscilaciones. "
+            "Se sugiere sintonía fina en los coeficientes de persistencia si se desea maximizar la covarianza U^C."
+        ),
+        "suggested_actions": [
+            f"Auditar la calibración en el Sandbox para optimizar la covarianza no sistemática (U^C > 65%).",
+            f"Parámetros recomendados para sintonía fina: {', '.join(info_v['params_var'][:3])}.",
+        ],
+        "recommended_params": info_v["params_var"][:3],
+    }
 
 
 def _causal_kalman_level(
@@ -675,6 +888,10 @@ class BacktestEngine:
                     "Prop. Varianza (US)": round(m_stats["var_prop"], 3),
                     "Prop. Covarianza (UC)": round(m_stats["cov_prop"], 3),
                     "Correlación Dinámica": round(m_stats["corr"], 3),
+                    "mean_obs": round(m_stats["mean_obs"], 3),
+                    "mean_sim": round(m_stats["mean_sim"], 3),
+                    "std_obs": round(m_stats["std_obs"], 3),
+                    "std_sim": round(m_stats["std_sim"], 3),
                 })
 
             mean_u = float(np.nanmean(u_vals))
@@ -991,4 +1208,16 @@ class BacktestEngine:
             df_metrics_oos.insert(0, "Ranking", [f"#{i + 1}" for i in range(len(df_metrics_oos))])
 
         return PseudoOOSResult(df_observed_window, dict_simulated_paths, df_metrics_oos)
+
+    def diagnose_theil_error(
+        self,
+        school_code: str,
+        variable_code: str,
+        theil_stats: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        Método de conveniencia para diagnosticar el error de Theil invocando
+        la función clínica de nivel de módulo `diagnose_theil_error`.
+        """
+        return diagnose_theil_error(school_code, variable_code, theil_stats)
 

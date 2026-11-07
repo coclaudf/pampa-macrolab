@@ -36,6 +36,7 @@ from .backtest import (
     PseudoOOSResult,
     compute_theil_decomposition,
     classify_backtest_semaphore,
+    diagnose_theil_error,
 )
 
 __all__ = [
@@ -72,4 +73,5 @@ __all__ = [
     "PseudoOOSResult",
     "compute_theil_decomposition",
     "classify_backtest_semaphore",
+    "diagnose_theil_error",
 ]

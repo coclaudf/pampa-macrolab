@@ -650,6 +650,105 @@ class TestPampaMacroLabV3(unittest.TestCase):
                 )
 
 
+    def test_17_global_memory_selector_and_theil_diagnostic_assistant(self):
+        """
+        Prueba unitaria rigurosa para:
+        1. Asistente interactivo de Diagnóstico de Theil (falla de nivel, varianza, ajuste satisfactorio).
+        2. Consistencia matemática del motor de Backtest bajo selector de memoria de régimen global.
+        3. Presencia de momentos estadísticos (medias y desvíos observados vs simulados) en métricas.
+        """
+        from core.backtest import BacktestEngine, diagnose_theil_error
+
+        # 1. Diagnóstico Clínico de Theil: Caso Ajuste Satisfactorio (U < 0.35, UC >= 0.65)
+        st_ok = {"theil_u": 0.22, "bias_prop": 0.05, "var_prop": 0.15, "cov_prop": 0.80}
+        diag_ok = diagnose_theil_error("QPM_AR", "y_growth", st_ok)
+        self.assertEqual(diag_ok["severity"], "success")
+        self.assertIn("Ajuste Satisfactorio", diag_ok["headline"])
+        self.assertEqual(diag_ok["recommended_params"], [])
+        self.assertIn("replica fielmente", diag_ok["macro_explanation"])
+
+        # 2. Diagnóstico Clínico de Theil: Caso Falla de Nivel / Sesgo (UM >= 0.20)
+        st_bias = {
+            "theil_u": 0.45,
+            "bias_prop": 0.42,
+            "var_prop": 0.10,
+            "cov_prop": 0.48,
+            "mean_sim": 85.0,
+            "mean_obs": 40.0,
+        }
+        diag_bias = diagnose_theil_error("TANK_AR", "pi_anual", st_bias)
+        self.assertIn(diag_bias["severity"], ["warning", "error"])
+        self.assertIn("Falla de Nivel / Sesgo Sistemático", diag_bias["headline"])
+        self.assertIn("sobreestima el nivel medio", diag_bias["diagnosis"])
+        self.assertGreater(len(diag_bias["recommended_params"]), 0)
+        self.assertIn("pi_meta", diag_bias["recommended_params"])
+
+        # 3. Diagnóstico Clínico de Theil: Caso Falla de Amplitud / Varianza (US >= 0.25)
+        # 3a. Modelo excesivamente rígido (std_sim < std_obs)
+        st_rigid = {
+            "theil_u": 0.38,
+            "bias_prop": 0.08,
+            "var_prop": 0.40,
+            "cov_prop": 0.52,
+            "std_sim": 2.1,
+            "std_obs": 6.8,
+        }
+        diag_rigid = diagnose_theil_error("SOE_MULTI", "w_real", st_rigid)
+        self.assertIn(diag_rigid["severity"], ["warning", "error"])
+        self.assertIn("Falla de Amplitud / Varianza", diag_rigid["headline"])
+        self.assertIn("excesivamente rígido", diag_rigid["diagnosis"])
+        self.assertTrue(any("Disminuye la inercia" in act for act in diag_rigid["suggested_actions"]))
+
+        # 3b. Modelo que sobre-oscila (std_sim > std_obs)
+        st_oscill = {
+            "theil_u": 0.42,
+            "bias_prop": 0.06,
+            "var_prop": 0.44,
+            "cov_prop": 0.50,
+            "std_sim": 12.5,
+            "std_obs": 4.2,
+        }
+        diag_oscill = diagnose_theil_error("PK_SFC", "rer", st_oscill)
+        self.assertIn("sobre-oscila", diag_oscill["diagnosis"])
+        self.assertTrue(any("Incrementa el suavizamiento" in act for act in diag_oscill["suggested_actions"]))
+
+        # 4. Consistencia del Selector de Memoria de Régimen en BacktestEngine
+        # Régimen Actual: 2024Q1 - 2026Q3 (11 trimestres)
+        engine_2024 = BacktestEngine(
+            df_hist=self.df_master,
+            steady_state=STEADY_STATE_DEFAULTS,
+            start_quarter="2024Q1",
+            end_quarter="2026Q3",
+        )
+        self.assertEqual(engine_2024.start_quarter, "2024Q1")
+        self.assertEqual(engine_2024.end_quarter, "2026Q3")
+        self.assertEqual(len(engine_2024.quarters), 11)
+
+        res_2024 = engine_2024.run(FIVE_SCHOOLS_LIST)
+        self.assertEqual(res_2024["start_quarter"], "2024Q1")
+        self.assertEqual(len(res_2024["quarters"]), 11)
+        self.assertEqual(len(res_2024["df_ranking"]), 5)
+
+        # Muestra Completa: 2020Q1 - 2026Q3 (27 trimestres)
+        engine_2020 = BacktestEngine(
+            df_hist=self.df_master,
+            steady_state=STEADY_STATE_DEFAULTS,
+            start_quarter="2020Q1",
+            end_quarter="2026Q3",
+        )
+        self.assertEqual(engine_2020.start_quarter, "2020Q1")
+        self.assertEqual(len(engine_2020.quarters), 27)
+
+        # 5. Verificación de Inclusión de Momentos (mean_obs, mean_sim, std_obs, std_sim)
+        df_metrics_2024 = res_2024["df_metrics"]
+        for col_mom in ("mean_obs", "mean_sim", "std_obs", "std_sim"):
+            self.assertIn(col_mom, df_metrics_2024.columns)
+
+        # Verificación del método BacktestEngine.diagnose_theil_error
+        diag_via_engine = engine_2024.diagnose_theil_error("QPM_AR", "y_growth", st_ok)
+        self.assertEqual(diag_via_engine["severity"], "success")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

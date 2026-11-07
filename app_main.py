@@ -36,6 +36,7 @@ from core import (
     check_stability,
     compute_irf,
     compute_prior_curve_grid,
+    diagnose_theil_error,
     resolve_structural_params,
     run_bayesian_map_and_mcmc,
     run_comparative_forecasts,
@@ -227,6 +228,10 @@ def save_v3_state() -> None:
         "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "selected_schools": st.session_state.get("selected_schools", [m.code for m in FIVE_SCHOOLS_LIST]),
         "active_scenario": st.session_state.get("active_scenario", "salida_cepo"),
+        "global_memory_start": st.session_state.get("global_memory_start", "2024Q1"),
+        "regime_memory_mode": st.session_state.get(
+            "regime_memory_mode", "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
+        ),
         "params": st.session_state.get("params", DEFAULT_PARAMS.copy()),
         "school_params": st.session_state.get("school_params", _build_default_school_params()),
         "steady_state": st.session_state.get("steady_state", STEADY_STATE_DEFAULTS.copy()),
@@ -250,6 +255,10 @@ def init_v3_state() -> None:
     default_priors = generate_default_priors_df()
     st.session_state.setdefault("sandbox_ver", 0)
     st.session_state.setdefault("cal_upload_digest", "")
+    st.session_state.setdefault("global_memory_start", "2024Q1")
+    st.session_state.setdefault(
+        "regime_memory_mode", "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
+    )
 
     if os.path.exists(STATE_V3_FILE):
         try:
@@ -262,6 +271,10 @@ def init_v3_state() -> None:
                 saved.get("active_scenario", "salida_cepo")
                 if saved.get("active_scenario") in SCENARIOS_2026Q4_2028Q4
                 else "salida_cepo"
+            )
+            st.session_state["global_memory_start"] = saved.get("global_memory_start", "2024Q1")
+            st.session_state["regime_memory_mode"] = saved.get(
+                "regime_memory_mode", "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
             )
             clean_p, clean_priors = _sanitize_params_and_priors(
                 saved.get("params", {}), saved.get("priors_config", [])
@@ -278,6 +291,8 @@ def init_v3_state() -> None:
         except Exception:
             st.session_state["selected_schools"] = default_school_codes
             st.session_state["active_scenario"] = "salida_cepo"
+            st.session_state["global_memory_start"] = "2024Q1"
+            st.session_state["regime_memory_mode"] = "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
             st.session_state["params"] = _sanitize_single_param_dict(DEFAULT_PARAMS, "DSGE")
             st.session_state["school_params"] = _build_default_school_params()
             st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
@@ -285,6 +300,8 @@ def init_v3_state() -> None:
     else:
         st.session_state["selected_schools"] = default_school_codes
         st.session_state["active_scenario"] = "salida_cepo"
+        st.session_state["global_memory_start"] = "2024Q1"
+        st.session_state["regime_memory_mode"] = "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
         st.session_state["params"] = _sanitize_single_param_dict(DEFAULT_PARAMS, "DSGE")
         st.session_state["school_params"] = _build_default_school_params()
         st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
@@ -520,18 +537,97 @@ with st.sidebar:
     st.caption("Proyección Macroeconómica Comparada (2026Q4–2028Q4) | Multi-Escuela Argentina")
 
     all_model_codes = list(MODEL_REGISTRY_V3.keys())
+
+    st.markdown("### 🏛️ Escuelas Macroeconómicas")
+    c_btn_all, c_btn_solo = st.columns([1, 1.3])
+    with c_btn_all:
+        if st.button("🏛️ Todas (5)", use_container_width=True, help="Activar simultáneamente las 5 escuelas principales"):
+            st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
+            save_v3_state()
+            st.rerun()
+    with c_btn_solo:
+        solo_opts = ["-- Aislar Una --"] + all_model_codes
+        cur_is_single = (
+            len(st.session_state["selected_schools"]) == 1
+            and st.session_state["selected_schools"][0] in all_model_codes
+        )
+        solo_idx = (
+            all_model_codes.index(st.session_state["selected_schools"][0]) + 1
+            if cur_is_single
+            else 0
+        )
+        chosen_solo = st.selectbox(
+            "🎯 Aislar Una Sola:",
+            options=solo_opts,
+            index=solo_idx,
+            format_func=lambda c: MODEL_REGISTRY_V3[c].short_name if c in MODEL_REGISTRY_V3 else c,
+            help="Selecciona una sola escuela para aislar su análisis con 1 clic.",
+            label_visibility="collapsed",
+            key="sb_isolate_school_sel",
+        )
+        if chosen_solo in MODEL_REGISTRY_V3 and st.session_state["selected_schools"] != [chosen_solo]:
+            st.session_state["selected_schools"] = [chosen_solo]
+            save_v3_state()
+            st.rerun()
+
     selected_codes = st.multiselect(
         "Escuelas Económicas Activas:",
         options=all_model_codes,
         default=st.session_state["selected_schools"],
         format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
         help="Por defecto incluye las 5 escuelas de SPEC_TEORICA_AR.md. Podés agregar variantes M1 (Crawl-Cepo / FTPL).",
+        key="sb_multiselect_schools",
     )
     if not selected_codes:
-        selected_codes = [m.code for m in FIVE_SCHOOLS_LIST]
-    if selected_codes != st.session_state["selected_schools"]:
+        st.warning("⚠️ Debe permanecer al menos una escuela seleccionada.")
+        selected_codes = st.session_state.get("selected_schools", [FIVE_SCHOOLS_LIST[0].code])
+    elif selected_codes != st.session_state["selected_schools"]:
         st.session_state["selected_schools"] = selected_codes
         save_v3_state()
+        st.rerun()
+
+    st.divider()
+    st.markdown("### 🏛️ Régimen y Memoria de Evaluación")
+    regime_options = [
+        "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)",
+        "2020Q1 – Muestra Completa (Pandemia y Régimen Anterior)",
+        "Personalizado (Elegir Trimestre)",
+    ]
+    cur_mem_mode = st.session_state.get("regime_memory_mode", regime_options[0])
+    idx_mem = regime_options.index(cur_mem_mode) if cur_mem_mode in regime_options else 0
+    regime_memory_mode = st.radio(
+        "Período de Evaluación y Memoria:",
+        options=regime_options,
+        index=idx_mem,
+        help="Fija el inicio de memoria histórica para Backtesting, filtro causal de estados z_0 y torneo OOS.",
+        key="sb_regime_memory_mode",
+    )
+    st.session_state["regime_memory_mode"] = regime_memory_mode
+
+    hist_trimestres = (
+        [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
+        if "df_hist" in st.session_state
+        else ["2020Q1", "2024Q1"]
+    )
+    if regime_memory_mode.startswith("2024Q1"):
+        active_mem_start = "2024Q1"
+    elif regime_memory_mode.startswith("2020Q1"):
+        active_mem_start = "2020Q1"
+    else:
+        avail_custom = hist_trimestres[:-4] if len(hist_trimestres) > 4 else hist_trimestres
+        cur_global_mem = st.session_state.get("global_memory_start", "2024Q1")
+        default_custom_idx = avail_custom.index(cur_global_mem) if cur_global_mem in avail_custom else 0
+        active_mem_start = st.selectbox(
+            "Trimestre de Inicio Personalizado:",
+            options=avail_custom,
+            index=default_custom_idx,
+            help="Selecciona el trimestre a partir del cual se computa el ajuste y se inicializa la memoria.",
+            key="sb_custom_quarter_sel",
+        )
+
+    st.session_state["global_memory_start"] = active_mem_start
+    n_mem_trim = len([q for q in hist_trimestres if q >= active_mem_start]) if hist_trimestres else 11
+    st.caption(f"📌 **Memoria Activa:** {active_mem_start}–2026Q3 ({n_mem_trim} trimestres observados)")
 
     st.divider()
     st.markdown("### 🔭 Escenario Prospectivo")
@@ -633,9 +729,14 @@ bma_weights_active = (
 
 custom_shocks_state: Dict[int, Dict[str, float]] = st.session_state.get("custom_scenario_shocks", {})
 
+active_mem_start = st.session_state.get("global_memory_start", "2024Q1")
+df_hist_mem = st.session_state["df_hist"][st.session_state["df_hist"]["trimestre"] >= active_mem_start].reset_index(drop=True)
+if df_hist_mem.empty or len(df_hist_mem) < 4:
+    df_hist_mem = st.session_state["df_hist"]
+
 comp_forecast = run_comparative_forecasts(
     models=active_models,
-    df_hist=st.session_state["df_hist"],
+    df_hist=df_hist_mem,
     base_params=st.session_state["params"],
     steady_state=st.session_state["steady_state"],
     scenario=active_scenario_obj,
@@ -1519,16 +1620,17 @@ with tabs[2]:
 # PESTAÑA 4: BACKTESTING Y VALIDACIÓN HISTÓRICA RETROSPECTIVA (2020-2026)
 # ==============================================================================
 with tabs[3]:
+    active_mem_start = st.session_state.get("global_memory_start", "2024Q1")
     bt_engine = BacktestEngine(
         df_hist=st.session_state["df_hist"],
         steady_state=st.session_state["steady_state"],
-        start_quarter="2020Q1",
+        start_quarter=active_mem_start,
         end_quarter="2026Q3",
     )
 
     tab_bt_oos, tab_bt_hist = st.tabs([
         "🔮 Pronóstico Ciego Fuera de Muestra (Pseudo Out-of-Sample)",
-        "📊 Backtesting Retrospectivo Muestra Completa (2020Q1–2026Q3)",
+        f"📊 Backtesting Retrospectivo ({active_mem_start}–2026Q3)",
     ])
 
     # --------------------------------------------------------------------------
@@ -1545,9 +1647,15 @@ with tabs[3]:
         # Barra de control interactiva
         c_mem, c_cut, c_hor = st.columns([1.3, 1.2, 1.5])
         with c_mem:
+            mem_opts_oos = [
+                f"{active_mem_start} (Memoria Global Activa)",
+                "2024Q1 (Régimen Actual)",
+                "2020Q1 (Muestra Completa)",
+            ]
+            mem_opts_unique = list(dict.fromkeys(mem_opts_oos))
             sel_mem_start = st.selectbox(
                 "Inicio de Memoria del Régimen:",
-                options=["2024Q1 (Régimen Actual)", "2020Q1 (Muestra Completa)"],
+                options=mem_opts_unique,
                 index=0,
                 key="oos_sel_mem_start",
             )
@@ -1726,11 +1834,11 @@ with tabs[3]:
     # SUBPESTAÑA 2: BACKTESTING RETROSPECTIVO MUESTRA COMPLETA
     # --------------------------------------------------------------------------
     with tab_bt_hist:
-        st.subheader("📊 Backtesting y Validación Histórica Condicionada (2020Q1 – 2026Q3)")
+        st.subheader(f"📊 Backtesting y Validación Histórica Condicionada ({active_mem_start} – 2026Q3)")
         st.caption(
-            "Evalúa retrospectivamente la precisión empírica de las 5 escuelas macroeconómicas sobre el período "
-            "2020Q1–2026Q3 condicionando en factores externos y de política exógena, desglosando RMSE, "
-            "Coeficiente U de Theil (Sesgo UM + Varianza US + Covarianza UC = 1) y correlación dinámica contemporánea."
+            f"Evalúa retrospectivamente la precisión empírica de las 5 escuelas macroeconómicas sobre el período "
+            f"{active_mem_start}–2026Q3 condicionando en factores externos y de política exógena, desglosando RMSE, "
+            f"Coeficiente U de Theil (Sesgo UM + Varianza US + Covarianza UC = 1) y correlación dinámica contemporánea."
         )
 
         bt_res = bt_engine.run(
@@ -1946,6 +2054,106 @@ with tabs[3]:
                 hide_index=True,
                 height=275,
             )
+
+        st.divider()
+
+        # 4) Asistente Interactivo de Diagnóstico de Theil y Sugerencias Clínicas
+        with st.expander("🩺 Asistente de Diagnóstico de Theil & Sugerencias de Calibración", expanded=True):
+            st.markdown(
+                "Desglose clínico de las discrepancias entre la trayectoria simulada y la serie histórica real. "
+                "Permite identificar si el desajuste obedece a un **Sesgo Sistemático de Nivel ($U^M$)**, "
+                "una **Falla de Varianza/Amplitud Cíclica ($U^S$)**, o si corresponde a un **Ajuste No Sistemático Favorable ($U^C$)**, "
+                "con sugerencias directas de calibración paramétrica aplicables en el Sandbox."
+            )
+
+            col_diag_s, col_diag_v = st.columns([1.2, 1.4])
+            with col_diag_s:
+                sel_diag_school = st.selectbox(
+                    "Seleccionar Escuela Económica a Diagnosticar:",
+                    options=[m.code for m in FIVE_SCHOOLS_LIST],
+                    format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
+                    key="asist_diag_school_sel",
+                )
+            with col_diag_v:
+                sel_diag_var = st.selectbox(
+                    "Seleccionar Variable Clave a Diagnosticar:",
+                    options=[sp["key"] for sp in KEY_OUTPUT_SPECS],
+                    index=1,
+                    format_func=lambda k: next(
+                        f"{sp['label']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS if sp["key"] == k
+                    ),
+                    key="asist_diag_var_sel",
+                )
+
+            row_sel_diag = df_bt_metrics[
+                (df_bt_metrics["model_code"] == sel_diag_school)
+                & (df_bt_metrics["key"] == sel_diag_var)
+            ]
+            if not row_sel_diag.empty:
+                r_diag = row_sel_diag.iloc[0]
+                th_stats = {
+                    "theil_u": float(r_diag["U de Theil"]),
+                    "bias_prop": float(r_diag["Prop. Sesgo (UM)"]),
+                    "var_prop": float(r_diag["Prop. Varianza (US)"]),
+                    "cov_prop": float(r_diag["Prop. Covarianza (UC)"]),
+                    "mean_obs": float(r_diag.get("mean_obs", 0.0)),
+                    "mean_sim": float(r_diag.get("mean_sim", 0.0)),
+                    "std_obs": float(r_diag.get("std_obs", 1.0)),
+                    "std_sim": float(r_diag.get("std_sim", 1.0)),
+                }
+                diag_info = bt_engine.diagnose_theil_error(sel_diag_school, sel_diag_var, th_stats)
+
+                # Tarjetas de Métricas de Diagnóstico
+                c_tm1, c_tm2, c_tm3, c_tm4 = st.columns(4)
+                c_tm1.metric("Coeficiente U Theil", f"{diag_info['theil_u']:.4f}")
+                c_tm2.metric("Prop. Sesgo (U^M)", f"{diag_info['um'] * 100:.1f}%")
+                c_tm3.metric("Prop. Varianza (U^S)", f"{diag_info['us'] * 100:.1f}%")
+                c_tm4.metric("Prop. Covarianza (U^C)", f"{diag_info['uc'] * 100:.1f}%")
+
+                # Alerta Clínica Estilizada
+                alert_text = (
+                    f"### {diag_info['headline']}\n\n"
+                    f"**Diagnóstico Cuantitativo:** {diag_info['diagnosis']}\n\n"
+                    f"**Fundamento Teórico Estructural:** {diag_info['macro_explanation']}"
+                )
+                if diag_info["severity"] == "error":
+                    st.error(alert_text)
+                elif diag_info["severity"] == "warning":
+                    st.warning(alert_text)
+                elif diag_info["severity"] == "success":
+                    st.success(alert_text)
+                else:
+                    st.info(alert_text)
+
+                # Guía de Acciones y Parámetros
+                st.markdown("##### 🛠️ Guía de Acción Correctiva:")
+                for s_act in diag_info["suggested_actions"]:
+                    st.markdown(f"- {s_act}")
+
+                if diag_info["recommended_params"]:
+                    st.markdown("##### 🎛️ Parámetros Recomendados para Modificar en el Sandbox:")
+                    cur_school_p = st.session_state["school_params"].get(
+                        sel_diag_school, st.session_state["params"]
+                    )
+                    diag_p_rows = []
+                    for pc in diag_info["recommended_params"]:
+                        if pc in PARAM_SPEC_MAP:
+                            pspec = PARAM_SPEC_MAP[pc]
+                            diag_p_rows.append({
+                                "Parámetro": pspec.name,
+                                "Código": pc,
+                                "Valor Actual": round(float(cur_school_p.get(pc, pspec.default)), 3),
+                                "Rango Admisible": f"[{pspec.min_val:.2f}, {pspec.max_val:.2f}]",
+                                "Bloque": pspec.block,
+                            })
+                    if diag_p_rows:
+                        st.dataframe(pd.DataFrame(diag_p_rows), use_container_width=True, hide_index=True)
+
+                st.info(
+                    "👉 **¿Cómo corregir este desajuste?** Dirígete a la pestaña **'2. Sandbox de Calibración'**, "
+                    f"selecciona la subpestaña de **{MODEL_REGISTRY_V3[sel_diag_school].short_name}** y ajusta "
+                    f"los parámetros listados arriba para verificar la corrección del desajuste en tiempo real."
+                )
 
         st.download_button(
             label="📥 Descargar Métricas Completas de Backtesting Histórico (CSV)",
