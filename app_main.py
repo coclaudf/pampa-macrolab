@@ -614,6 +614,7 @@ with st.sidebar:
         options=["Óptima BMA / Inv-MSE", "Equiponderada (1/K entre escuelas)"],
         index=0,
     )
+    st.caption("🏛️ *Memoria Temporal Modular:* La ventana de referencia y memoria histórica se configura de forma independiente en cada pestaña (Proyecciones, IRFs, Sandbox, Backtesting y Diagnóstico).")
 
     st.divider()
     st.markdown("### ⚡ Regímenes de Parámetros")
@@ -1665,9 +1666,9 @@ with tabs[3]:
         end_quarter="2026Q3",
     )
 
-    tab_bt_oos, tab_bt_hist = st.tabs([
+    tab_bt_hist, tab_bt_oos = st.tabs([
+        "📊 Backtesting Retrospectivo Histórico (Métricas Theil y Asistente Clínico)",
         "🔮 Pronóstico Ciego Fuera de Muestra (Pseudo Out-of-Sample)",
-        "📊 Backtesting Retrospectivo Histórico",
     ])
 
     # --------------------------------------------------------------------------
@@ -2441,6 +2442,64 @@ with tabs[4]:
             "• **Shock 3 (Expansión Fiscal +1.5% PIB):** Se valida un multiplicador fiscal positivo con restricción de Balanza de Pagos "
             "(déficits gemelos) y drenaje genuino de reservas internacionales netas sin crowding-out artificial."
         )
+
+    # 2.2 Consultorio Clínico Interactivo de Stress-Testing & Guía de Sliders por Escuela
+    st.markdown("##### 🩺 Consultorio Clínico de Stress-Testing & Guía de Sliders por Escuela")
+    col_st_sc, col_st_sh = st.columns([1.2, 1.4])
+    with col_st_sc:
+        sel_st_school = st.selectbox(
+            "Seleccionar Escuela Económica para Dictamen Clínico:",
+            options=[m.code for m in active_models],
+            format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
+            key="consult_st_school_sel",
+        )
+    with col_st_sh:
+        sel_st_shock = st.selectbox(
+            "Seleccionar Prueba de Estrés Estructural:",
+            options=["fx_jump_10", "rate_hike_500bp", "fiscal_exp_15gdp"],
+            format_func=lambda k: {
+                "fx_jump_10": "Shock 1: Salto Cambiario (+10%)",
+                "rate_hike_500bp": "Shock 2: Suba de Tasa (+500 pb)",
+                "fiscal_exp_15gdp": "Shock 3: Expansión de Gasto (+1.5% PIB)",
+            }[k],
+            key="consult_st_shock_sel",
+        )
+
+    st_item_sel = suite_diag["by_school"][sel_st_school]["stress"]["tests"][sel_st_shock]
+    diag_st_sel = st_item_sel.get("diagnostic") or diagnose_stress_failure(sel_st_school, sel_st_shock, st_item_sel)
+
+    if not st_item_sel.get("passed", False):
+        st.error(
+            f"#### 🔴 {MODEL_REGISTRY_V3[sel_st_school].short_name} — {diag_st_sel['headline']}\n\n"
+            f"• **Problema Macroeconómico Detectado:** {diag_st_sel['macro_problem']}\n\n"
+            f"• **Fundamento Teórico Estructural:** {diag_st_sel['theoretical_explanation']}\n\n"
+            f"• **Detalle Cuantitativo de la Prueba:** {st_item_sel['explanation']}\n\n"
+            f"• **🎛️ Qué slider mover exactamente en el Sandbox (Pestaña 2):** {diag_st_sel['suggested_fix']}"
+        )
+    else:
+        st.success(
+            f"#### 🟢 {MODEL_REGISTRY_V3[sel_st_school].short_name} — {diag_st_sel['headline']}\n\n"
+            f"• **Dictamen Macroeconómico:** {diag_st_sel['macro_problem']}\n\n"
+            f"• **Mecanismo Estructural:** {st_item_sel['explanation']}\n\n"
+            f"• **Guía de Calibración:** {diag_st_sel['suggested_fix']}"
+        )
+
+    p_inspect_list = diag_st_sel.get("recommended_params") or ["rho_w", "alpha_w", "phi_pi", "chi_costo", "elas_imp_y"]
+    cur_school_p = st.session_state["school_params"].get(sel_st_school, st.session_state["params"])
+    diag_st_rows = []
+    for pc in p_inspect_list:
+        if pc in PARAM_SPEC_MAP:
+            pspec = PARAM_SPEC_MAP[pc]
+            diag_st_rows.append({
+                "Parámetro": pspec.name,
+                "Código": pc,
+                "Valor Actual": round(float(cur_school_p.get(pc, pspec.default)), 3),
+                "Rango Admisible": f"[{pspec.min_val:.2f}, {pspec.max_val:.2f}]",
+                "Bloque": pspec.block,
+            })
+    if diag_st_rows:
+        st.markdown("##### 🎛️ Sliders Asociados a este Canal de Stress en el Sandbox (Pestaña 2):")
+        st.dataframe(pd.DataFrame(diag_st_rows), use_container_width=True, hide_index=True)
 
     with st.expander("🔎 Ver Dictamen Económico Detallado por Escuela y Shock (PASS / FAIL)", expanded=False):
         for mdl in active_models:
