@@ -80,6 +80,8 @@ class BaseDSGEModel:
                 merged["gamma_w_y"] = p_resolved["gamma_w_y"]
             if "eta_m" in p:
                 merged["elas_imp_y"] = p_resolved["elas_imp_y"]
+            if "chi_j" in p or "chi_j_bop" in p:
+                merged["chi_costo"] = p_resolved["chi_costo"]
             return resolve_structural_params(merged, paradigm=self.paradigm)
         return resolve_structural_params({**base_clean, **p}, paradigm=self.paradigm)
 
@@ -161,8 +163,12 @@ class BaseDSGEModel:
         elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp  # compresión/drenaje comercial con elasticidad >= 1.9
         eta_x = float(p.get("eta_x_q", 0.16))
+        chi_c = float(np.clip(p.get("chi_costo", 0.048), 0.020, 0.100))
+        beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
+        ccl_scale = beta_ccl / 0.75
+        alpha_w_val = float(np.clip(p.get("alpha_w", 0.28), 0.15, 0.50))
         theta_w = float(p.get("theta_w_q", 0.42))
-        gamma_w = float(p.get("gamma_w_y", 0.20))
+        gamma_w = float(p.get("gamma_w_y", 0.20)) * (alpha_w_val / 0.28)
 
         if obs_col == "pib_total":
             d = float(ss["pib_pot_growth"])
@@ -220,13 +226,13 @@ class BaseDSGEModel:
                 row[s_idx["brecha"]] = 1.0
             else:
                 if "embi" in s_idx:
-                    row[s_idx["embi"]] = 2.60
+                    row[s_idx["embi"]] = 2.60 * ccl_scale
                 if "r_real" in s_idx:
-                    row[s_idx["r_real"]] = -0.58
+                    row[s_idx["r_real"]] = -0.58 * ccl_scale
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = -0.18
+                    row[s_idx["q_gap"]] = -0.18 * ccl_scale
                 if "fisc" in s_idx:
-                    row[s_idx["fisc"]] = 0.85
+                    row[s_idx["fisc"]] = 0.85 * ccl_scale
                 if "res_var" in s_idx:
                     row[s_idx["res_var"]] = -0.10
         elif obs_col == "tasa_bcra":
@@ -263,9 +269,9 @@ class BaseDSGEModel:
             if "res_var" in s_idx:
                 row[s_idx["res_var"]] = 1.0
             else:
-                # Identidad contable dura de Balanza de Pagos (elas_imp_y >= 1.9)
+                # Identidad contable dura de Balanza de Pagos (elas_imp_y >= 1.9 y Curva J chi_costo)
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = eta_x
+                    row[s_idx["q_gap"]] = max(eta_x - 0.45 * (chi_c - 0.048), 0.10)
                 if "tot_ext" in s_idx:
                     row[s_idx["tot_ext"]] = 0.18
                 if "y_gap" in s_idx:

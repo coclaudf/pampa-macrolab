@@ -125,10 +125,10 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         # ----------------------------------------------------------------------
         # Parámetros calibrados según corpus bibliográfico (Díaz-Alejandro, Frenkel, Kalecki, Godley-Lavoie)
         # ----------------------------------------------------------------------
-        omega_inercia = float(np.clip(0.88 * p.get("psi_1", 0.58), 0.45, 0.54))
+        omega_inercia = float(np.clip(0.45 + 0.50 * (p.get("psi_1", 0.58) - 0.45), 0.45, 0.57))
         psi_2_eff = float(np.clip(p.get("psi_2", 0.34), 0.12, 0.55))
         alpha_m = 0.25
-        beta_ccl = float(np.clip(p.get("beta_ccl", 0.72), 0.65, 0.90))
+        beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
         # Pass-through cambiario ponderado efectivo: (1 - omega_inercia) * [psi_2 + alpha_m * beta_ccl]
         pt_cambiario = (1.0 - omega_inercia) * (psi_2_eff + alpha_m * beta_ccl)
         psi_3 = float(np.clip(p.get("psi_3", 0.16), 0.04, 0.28))
@@ -136,7 +136,7 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         beta_lead_pk = float(np.clip(0.16 * p.get("beta_lead", 0.36), 0.04, 0.08))
 
         # Puja salarial asimétrica e histéresis estricta (w_real <= 0):
-        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.74), 0.45, 0.55))
+        rho_w = float(np.clip(0.74 * p.get("rho_w", 0.72), 0.38, 0.56))
         theta_w = float(np.clip(p.get("theta_w_q", 0.45), 0.30, 0.70))
         delta_wq = 0.20 * theta_w
         phi_y = float(np.clip(p.get("gamma_w_y", 0.16), 0.04, 0.28))
@@ -154,11 +154,11 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         elas_imp_y = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp_y
         theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
-        chi_costo = float(p.get("chi_costo", 0.022))
+        chi_costo = 0.45 * float(np.clip(p.get("chi_costo", 0.048), 0.020, 0.100))
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
 
         # Regla de tasa administrada, EMBI, política fiscal y ToT:
-        rho_i_pk = float(np.clip(0.695 + 0.10 * p.get("rho_i", 0.60), 0.73, 0.77))
+        rho_i_pk = float(np.clip(0.68 + 0.11 * p.get("rho_i", 0.60), 0.71, 0.775))
         phi_q_pk = float(np.clip(p.get("phi_q", 0.25), 0.02, 0.60))
         rho_embi = float(np.clip(0.85 * p.get("rho_embi", 0.72), 0.25, 0.66))
         rho_fisc = float(np.clip(0.90 * p.get("rho_fisc", 0.68), 0.20, 0.66))
@@ -319,12 +319,13 @@ class PKSFCArgentinaModel(BaseDSGEModel):
             d = float(ss["brecha_eq"])
             # delta_ccl_t = beta_ccl * delta_e_t + shock_confianza_t (con beta_ccl >= 0.65)
             # brecha_t = -(1 - beta_ccl) * q_gap_t - gamma_r * r_real_t + gamma_embi * embi_t - gamma_res * res_var_t
-            beta_ccl = float(np.clip(p.get("beta_ccl", 0.72), 0.65, 0.90))
+            beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
+            ccl_scale = beta_ccl / 0.75
             row[self.state_index("q_gap")] = -(1.0 - beta_ccl)
-            row[self.state_index("r_real")] = -0.56
-            row[self.state_index("embi")] = 2.40
+            row[self.state_index("r_real")] = -0.56 * ccl_scale
+            row[self.state_index("embi")] = 2.40 * ccl_scale
             row[self.state_index("res_var")] = -0.10
-            row[self.state_index("fisc")] = 0.75
+            row[self.state_index("fisc")] = 0.75 * ccl_scale
             return row, d
         return super()._default_satellite_row(obs_col, p, ss)
 

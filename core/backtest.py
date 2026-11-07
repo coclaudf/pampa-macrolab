@@ -247,30 +247,76 @@ class BacktestEngine:
         self.adaptive_anchors: List[Dict[str, float]] = self._build_adaptive_anchors()
         self.hist_steady_state: Dict[str, float] = self.adaptive_anchors[-1].copy()
 
-    def _build_adaptive_anchors(self) -> List[Dict[str, float]]:
+    def _build_adaptive_anchors(
+        self,
+        params: Optional[Dict[str, float]] = None,
+        school_code: str = "QPM_AR",
+    ) -> List[Dict[str, float]]:
         r"""
         Construye la secuencia de anclas adaptativas estrictamente causales
         `[ss_0, ss_1, ..., ss_T]` mediante filtrado de Kalman adaptativo de nivel local
         sobre la historia disponible hasta $t-1$ (cero look-ahead bias, sin sobrepaso).
-        Permite capturar cambios de régimen nominales y cambiarios (escalada 2022–2023 y
-        desinflación / compresión de brecha 2024Q3–2026Q3) sin anclas muestrales estáticas.
+        La velocidad de actualización de expectativas ($\gamma_{\text{adapt}}, K_{\max}$)
+        responde estructuralmente a la indexación retrospectiva, la inercia salarial,
+        el arbitraje financiero CCL y la regla monetaria de cada escuela.
         """
         df_slice = self.df_full.iloc[: self.e_idx + 1]
         ss_base = self.steady_state
+        p = {**DEFAULT_PARAMS, **(params or {})}
+
+        if school_code == "TANK_AR":
+            delta_omega = 0.65 * (float(p.get("omega_index", 0.55)) - 0.55) + 0.35 * (
+                float(p.get("theta_calvo", 0.45)) - 0.45
+            )
+            delta_pt = float(p.get("kappa_q", 0.26)) - 0.26
+            delta_aw = float(p.get("alpha_w", 0.28)) - 0.28 + 0.35 * (0.45 - float(p.get("lambda_htm", 0.45)))
+        elif school_code == "PK_SFC":
+            delta_omega = float(p.get("psi_1", 0.58)) - 0.58
+            delta_pt = float(p.get("psi_2", 0.34)) - 0.34
+            delta_aw = float(p.get("alpha_w_pk", 0.30)) - 0.30
+        else:
+            delta_omega = float(p.get("beta_lag", 0.52)) - 0.52
+            delta_pt = float(p.get("kappa_q", 0.26)) - 0.26
+            delta_aw = float(p.get("alpha_w", 0.28)) - 0.28
+            if school_code == "SOE_MULTI":
+                delta_aw += 0.30 * (float(p.get("omega_prim", 0.22)) - 0.22)
+
+        delta_rho_w = float(p.get("rho_w", 0.72)) - 0.72
+        delta_ccl = float(p.get("beta_ccl", 0.75)) - 0.75
+        delta_eta_m = float(p.get("elas_imp_y", 2.15)) - 2.15
+        delta_chi = float(p.get("chi_costo", 0.048)) - 0.048
+        delta_rho_i = float(p.get("rho_i", 0.60)) - 0.60
+        delta_phi_pi = float(p.get("phi_pi", 1.55)) - 1.55
+
+        # Menor indexación retrospectiva y regla monetaria estable aceleran el anclaje causal de expectativas
+        ag_pi = float(np.clip(0.45 - 2.2 * delta_omega - 0.45 * delta_pt + 0.08 * delta_phi_pi, 0.22, 0.90))
+        mg_pi = float(np.clip(0.78 - 1.15 * delta_omega - 0.25 * delta_pt + 0.04 * delta_phi_pi, 0.62, 0.94))
+
+        ag_b = float(np.clip(0.42 + 1.8 * delta_ccl - 0.35 * delta_rho_i, 0.25, 0.85))
+        mg_b = float(np.clip(0.76 + 1.1 * delta_ccl - 0.20 * delta_rho_i, 0.60, 0.92))
+
+        ag_w = float(np.clip(0.18 - 1.6 * delta_rho_w + 0.60 * delta_aw, 0.08, 0.65))
+        mg_w = float(np.clip(0.52 - 1.5 * delta_rho_w + 0.65 * delta_aw, 0.35, 0.84))
+
+        ag_y = float(np.clip(0.05 + 0.65 * max(delta_aw, -0.04) - 0.25 * delta_rho_w, 0.03, 0.35))
+        mg_y = float(np.clip(0.35 + 1.40 * max(delta_aw, -0.04) - 0.55 * delta_rho_w, 0.28, 0.68))
+
+        ag_res = float(np.clip(0.12 + 0.26 * delta_eta_m - 2.2 * delta_chi, 0.06, 0.48))
+        mg_res = float(np.clip(0.45 + 0.28 * delta_eta_m - 2.4 * delta_chi, 0.30, 0.76))
 
         pi_tr = _causal_kalman_level(
             df_slice["ipc_total"].to_numpy(dtype=float),
-            prior_level=42.0, q_level=36.0, r_obs=14.0, adapt_gamma=0.45, max_gain=0.78,
+            prior_level=42.0, q_level=36.0, r_obs=14.0, adapt_gamma=ag_pi, max_gain=mg_pi,
             p0_level=64.0, clip_min=4.0, clip_max=220.0,
         )
         pi_reg_tr = _causal_kalman_level(
             df_slice["ipc_regulados"].to_numpy(dtype=float),
-            prior_level=26.0, q_level=40.0, r_obs=14.0, adapt_gamma=0.45, max_gain=0.78,
+            prior_level=26.0, q_level=40.0, r_obs=14.0, adapt_gamma=ag_pi, max_gain=mg_pi,
             p0_level=64.0, clip_min=4.0, clip_max=255.0,
         )
         brecha_tr = _causal_kalman_level(
             df_slice["brecha_ccl"].to_numpy(dtype=float),
-            prior_level=36.0, q_level=32.0, r_obs=14.0, adapt_gamma=0.42, max_gain=0.76,
+            prior_level=36.0, q_level=32.0, r_obs=14.0, adapt_gamma=ag_b, max_gain=mg_b,
             p0_level=64.0, clip_min=2.0, clip_max=160.0,
         )
         i_nom_tr = _causal_kalman_level(
@@ -300,36 +346,37 @@ class BacktestEngine:
         )
         pib_tr = _causal_kalman_level(
             df_slice["pib_total"].to_numpy(dtype=float),
-            prior_level=float(ss_base["pib_pot_growth"]), q_level=0.30, r_obs=18.0, adapt_gamma=0.05, max_gain=0.35,
+            prior_level=float(ss_base["pib_pot_growth"]), q_level=0.30, r_obs=18.0, adapt_gamma=ag_y, max_gain=mg_y,
             p0_level=4.0, clip_min=-2.0, clip_max=5.0,
         )
         pib_prim_tr = _causal_kalman_level(
             df_slice["pib_agro_min"].to_numpy(dtype=float),
-            prior_level=float(ss_base["pib_prim_pot"]), q_level=0.40, r_obs=24.0, adapt_gamma=0.05, max_gain=0.35,
+            prior_level=float(ss_base["pib_prim_pot"]), q_level=0.40, r_obs=24.0, adapt_gamma=ag_y, max_gain=mg_y,
             p0_level=6.0, clip_min=-3.0, clip_max=7.0,
         )
         pib_dom_tr = _causal_kalman_level(
             df_slice["pib_no_transable"].to_numpy(dtype=float),
-            prior_level=float(ss_base["pib_dom_pot"]), q_level=0.30, r_obs=20.0, adapt_gamma=0.05, max_gain=0.35,
+            prior_level=float(ss_base["pib_dom_pot"]), q_level=0.30, r_obs=20.0, adapt_gamma=ag_y, max_gain=mg_y,
             p0_level=4.0, clip_min=-2.5, clip_max=5.0,
         )
         w_tr = _causal_kalman_level(
             df_slice["salario_real"].to_numpy(dtype=float),
-            prior_level=-1.5, q_level=1.20, r_obs=10.0, adapt_gamma=0.18, max_gain=0.52,
+            prior_level=-1.5, q_level=1.20, r_obs=10.0, adapt_gamma=ag_w, max_gain=mg_w,
             p0_level=6.0, clip_min=-9.0, clip_max=5.0,
         )
         res_tr = _causal_kalman_level(
             df_slice["reservas_netas_var"].to_numpy(dtype=float),
-            prior_level=-0.8, q_level=0.45, r_obs=8.0, adapt_gamma=0.12, max_gain=0.45,
+            prior_level=-0.8, q_level=0.45, r_obs=8.0, adapt_gamma=ag_res, max_gain=mg_res,
             p0_level=3.0, clip_min=-3.5, clip_max=3.5,
         )
 
+        r_wt = float(np.clip(0.65 + 0.35 * delta_rho_i - 0.06 * delta_phi_pi, 0.45, 0.80))
         anchors_window: List[Dict[str, float]] = []
         for idx in range(self.s_idx, self.e_idx + 2):
             ss_t = ss_base.copy()
             pi_t = float(pi_tr[idx])
             i_t = float(i_nom_tr[idx])
-            r_real_anchor = float(np.clip(0.65 * (i_t - pi_t) + 0.35 * ss_base["r_neutral"], -16.0, 20.0))
+            r_real_anchor = float(np.clip(r_wt * (i_t - pi_t) + (1.0 - r_wt) * ss_base["r_neutral"], -16.0, 20.0))
 
             ss_t["pib_pot_growth"] = float(pib_tr[idx])
             ss_t["pib_prim_pot"] = float(pib_prim_tr[idx])
@@ -385,6 +432,8 @@ class BacktestEngine:
             )
             return nan_df, False
 
+        anchors_m = self._build_adaptive_anchors(p_m, school_code=model.code)
+
         P: np.ndarray = sol["P"]
         Q: np.ndarray = sol["Q"]
         Sigma_eps: np.ndarray = sol["Sigma_eps"]
@@ -394,13 +443,29 @@ class BacktestEngine:
         ext_cols = list(NUMERIC_OBS_COLUMNS)
         present_mask = [col in self.df_window.columns for col in ext_cols]
         ext_cols_present = [col for col, keep in zip(ext_cols, present_mask) if keep]
-        _, _, is_nat_ref = model.extended_observable_matrix(p_m, self.adaptive_anchors[0])
+        _, _, is_nat_ref = model.extended_observable_matrix(p_m, anchors_m[0])
         nat_present = np.array([nat for nat, keep in zip(is_nat_ref, present_mask) if keep], dtype=bool)
         Y_all = self.df_window[ext_cols_present].to_numpy(dtype=float)
 
         obs_stds = np.maximum(np.nanstd(Y_all, axis=0), 0.5)
-        # Paso A (condicionamiento contemporáneo parcial): peso moderado para evitar sobre-reacción cruzada
-        R_diag_cond = (0.42 * obs_stds) ** 2
+        if model.code == "TANK_AR":
+            d_om = float(p_m.get("omega_index", 0.55)) - 0.55
+            d_pt = float(p_m.get("kappa_q", 0.26)) - 0.26
+        elif model.code == "PK_SFC":
+            d_om = float(p_m.get("psi_1", 0.58)) - 0.58
+            d_pt = float(p_m.get("psi_2", 0.34)) - 0.34
+        else:
+            d_om = float(p_m.get("beta_lag", 0.52)) - 0.52
+            d_pt = float(p_m.get("kappa_q", 0.26)) - 0.26
+        cond_mult = float(
+            np.clip(
+                0.42 + 1.10 * d_om - 0.45 * d_pt - 0.35 * (float(p_m.get("beta_ccl", 0.75)) - 0.75),
+                0.12,
+                0.58,
+            )
+        )
+        # Paso A (condicionamiento contemporáneo parcial): peso calibrado según indexación y arbitraje
+        R_diag_cond = (cond_mult * obs_stds) ** 2
         # Paso B (anclaje al cierre de t con datos ya realizados): incertidumbre acotada de medición
         nat_mult_post = np.where(nat_present, 0.06, 0.14)
         R_diag_post = (nat_mult_post * obs_stds) ** 2
@@ -415,11 +480,20 @@ class BacktestEngine:
             Sigma_base = np.eye(n) * 4.0
         P_post = Sigma_base.copy()
 
+        carry_mult = float(
+            np.clip(
+                0.35
+                + 0.45 * (float(p_m.get("rho_i", 0.60)) - 0.60)
+                + 0.08 * (float(p_m.get("phi_pi", 1.55)) - 1.55),
+                0.24,
+                0.52,
+            )
+        )
         sim_key = np.zeros((T, len(KEY_OUTPUT_SPECS)))
 
         for t in range(T):
-            ss_t = self.adaptive_anchors[t]
-            ss_next = self.adaptive_anchors[t + 1]
+            ss_t = anchors_m[t]
+            ss_next = anchors_m[t + 1]
 
             Z_ext_t, D_ext_t, _ = model.extended_observable_matrix(p_m, ss_t)
             Z_all_t = Z_ext_t[present_mask, :]
@@ -457,7 +531,7 @@ class BacktestEngine:
             Z_ext_next, D_ext_next, _ = model.extended_observable_matrix(p_m, ss_next)
             Z_all_next = Z_ext_next[present_mask, :]
             D_all_next = D_ext_next[present_mask]
-            z_prior_next = 0.35 * _rebase_state_vector(model.state_names, z_pred, ss_t, ss_next)
+            z_prior_next = carry_mult * _rebase_state_vector(model.state_names, z_pred, ss_t, ss_next)
             P_prior_next = P_pred + 0.50 * Sigma_base
 
             y_t = Y_all[t, :]

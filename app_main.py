@@ -54,6 +54,7 @@ from data import (
     normalize_uploaded_dataset,
 )
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
+from scripts.calibrate_models import calibrate_all_schools
 from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
 # ------------------------------------------------------------------------------
@@ -71,6 +72,7 @@ DATA_MASTER_PATH = os.path.join("data", "dataset_maestro_ar.csv")
 AUDIT_EXCEL_PATH = os.path.join("data", "audit_macro_pampa.xlsx")
 STATE_V3_FILE = os.path.join(WORKSPACE_DIR, "estado_v3_macrolab.json")
 BAYES_V3_FILE = os.path.join(WORKSPACE_DIR, "estimacion_bayesiana_v3.json")
+CALIBRATED_REGIME_2026_FILE = os.path.join(WORKSPACE_DIR, "calibrated_regime_2026.json")
 SNAPSHOTS_V3_DIR = os.path.join(WORKSPACE_DIR, "escenarios_v3")
 
 os.makedirs(WORKSPACE_DIR, exist_ok=True)
@@ -1270,6 +1272,74 @@ with tabs[2]:
         "proyecciones 2026Q4–2028Q4 y desempeño histórico."
     )
 
+    if st.button(
+        "⚡ Cargar Calibración Optimizada por Algoritmo (2024–2026)",
+        use_container_width=True,
+        type="primary",
+        key="btn_load_calibrated_regime_2026",
+    ):
+        try:
+            if os.path.exists(CALIBRATED_REGIME_2026_FILE):
+                with open(CALIBRATED_REGIME_2026_FILE, "r", encoding="utf-8") as f_cal:
+                    cal_payload = json.load(f_cal)
+            else:
+                cal_payload = calibrate_all_schools(
+                    dataset_path=DATA_MASTER_PATH,
+                    json_out_path=CALIBRATED_REGIME_2026_FILE,
+                )
+
+            apply_uploaded_calibration_json(cal_payload)
+            st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
+            st.session_state["cal_upload_digest"] = ""
+
+            rhos_live = {
+                m.code: round(
+                    float(check_stability(m, st.session_state["school_params"][m.code])["spectral_radius"]),
+                    4,
+                )
+                for m in FIVE_SCHOOLS_LIST
+            }
+            summary_map = cal_payload.get("summary_by_school", {})
+            if summary_map:
+                mean_red = float(
+                    np.mean([float(summary_map[m.code]["rmse_reduction_pct"]) for m in FIVE_SCHOOLS_LIST if m.code in summary_map])
+                )
+                per_school_red = {
+                    m.code: round(float(summary_map[m.code]["rmse_reduction_pct"]), 2)
+                    for m in FIVE_SCHOOLS_LIST
+                    if m.code in summary_map
+                }
+            else:
+                mean_red = float(cal_payload.get("mean_rmse_reduction_pct", 0.0))
+                per_school_red = {}
+
+            st.session_state["calibrated_regime_banner"] = {
+                "window": str(cal_payload.get("regime_window", "2024Q1-2026Q3")),
+                "mean_rmse_reduction_pct": round(mean_red, 2),
+                "max_rho": round(max(rhos_live.values()), 4),
+                "rhos": rhos_live,
+                "per_school_red": per_school_red,
+            }
+            save_v3_state()
+            st.toast("Calibración optimizada (2024–2026) cargada en las 5 escuelas.", icon="⚡")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Error al cargar la calibración optimizada 2024–2026: {exc}")
+
+    if st.session_state.get("calibrated_regime_banner"):
+        b_info = st.session_state["calibrated_regime_banner"]
+        detail_parts = [
+            f"`{code}`: ρ={b_info['rhos'][code]:.4f}"
+            + (f" (-{b_info['per_school_red'][code]:.1f}% RMSE)" if code in b_info.get("per_school_red", {}) else "")
+            for code in b_info.get("rhos", {})
+        ]
+        st.success(
+            f"✅ **Calibración Optimizada ({b_info['window']}) Activa en Memoria** — "
+            f"Reducción media de RMSE: **{b_info['mean_rmse_reduction_pct']:.2f}%** | "
+            f"Radio espectral máximo: **ρ = {b_info['max_rho']:.4f} < 0.85** "
+            f"({' · '.join(detail_parts)})"
+        )
+
     act_c1, act_c2, act_c3 = st.columns([1.15, 1.15, 1.4])
     with act_c1:
         if st.button(
@@ -1283,6 +1353,7 @@ with tabs[2]:
                 m_obj.reset_params()
             st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
             st.session_state["cal_upload_digest"] = ""
+            st.session_state["calibrated_regime_banner"] = None
             save_v3_state()
             st.toast("Calibración empírica de fábrica restablecida en las 5 escuelas.", icon="🔄")
             st.rerun()

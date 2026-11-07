@@ -84,24 +84,27 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         M = np.zeros((n, k))
 
         mpc_m = float(np.clip(p.get("mpc_m", 0.22), 0.05, 0.45))
-        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.72), 0.45, 0.55))
+        rho_w = float(np.clip(0.74 * p.get("rho_w", 0.72), 0.38, 0.56))
+        alpha_w_val = float(np.clip(p.get("alpha_w", 0.28), 0.15, 0.50))
         phi_e = float(np.clip(p.get("theta_w_q", 0.48), 0.30, 0.65))
         phi_y = float(np.clip(p.get("gamma_w_y", 0.15), 0.04, 0.28))
         rho_b_h = float(np.clip(p.get("rho_b", 0.62), 0.30, 0.68))
+        beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
+        ccl_scale = beta_ccl / 0.75
 
-        b_lag_h = float(np.clip(p["beta_lag"], 0.45, 0.62))
+        b_lag_h = float(np.clip(0.45 + 0.68 * (p["beta_lag"] - 0.45), 0.45, 0.60))
         b_lead_h = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
         pt_core = float(np.clip(0.88 * p["kappa_q"], 0.10, 0.46))
 
         elas_imp = max(float(p.get("elas_imp_y", 1.95)), 1.90)
         s_m_bop = 0.20 * elas_imp
         theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
-        chi_j = float(p.get("chi_j_bop", 0.020))
+        chi_j = 0.45 * float(np.clip(p.get("chi_costo", p.get("chi_j_bop", 0.048)), 0.020, 0.100))
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
         aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, -0.09))
 
-        rho_i_eff = float(np.clip(0.695 + 0.10 * p["rho_i"], 0.73, 0.77))
-        phi_pi_eff = float(np.clip(1.015 + 0.015 * (p["phi_pi"] - 1.0), 1.015, 1.05))
+        rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
+        phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
         rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
         rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
         rho_ext_eff = float(np.clip(1.095 * p["rho_ext"], 0.25, 0.83))
@@ -113,7 +116,7 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         F[0, 0] = -0.16
         H[0, 0] = -0.32
         G[0, 1] = -0.60 * mpc_m                               # liquidez real disponible impulsa consumo
-        G[0, 2] = -0.06                                       # masa salarial real de hogares de ingresos medios/bajos
+        G[0, 2] = -0.06 * (alpha_w_val / 0.28)                # masa salarial real de hogares de ingresos medios/bajos
         G[0, 9] = 0.66 * float(np.clip(p["alpha_r"], 0.08, 0.35))  # sensibilidad a la tasa real
         G[0, 3] = 0.01                                        # incertidumbre de brecha frena gasto privado
         G[0, 6] = -aq_drag                                    # efecto contracción patrimonial en impacto
@@ -156,11 +159,11 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         G[3, 3] = 1.0
         H[3, 3] = -0.68 * rho_b_h
         F[3, 3] = -0.10
-        G[3, 9] = 0.48                                        # tasa real en pesos comprime brecha CCL
-        G[3, 10] = -0.55                                      # prima soberana EMBI amplía la brecha
-        G[3, 6] = 0.14                                        # devaluación oficial sincera y cierra brecha
+        G[3, 9] = 0.48 * ccl_scale                            # tasa real en pesos comprime brecha CCL
+        G[3, 10] = -0.55 * ccl_scale                          # prima soberana EMBI amplía la brecha
+        G[3, 6] = 0.14 * ccl_scale                            # devaluación oficial sincera y cierra brecha
         G[3, 1] = 0.05                                        # demanda de liquidez en pesos
-        G[3, 11] = -0.20                                      # expansión fiscal presiona portafolio dolarizador
+        G[3, 11] = -0.20 * ccl_scale                          # expansión fiscal presiona portafolio dolarizador
         M[3, 3] = -1.0  # eps_b
 
         # ----------------------------------------------------------------------

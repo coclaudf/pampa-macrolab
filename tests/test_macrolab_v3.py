@@ -497,7 +497,61 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertTrue(np.all((pi_2026q3 >= 14.0) & (pi_2026q3 <= 22.0)), f"Inflación 2026Q3 desanclada: {pi_2026q3}")
         self.assertTrue(np.all((br_2026q3 >= 4.0) & (br_2026q3 <= 13.0)), f"Brecha 2026Q3 desanclada: {br_2026q3}")
 
+    def test_15_supervised_calibration_2024_2026_and_priors(self):
+        import json
+        from scripts.calibrate_models import SCHOOL_CALIBRATION_BOUNDS
+
+        priors_doc = os.path.join(ROOT_DIR, "docs", "theory", "00_calibration_priors_argentina.md")
+        cal_json = os.path.join(ROOT_DIR, "workspace_dsge_ar", "calibrated_regime_2026.json")
+        cal_report = os.path.join(ROOT_DIR, "docs", "calibration_report.md")
+
+        self.assertTrue(os.path.exists(priors_doc))
+        self.assertTrue(os.path.exists(cal_json))
+        self.assertTrue(os.path.exists(cal_report))
+
+        with open(cal_json, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+
+        self.assertEqual(payload["regime_window"], "2024Q1-2026Q3")
+        self.assertEqual(payload["n_quarters"], 11)
+        self.assertGreater(float(payload["mean_rmse_reduction_pct"]), 0.0)
+        self.assertLess(float(payload["max_spectral_radius_achieved"]), 0.85)
+
+        bt_2426 = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2024Q1", "2026Q3")
+        obs_df = bt_2426.build_observed_key_dataframe()
+
+        for school in FIVE_SCHOOLS_LIST:
+            code = school.code
+            s_info = payload["summary_by_school"][code]
+            p_cal = payload["school_params"][code]
+
+            # Verificar cotas empíricas duras
+            for p_name, lo, hi in SCHOOL_CALIBRATION_BOUNDS[code]:
+                val = float(p_cal[p_name])
+                self.assertGreaterEqual(val, lo - 1e-6, f"{code}.{p_name}={val} < {lo}")
+                self.assertLessEqual(val, hi + 1e-6, f"{code}.{p_name}={val} > {hi}")
+
+            # Verificar estabilidad estricta rho < 0.85 y signos teóricos ante shock cambiario
+            st_cal = check_stability(school, p_cal)
+            self.assertEqual(st_cal["semaphore"], "🟢 ESTABLE")
+            self.assertLess(float(st_cal["spectral_radius"]), 0.85)
+
+            sol_cal = school.solve(p_cal)
+            irf_fx = compute_irf(sol_cal, school.shock_index("eps_q"), 10.0, 16)
+            key_fx = school.project_key_outputs(irf_fx, p_cal, STEADY_STATE_DEFAULTS, deviations_only=True)
+            self.assertLessEqual(float(np.max(key_fx["w_real"])), 0.0)
+            self.assertGreaterEqual(float(np.min(key_fx["pi_anual"])), 0.0)
+
+            # Verificar reducción real de RMSE frente a calibración base en 2024Q1-2026Q3
+            sim_base, _ = bt_2426.simulate_school(school, DEFAULT_PARAMS)
+            sim_cal, _ = bt_2426.simulate_school(school, p_cal)
+            rmse_base = float(np.mean([np.sqrt(np.mean((obs_df[c] - sim_base[c]) ** 2)) for c in obs_df.columns]))
+            rmse_cal = float(np.mean([np.sqrt(np.mean((obs_df[c] - sim_cal[c]) ** 2)) for c in obs_df.columns]))
+            self.assertLess(rmse_cal, rmse_base, f"Sin mejora de RMSE en {code}: {rmse_cal:.4f} vs {rmse_base:.4f}")
+            self.assertGreater(float(s_info["rmse_reduction_pct"]), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 

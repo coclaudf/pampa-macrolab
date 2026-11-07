@@ -94,14 +94,14 @@ class TANKArgentinaModel(BaseDSGEModel):
         gamma_f_raw = (beta_disc * theta_calvo) / den_cg
         kappa_mc = ((1.0 - theta_calvo) * (1.0 - omega_index) * (1.0 - beta_disc * theta_calvo)) / den_cg
 
-        # Damping racional de expectativas para determinancia estricta Blanchard-Kahn (rho < 0.92)
-        gamma_b = float(np.clip(0.92 * gamma_b_raw + 0.10 * (p["beta_lag"] - 0.50), 0.45, 0.51))
-        gamma_f = float(np.clip(0.24 * gamma_f_raw * (p["beta_lead"] / 0.42), 0.05, 0.115))
+        # Damping racional de expectativas para determinancia estricta Blanchard-Kahn (rho < 0.85)
+        gamma_b = float(np.clip(0.44 + 0.48 * (gamma_b_raw - 0.45) + 0.06 * (p["beta_lag"] - 0.52), 0.43, 0.56))
+        gamma_f = float(np.clip(0.24 * gamma_f_raw * (p["beta_lead"] / 0.42), 0.04, 0.13))
 
         # Costo marginal real en economía bimonetaria con insumos importados:
         # mc_t = alpha_w * w_real_t + alpha_imp * delta_e_t + alpha_y * y_gap_t
         alpha_imp = float(p.get("alpha_imp", 0.40))
-        alpha_w = float(p.get("alpha_w", 0.35))
+        alpha_w = float(np.clip(p.get("alpha_w", 0.28), 0.15, 0.50))
         gamma_costo = float(np.clip(0.65 * p["kappa_q"], 0.10, 0.30))
 
         kappa_y = float(np.clip(0.11 * p["kappa_y"], 0.018, 0.035))
@@ -112,20 +112,22 @@ class TANKArgentinaModel(BaseDSGEModel):
         # Parámetros TANK, Salarios, Balanza de Pagos y Política
         # ----------------------------------------------------------------------
         lam = float(np.clip(p.get("lambda_htm", 0.45), 0.35, 0.55))
-        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.70), 0.45, 0.55))
+        rho_w = float(np.clip(0.74 * p.get("rho_w", 0.70), 0.38, 0.56))
         phi_e = float(np.clip(p.get("theta_w_q", 0.45), 0.30, 0.65))
         phi_y = float(np.clip(p.get("gamma_w_y", 0.20), 0.04, 0.28))
         rho_b = float(np.clip(p.get("rho_b", 0.62), 0.30, 0.68))
+        beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
+        ccl_scale = beta_ccl / 0.75
 
         elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp
         theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
-        chi_j = float(p.get("chi_j_bop", 0.022))
+        chi_j = 0.45 * float(np.clip(p.get("chi_costo", p.get("chi_j_bop", 0.048)), 0.020, 0.100))
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
         aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, -0.08))
 
-        rho_i_eff = float(np.clip(0.695 + 0.10 * p["rho_i"], 0.73, 0.77))
-        phi_pi_eff = float(np.clip(1.015 + 0.015 * (p["phi_pi"] - 1.0), 1.015, 1.05))
+        rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
+        phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
         rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
         rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
         rho_ext_eff = float(np.clip(1.08 * p["rho_ext"], 0.25, 0.82))
@@ -140,7 +142,7 @@ class TANKArgentinaModel(BaseDSGEModel):
         G[0, 0] = 1.0
         F[0, 0] = -ay_lead_t
         H[0, 0] = -ay_lag_t
-        G[0, 1] = -0.20 * lam                                 # +0.20*lambda * w_real (ingreso laboral HtM)
+        G[0, 1] = -0.20 * lam * (alpha_w / 0.28)              # ingreso laboral HtM ponderado por alpha_w
         G[0, 7] = 0.68 * float(np.clip(p["alpha_r"], 0.08, 0.35))  # costo de crédito al consumo y capital de trabajo
         G[0, 2] = 0.01 * (1.0 - lam)                          # incertidumbre de brecha frena gasto Ricardiano
         G[0, 4] = -aq_drag                                    # efecto hoja de balance en impacto
@@ -169,10 +171,10 @@ class TANKArgentinaModel(BaseDSGEModel):
         G[2, 2] = 1.0
         H[2, 2] = -0.68 * rho_b
         F[2, 2] = -0.10
-        G[2, 7] = 0.48
-        G[2, 8] = -0.65
-        G[2, 4] = 0.14
-        G[2, 9] = -0.22
+        G[2, 7] = 0.48 * ccl_scale
+        G[2, 8] = -0.65 * ccl_scale
+        G[2, 4] = 0.14 * ccl_scale
+        G[2, 9] = -0.22 * ccl_scale
         M[2, 2] = -1.0  # eps_b
 
         # ----------------------------------------------------------------------

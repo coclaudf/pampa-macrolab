@@ -95,24 +95,26 @@ class QPMModel(BaseDSGEModel):
         ay_lag = p["alpha_y_lag"] * ay_scale
         ay_lead = p["alpha_y_lead"] * ay_scale
 
-        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.52))
+        b_lag = float(np.clip(0.45 + 0.50 * (p["beta_lag"] - 0.45), 0.45, 0.56))
         b_lead = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
 
         w_b = float(np.clip(p.get("omega_brecha_pt", 0.28), 0.05, 0.65))
         kappa_b = float(p.get("kappa_b", 0.18))
-        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.72), 0.45, 0.55))
+        rho_w = float(np.clip(0.74 * p.get("rho_w", 0.72), 0.38, 0.56))
+        alpha_w_val = float(np.clip(p.get("alpha_w", 0.28), 0.15, 0.50))
         theta_w = float(np.clip(p.get("theta_w_q", 0.42), 0.20, 0.65))
         psi_y = float(np.clip(p.get("gamma_w_y", 0.20), 0.04, 0.30))
 
         elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp
         eta_x = float(np.clip(p.get("eta_x_q", 0.16), 0.04, 0.30))
+        chi_eff = 0.45 * float(np.clip(p.get("chi_costo", 0.048), 0.020, 0.100))
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
         aq_raw = float(p["alpha_q"])
         aq_drag = aq_raw if aq_raw > 0.0 else float(np.clip(1.8 * aq_raw, -0.16, -0.10))
 
-        rho_i_eff = float(np.clip(0.695 + 0.10 * p["rho_i"], 0.73, 0.77))
-        phi_pi_eff = float(np.clip(1.015 + 0.015 * (p["phi_pi"] - 1.0), 1.015, 1.05))
+        rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
+        phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
         rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
         rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
         rho_ext_eff = float(np.clip(1.04 * p["rho_ext"], 0.25, 0.79))
@@ -127,7 +129,7 @@ class QPMModel(BaseDSGEModel):
         H[0, 2] = 0.32 * aq_drag
         G[0, 6] = -1.25 * float(np.clip(p["alpha_fisc"], 0.12, 0.42))
         G[0, 7] = -p["alpha_ext"]
-        G[0, 8] = -0.05  # +0.05 * w_real (canal absorción salarial en Argentina)
+        G[0, 8] = -0.05 * (alpha_w_val / 0.28)  # canal absorción salarial en Argentina
         M[0, 0] = -1.0
 
         # ----------------------------------------------------------------------
@@ -202,11 +204,11 @@ class QPMModel(BaseDSGEModel):
         M[8, 7] = -1.0
 
         # ----------------------------------------------------------------------
-        # Ec 9: Cierre Estricto de Balanza de Pagos (res_var / delta_nfa con eta_m >= 1.90)
+        # Ec 9: Cierre Estricto de Balanza de Pagos (res_var / delta_nfa con eta_m >= 1.90 y Curva J)
         # ----------------------------------------------------------------------
         G[9, 9], H[9, 9] = 1.0, -0.32
         G[9, 0] = s_m_bop
-        G[9, 2] = -eta_x
+        G[9, 2], H[9, 2] = -(eta_x - chi_eff), -chi_eff
         G[9, 7] = -0.18
         G[9, 5] = 0.12
         G[9, 6] = 0.42
