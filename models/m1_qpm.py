@@ -187,8 +187,8 @@ class QPMModel(BaseDSGEModel):
         G[8, 8], H[8, 8] = 1.0, -rho_w
         G[8, 2], H[8, 2] = theta_w, -0.15 * theta_w
         G[8, 0] = -psi_y
-        G[8, 1] = 0.10
-        G[8, 4] = 0.08
+        G[8, 1], H[8, 1] = 0.08, -0.06  # licuación ante aceleración inflacionaria no anticipada
+        G[8, 4] = 0.04
         M[8, 7] = -1.0
 
         # ----------------------------------------------------------------------

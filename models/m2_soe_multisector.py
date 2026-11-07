@@ -95,8 +95,9 @@ class SOEMultisectorModel(BaseDSGEModel):
         gamma_T = 0.38  # Ponderación de bienes transables en la canasta general de precios
 
         ay_sum = p["alpha_y_lag"] + p["alpha_y_lead"]
-        ay_lag = p["alpha_y_lag"] * (0.94 / ay_sum) if ay_sum > 0.94 else p["alpha_y_lag"]
-        ay_lead = p["alpha_y_lead"] * (0.94 / ay_sum) if ay_sum > 0.94 else p["alpha_y_lead"]
+        ay_scale = 0.60 / ay_sum if ay_sum > 0.60 else 0.66
+        ay_lag = p["alpha_y_lag"] * ay_scale
+        ay_lead = p["alpha_y_lead"] * ay_scale
 
         b_lag = float(np.clip(p["beta_lag"], 0.45, 0.85))
         b_lead = float(np.clip(p["beta_lead"], 0.05, max(0.08, 0.95 - b_lag)))
@@ -133,9 +134,9 @@ class SOEMultisectorModel(BaseDSGEModel):
         # Ec 2: Sector No Transable (y_dom: Servicios, Construcción, Mercado Interno)
         # y_N_t = alpha_lead * E[y_N_{t+1}] + alpha_lag * y_N_{t-1} + beta_w * w_real - alpha_r * r_real + alpha_f * fisc - dom_drag * q_gap
         # ----------------------------------------------------------------------
-        dom_q_drag = max(0.12, 0.10 - 0.7 * min(float(p["alpha_q"]), 0.0))
+        dom_q_drag = max(0.08, 0.06 - 0.6 * min(float(p["alpha_q"]), 0.0))
         G[2, 2] = 1.0
-        F[2, 2] = -0.75 * ay_lead
+        F[2, 2] = -ay_lead
         H[2, 2] = -ay_lag
         G[2, 3] = -0.25                                         # poder adquisitivo del salario real urbano sostiene no transables
         G[2, 7] = 1.15 * p["alpha_r"]                           # contracción del crédito por tasa real
@@ -153,8 +154,8 @@ class SOEMultisectorModel(BaseDSGEModel):
         G[3, 5] = theta_w                                       # licuación salarial ante encarecimiento de alimentos/combustibles
         H[3, 5] = -0.10 * theta_w                               # recomposición paritaria escalonada
         G[3, 2] = -psi_y                                        # empleo intensivo en servicios y construcción urbana
-        G[3, 4] = 0.08                                          # erosión bajo inflación general
-        G[3, 7] = 0.08                                          # costo financiero sobre nómina y empleo
+        G[3, 4], H[3, 4] = 0.08, -0.06                          # erosión ante aceleración inflacionaria no anticipada
+        G[3, 7] = 0.04                                          # costo financiero sobre nómina y empleo
         M[3, 2] = -1.0  # eps_w
 
         # ----------------------------------------------------------------------
@@ -162,15 +163,15 @@ class SOEMultisectorModel(BaseDSGEModel):
         # pi_T salta 1:1 con la devaluación oficial (pass-through inmediato).
         # pi_N ajusta con inercia paritaria. Erradicación de deflación: pi_t >= 0 en todo t.
         # ----------------------------------------------------------------------
-        pt_off = 0.22                                           # traspaso transable neto ponderado por gamma_T = 0.38
+        pt_off = 0.24                                           # traspaso transable neto ponderado por gamma_T = 0.38
         G[4, 4] = 1.0
         F[4, 4] = -b_lead
         H[4, 4] = -b_lag
-        G[4, 2] = -0.01                                         # sensibilidad no transable moderada para descartar deflación espuria
+        G[4, 2] = -0.035                                        # sensibilidad cíclica no transable sin deflación espuria
         G[4, 5] = -pt_off                                       # pass-through cambiario directo
         H[4, 5] = 0.0                                           # sin drag deflacionario espurio rezagado
         G[4, 10] = -0.08                                        # impacto de precios internacionales de commodities
-        G[4, 6] = -0.02                                         # costo financiero de capital de trabajo en no transables
+        G[4, 6] = 0.0                                           # sin puzzle de precios espurio ante endurecimiento monetario
         M[4, 3] = -1.0  # eps_pi
 
         # ----------------------------------------------------------------------
@@ -180,8 +181,8 @@ class SOEMultisectorModel(BaseDSGEModel):
         G[5, 5] = 1.0
         F[5, 5] = -0.86 * gq_eff
         H[5, 5] = -0.86 * (1.0 - gq_eff)
-        G[5, 7] = 0.02 * 0.10                                   # arbitraje de tasa real moderado
-        G[5, 8] = -0.30 * 0.10                                  # prima soberana EMBI
+        G[5, 7] = 0.14 * p["gamma_r_diff"]                      # apreciación moderada ante suba de tasa real
+        G[5, 8] = -0.45 * p["gamma_r_diff"]                     # prima soberana EMBI
         M[5, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------

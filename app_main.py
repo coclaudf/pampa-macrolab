@@ -54,6 +54,7 @@ from data import (
     normalize_uploaded_dataset,
 )
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
+from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
 # ------------------------------------------------------------------------------
 # 1. CONFIGURACIÓN DE PÁGINA Y RUTAS DE PERSISTENCIA (AISLADAS DE LEGACY v2.1)
@@ -67,6 +68,7 @@ st.set_page_config(
 
 WORKSPACE_DIR = "workspace_dsge_ar"
 DATA_MASTER_PATH = os.path.join("data", "dataset_maestro_ar.csv")
+AUDIT_EXCEL_PATH = os.path.join("data", "audit_macro_pampa.xlsx")
 STATE_V3_FILE = os.path.join(WORKSPACE_DIR, "estado_v3_macrolab.json")
 BAYES_V3_FILE = os.path.join(WORKSPACE_DIR, "estimacion_bayesiana_v3.json")
 SNAPSHOTS_V3_DIR = os.path.join(WORKSPACE_DIR, "escenarios_v3")
@@ -390,6 +392,59 @@ def build_master_excel_bytes() -> Tuple[bytes, str, str]:
         return df_h.to_csv(index=False).encode("utf-8"), "dataset_maestro_ar.csv", "text/csv"
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def _compute_cached_audit_excel(
+    state_digest: str,
+    df_hist_json: str,
+    base_params_json: str,
+    steady_state_json: str,
+    school_params_json: str,
+) -> bytes:
+    _ = state_digest
+    df_h = pd.read_json(io.StringIO(df_hist_json), orient="split", convert_dates=False)
+    bp = json.loads(base_params_json)
+    ss = json.loads(steady_state_json)
+    sp = json.loads(school_params_json)
+    xlsx_bytes = generate_audit_excel_bytes(
+        df_hist=df_h,
+        base_params=bp,
+        steady_state=ss,
+        school_params=sp,
+        baseline_scenario_key="piloto_automatico",
+    )
+    try:
+        os.makedirs(os.path.dirname(AUDIT_EXCEL_PATH) or ".", exist_ok=True)
+        with open(AUDIT_EXCEL_PATH, "wb") as f_out:
+            f_out.write(xlsx_bytes)
+    except Exception:
+        pass
+    return xlsx_bytes
+
+
+def get_audit_pack_excel_bytes() -> bytes:
+    """Genera en memoria (con caché reactiva) o lee `data/audit_macro_pampa.xlsx`."""
+    try:
+        df_h_json = st.session_state["df_hist"].to_json(orient="split")
+        bp_json = json.dumps(st.session_state["params"], sort_keys=True)
+        ss_json = json.dumps(st.session_state["steady_state"], sort_keys=True)
+        sp_clean = {
+            m.code: st.session_state["school_params"].get(m.code, st.session_state["params"])
+            for m in FIVE_SCHOOLS_LIST
+        }
+        sp_json = json.dumps(sp_clean, sort_keys=True)
+        digest = hashlib.sha256(
+            f"{df_h_json}|{bp_json}|{ss_json}|{sp_json}".encode("utf-8")
+        ).hexdigest()
+        return _compute_cached_audit_excel(digest, df_h_json, bp_json, ss_json, sp_json)
+    except Exception:
+        if os.path.exists(AUDIT_EXCEL_PATH):
+            with open(AUDIT_EXCEL_PATH, "rb") as f_in:
+                return f_in.read()
+        out_p = generate_audit_excel(AUDIT_EXCEL_PATH)
+        with open(out_p, "rb") as f_in:
+            return f_in.read()
+
+
 def style_backtest_dataframe(df: pd.DataFrame) -> Any:
     """Aplica semáforo de colores por celda según Semáforo, U de Theil y RMSE normalizado."""
     def _sem_style(val: Any) -> str:
@@ -503,6 +558,19 @@ with st.sidebar:
         save_v3_state()
         st.toast(f"Régimen '{preset_sel}' aplicado en las 5 escuelas.", icon="✅")
         st.rerun()
+
+    st.divider()
+    st.markdown("### 📑 Auditoría Cuantitativa")
+    st.download_button(
+        label="📥 Descargar Pack Completo de Auditoría Cuantitativa (Excel)",
+        data=get_audit_pack_excel_bytes(),
+        file_name="audit_macro_pampa.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        type="primary",
+        key="btn_dl_audit_pack_sidebar",
+        help="Exporta las 6 hojas maestras: Backtest, Series Históricas (2020Q1-2026Q3), IRFs a 16T (FX, Tasa, Gasto) y Proyecciones Base (2026Q4-2028Q4).",
+    )
 
     st.divider()
     c_sb1, c_sb2 = st.columns(2)
@@ -1611,6 +1679,31 @@ with tabs[4]:
         "(inercia >= 0.45, elasticidad importaciones >= 1.90) y la respuesta monótona sin sobrepaso salarial "
         "ante 3 shocks estructurales estandarizados a 8 trimestres."
     )
+
+    aud_col_info, aud_col_btn = st.columns([1.65, 1.15])
+    with aud_col_info:
+        st.markdown(
+            '<div class="diag-card" style="border-left: 5px solid #0f172a; margin-bottom: 8px;">'
+            '<div style="font-weight:700; font-size:0.96rem; color:#0f172a;">'
+            '📊 Pack Maestro de Auditoría Cuantitativa Integral (<code>data/audit_macro_pampa.xlsx</code>)'
+            '</div>'
+            '<div style="font-size:0.84rem; color:#334155; margin-top:4px;">'
+            'Consolida en 6 hojas auditables las métricas RMSE y U de Theil (2020Q1–2026Q3), series observadas vs. simuladas, '
+            'IRFs a 16 trimestres (Shock Cambiario +10%, Tasa +500 pb, Gasto +1.5% PIB) y el sendero base 2026Q4–2028Q4 de las 5 escuelas.'
+            '</div></div>',
+            unsafe_allow_html=True,
+        )
+    with aud_col_btn:
+        st.write("")
+        st.download_button(
+            label="📥 Descargar Pack Completo de Auditoría Cuantitativa (Excel)",
+            data=get_audit_pack_excel_bytes(),
+            file_name="audit_macro_pampa.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            type="primary",
+            key="btn_dl_audit_pack_tab",
+        )
 
     st.markdown("#### 1. Semáforo de Estabilidad Espectral y Determinancia (`check_stability`)")
     sem_cols = st.columns(max(1, len(active_models)))

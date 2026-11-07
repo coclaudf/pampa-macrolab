@@ -117,8 +117,8 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         G[1, 1] = 1.0
         H[1, 1] = -0.58
         G[1, 0] = -0.26                                       # demanda transaccional por actividad
-        G[1, 9] = 0.28                                        # costo de oportunidad (tasa real) contrae M1
-        G[1, 5] = 0.12                                        # inflación núcleo licúa saldos reales en pesos
+        G[1, 9] = 0.14                                        # costo de oportunidad (tasa real) contrae M1
+        G[1, 5], H[1, 5] = 0.12, -0.10                        # remonetización endógena cuando desacelera la inflación núcleo
         G[1, 3] = 0.10                                        # desvío de portafolio hacia dólares ante brecha CCL
         G[1, 6], H[1, 6] = 0.22, -0.22                        # licuación cambiaria contemporánea de saldos
         G[1, 11] = -0.18                                      # inyección fiscal de liquidez
@@ -135,7 +135,7 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         G[2, 6] = phi_e                                       # licuación inmediata por salto cambiario
         H[2, 6] = -0.18 * phi_e                               # indexación parcial amortiguada
         G[2, 0] = -phi_y                                      # moderación por desempleo / brecha de producto
-        G[2, 4] = 0.10                                        # erosión por inflación no indexada
+        G[2, 4], H[2, 4] = 0.08, -0.05                        # erosión ante sorpresa de aceleración inflacionaria
         M[2, 2] = -1.0  # eps_w
 
         # ----------------------------------------------------------------------
@@ -172,7 +172,7 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         G[5, 2] = -0.04                                       # costo salarial
         G[5, 6] = -0.22                                       # costo de reposición insumos importados
         H[5, 6] = 0.0                                         # sin drag deflacionario espurio rezagado
-        G[5, 8] = -0.06                                       # costo financiero de capital de trabajo
+        G[5, 8] = -0.015                                      # costo financiero moderado de capital de trabajo
         G[5, 3] = -0.08                                       # traspaso desde brecha CCL
         H[5, 3] = 0.08
         M[5, 4] = -1.0  # eps_pi

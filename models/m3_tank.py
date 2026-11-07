@@ -109,7 +109,7 @@ class TANKArgentinaModel(BaseDSGEModel):
         kappa_y = float(np.clip(p.get("kappa_y_tank", 0.06), 0.04, 0.12))
         kappa_w = kappa_mc * alpha_w
         kappa_e = kappa_mc * alpha_imp + gamma_costo
-        h_e_lag = float(np.clip(p.get("h_e_lag", 0.055), 0.03, 0.09))
+        h_e_lag = float(np.clip(p.get("h_e_lag", 0.040), 0.025, 0.09))
 
         # ----------------------------------------------------------------------
         # Parámetros TANK, Salarios, Balanza de Pagos y Política
@@ -154,8 +154,8 @@ class TANKArgentinaModel(BaseDSGEModel):
         G[1, 4] = phi_e                                       # licuación salarial inmediata ante salto cambiario
         H[1, 4] = -0.18 * phi_e                               # recomposición paritaria rezagada escalonada
         G[1, 0] = -phi_y                                      # respuesta gradual a demanda laboral
-        G[1, 7] = 0.20                                        # contracción de horas e ingreso informal ante tasa real
-        G[1, 3] = 0.12                                        # erosión del salario real bajo inflación no indexada
+        G[1, 7] = 0.10                                        # contracción de horas e ingreso informal ante tasa real
+        G[1, 3], H[1, 3] = 0.09, -0.05                        # erosión del salario real ante aceleración inflacionaria
         M[1, 1] = -1.0  # eps_w
 
         # ----------------------------------------------------------------------
@@ -236,6 +236,7 @@ class TANKArgentinaModel(BaseDSGEModel):
         G[8, 8], H[8, 8] = 1.0, -p["rho_embi"]
         G[8, 9] = -p["eta_fisc_embi"]
         G[8, 10] = p["eta_ext_embi"]
+        G[8, 5] = 0.04                                        # acumulación de RIN comprime prima soberana
         M[8, 7] = -1.0  # eps_embi
 
         # ----------------------------------------------------------------------

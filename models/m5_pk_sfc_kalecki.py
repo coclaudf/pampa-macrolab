@@ -189,7 +189,7 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         # ----------------------------------------------------------------------
         G[1, 1], H[1, 1], F[1, 1] = 1.0, -omega_inercia, -beta_lead_pk
         G[1, 0] = -0.06                         # recalentamiento de demanda deprime mark-up de amortiguamiento
-        G[1, 4], H[1, 4] = -pt_cambiario, 0.10  # traspaso cambiario ponderado oficial + financiero CCL
+        G[1, 4], H[1, 4] = -pt_cambiario, 0.04  # traspaso cambiario ponderado oficial + financiero CCL (pi >= 0)
         G[1, 2] = -psi_3                        # traspaso de tarifas reguladas
         M[1, 1] = -1.0  # eps_pi
 
@@ -197,7 +197,7 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         # Ecuación 2: Precios Regulados y Cuadros Tarifarios
         # ----------------------------------------------------------------------
         G[2, 2], H[2, 2], H[2, 1] = 1.0, -0.44, -0.15
-        G[2, 4], G[2, 9] = -0.12, 0.25
+        G[2, 4], G[2, 9] = -0.12, 0.08
         M[2, 2] = -1.0  # eps_reg
 
         # ----------------------------------------------------------------------

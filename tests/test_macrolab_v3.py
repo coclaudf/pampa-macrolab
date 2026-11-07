@@ -384,6 +384,54 @@ class TestPampaMacroLabV3(unittest.TestCase):
             hank.reset_params()
             pk.reset_params()
 
+    def test_13_audit_excel_export_pack(self):
+        import tempfile
+        from scripts.export_audit_pack import AUDIT_SHEET_NAMES, generate_audit_excel
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_xlsx = os.path.join(tmp_dir, "audit_macro_pampa_test.xlsx")
+            saved_path = generate_audit_excel(filepath=tmp_xlsx, df_hist=self.df_master)
+            self.assertTrue(os.path.exists(saved_path))
+            self.assertGreater(os.path.getsize(saved_path), 15_000)
+
+            xls = pd.ExcelFile(saved_path)
+            self.assertEqual(xls.sheet_names, AUDIT_SHEET_NAMES)
+
+            school_cols = ["QPM", "SOE", "TANK", "HANK-Lite", "PK-SFC"]
+
+            # Hoja 1: Resumen_Metricas_Backtest (5 escuelas en filas)
+            df_s1 = pd.read_excel(xls, sheet_name="Resumen_Metricas_Backtest")
+            self.assertEqual(len(df_s1), 5)
+            self.assertEqual(set(df_s1["Escuela"].tolist()), set(school_cols))
+            self.assertFalse(df_s1.isna().any().any())
+            for col_req in ("U_Theil_Global", "RMSE_PIB", "U_Theil_Inflacion", "RMSE_Reservas"):
+                self.assertIn(col_req, df_s1.columns)
+
+            # Hoja 2: Series_Backtest_Historico (27 trimestres 2020Q1-2026Q3 x 6 variables = 162 filas)
+            df_s2 = pd.read_excel(xls, sheet_name="Series_Backtest_Historico")
+            self.assertEqual(len(df_s2), 27 * 6)
+            self.assertFalse(df_s2.isna().any().any())
+            for c_req in ["Fecha", "Variable", "Valor_Observado_Real"] + school_cols:
+                self.assertIn(c_req, df_s2.columns)
+
+            # Hojas 3, 4, 5: IRFs a 16 trimestres x 6 variables = 96 filas cada una
+            for irf_sheet in ("IRF_Shock_Cambiario", "IRF_Shock_Tasa", "IRF_Shock_Gasto"):
+                df_irf = pd.read_excel(xls, sheet_name=irf_sheet)
+                self.assertEqual(len(df_irf), 16 * 6)
+                self.assertFalse(df_irf.isna().any().any())
+                for c_req in ["Horizonte", "Variable"] + school_cols:
+                    self.assertIn(c_req, df_irf.columns)
+
+            # Hoja 6: Proyecciones_2026_2028 (9 trimestres 2026Q4-2028Q4 x 6 variables = 54 filas)
+            df_s6 = pd.read_excel(xls, sheet_name="Proyecciones_2026_2028")
+            self.assertEqual(len(df_s6), 9 * 6)
+            self.assertFalse(df_s6.isna().any().any())
+            self.assertEqual(df_s6["Fecha"].iloc[0], "2026Q4")
+            self.assertEqual(df_s6["Fecha"].iloc[-1], "2028Q4")
+            for c_req in ["Fecha", "Variable", "Consenso_BMA"] + school_cols:
+                self.assertIn(c_req, df_s6.columns)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
