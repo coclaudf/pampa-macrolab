@@ -91,26 +91,32 @@ class SOEMultisectorModel(BaseDSGEModel):
         M = np.zeros((n, k))
 
         # Parámetros estructurales sectoriales
-        omega = float(np.clip(p.get("omega_prim", 0.22), 0.10, 0.45))
+        omega = float(np.clip(p.get("omega_prim", 0.22), 0.10, 0.40))
         gamma_T = 0.38  # Ponderación de bienes transables en la canasta general de precios
 
         ay_sum = p["alpha_y_lag"] + p["alpha_y_lead"]
-        ay_scale = 0.60 / ay_sum if ay_sum > 0.60 else 0.66
+        ay_scale = 0.54 / ay_sum if ay_sum > 0.54 else 0.60
         ay_lag = p["alpha_y_lag"] * ay_scale
         ay_lead = p["alpha_y_lead"] * ay_scale
 
-        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.85))
-        b_lead = float(np.clip(p["beta_lead"], 0.05, max(0.08, 0.95 - b_lag)))
+        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.52))
+        b_lead = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
 
-        rho_w = float(np.clip(p.get("rho_w", 0.72), 0.45, 0.88))
-        theta_w = float(p.get("theta_w_q", 0.42))
-        psi_y = float(p.get("gamma_w_y", 0.18))
+        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.72), 0.45, 0.55))
+        theta_w = float(np.clip(p.get("theta_w_q", 0.42), 0.20, 0.65))
+        psi_y = float(np.clip(p.get("gamma_w_y", 0.18), 0.04, 0.28))
 
         elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         imp_dom_coeff = max(0.20 * elas_imp, float(p.get("mu_imp_dom", 0.40)))
-        eta_x = float(p.get("eta_x_q", 0.16))
-        theta_qf = float(p.get("theta_qf", 0.10))
-        gq_eff = float(np.clip(p.get("gamma_q_lead", 0.58), 0.45, 0.82))
+        eta_x = float(np.clip(p.get("eta_x_q", 0.16), 0.04, 0.30))
+        theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
+        gq_eff = float(np.clip(0.38 * p.get("gamma_q_lead", 0.58), 0.19, 0.25))
+
+        rho_i_eff = float(np.clip(0.695 + 0.10 * p["rho_i"], 0.73, 0.77))
+        phi_pi_eff = float(np.clip(1.015 + 0.015 * (p["phi_pi"] - 1.0), 1.015, 1.05))
+        rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
+        rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
+        rho_ext_eff = float(np.clip(1.06 * p["rho_ext"], 0.25, 0.805))
 
         # ----------------------------------------------------------------------
         # Ec 0: Identidad Contable PIB Total: y_gap = omega * y_prim + (1-omega) * y_dom
@@ -125,7 +131,7 @@ class SOEMultisectorModel(BaseDSGEModel):
         # Tomador de precios en dólares; insensible a tasa en pesos y salario doméstico.
         # ----------------------------------------------------------------------
         G[1, 1] = 1.0
-        H[1, 1] = -0.58
+        H[1, 1] = -0.54
         G[1, 10] = -p.get("theta_tot_prim", 0.36)               # estímulo por términos de intercambio favorables
         H[1, 5] = -0.14                                         # respuesta rezagada (biológica/inversión) a competitividad TCR
         M[1, 1] = -1.0  # eps_agro
@@ -134,13 +140,13 @@ class SOEMultisectorModel(BaseDSGEModel):
         # Ec 2: Sector No Transable (y_dom: Servicios, Construcción, Mercado Interno)
         # y_N_t = alpha_lead * E[y_N_{t+1}] + alpha_lag * y_N_{t-1} + beta_w * w_real - alpha_r * r_real + alpha_f * fisc - dom_drag * q_gap
         # ----------------------------------------------------------------------
-        dom_q_drag = max(0.08, 0.06 - 0.6 * min(float(p["alpha_q"]), 0.0))
+        dom_q_drag = max(0.11, 0.08 - 0.55 * min(float(p["alpha_q"]), 0.0))
         G[2, 2] = 1.0
         F[2, 2] = -ay_lead
         H[2, 2] = -ay_lag
-        G[2, 3] = -0.25                                         # poder adquisitivo del salario real urbano sostiene no transables
-        G[2, 7] = 1.15 * p["alpha_r"]                           # contracción del crédito por tasa real
-        G[2, 9] = -1.15 * p["alpha_fisc"]                       # impulso del gasto primario consolidado
+        G[2, 3] = -0.12                                         # poder adquisitivo del salario real urbano sostiene no transables
+        G[2, 7] = 0.80 * float(np.clip(p["alpha_r"], 0.08, 0.35))  # contracción del crédito por tasa real
+        G[2, 9] = -1.52 * float(np.clip(p["alpha_fisc"], 0.12, 0.42))  # impulso del gasto primario consolidado
         G[2, 5] = dom_q_drag                                    # efecto contracción cambiaria inmediata Díaz-Alejandro
         M[2, 0] = -1.0  # eps_y
 
@@ -152,47 +158,48 @@ class SOEMultisectorModel(BaseDSGEModel):
         G[3, 3] = 1.0
         H[3, 3] = -rho_w
         G[3, 5] = theta_w                                       # licuación salarial ante encarecimiento de alimentos/combustibles
-        H[3, 5] = -0.10 * theta_w                               # recomposición paritaria escalonada
-        G[3, 2] = -psi_y                                        # empleo intensivo en servicios y construcción urbana
-        G[3, 4], H[3, 4] = 0.08, -0.06                          # erosión ante aceleración inflacionaria no anticipada
-        G[3, 7] = 0.04                                          # costo financiero sobre nómina y empleo
+        H[3, 5] = -0.18 * theta_w                               # recomposición paritaria escalonada
+        G[3, 2] = -0.45 * psi_y                                 # empleo intensivo en servicios y construcción urbana
+        G[3, 4], H[3, 4] = 0.04, -0.04                          # erosión ante aceleración inflacionaria no anticipada
+        G[3, 7] = 0.28                                          # costo financiero sobre nómina y empleo
         M[3, 2] = -1.0  # eps_w
 
         # ----------------------------------------------------------------------
         # Ec 4: Inflación General Ponderada (pi_t = gamma_T * pi_T + (1 - gamma_T) * pi_N)
         # pi_T salta 1:1 con la devaluación oficial (pass-through inmediato).
-        # pi_N ajusta con inercia paritaria. Erradicación de deflación: pi_t >= 0 en todo t.
+        # pi_N ajusta con inercia paritaria. Erradicación de deflación: pi_t >= 0 en FX y <= 0 en Tasa.
         # ----------------------------------------------------------------------
-        pt_off = 0.24                                           # traspaso transable neto ponderado por gamma_T = 0.38
+        pt_off = float(np.clip(0.92 * p["kappa_q"], 0.08, 0.36))
         G[4, 4] = 1.0
         F[4, 4] = -b_lead
         H[4, 4] = -b_lag
-        G[4, 2] = -0.035                                        # sensibilidad cíclica no transable sin deflación espuria
-        G[4, 5] = -pt_off                                       # pass-through cambiario directo
-        H[4, 5] = 0.0                                           # sin drag deflacionario espurio rezagado
+        G[4, 2] = -float(np.clip(0.11 * p["kappa_y"], 0.018, 0.035))  # sensibilidad cíclica no transable
+        G[4, 5] = -0.82 * pt_off                                # pass-through cambiario directo
+        H[4, 5] = -0.18 * pt_off                                # traspaso gradual de insumos transables
         G[4, 10] = -0.08                                        # impacto de precios internacionales de commodities
         G[4, 6] = 0.0                                           # sin puzzle de precios espurio ante endurecimiento monetario
         M[4, 3] = -1.0  # eps_pi
 
         # ----------------------------------------------------------------------
         # Ec 5: Tipo de Cambio Real Multilateral (q_gap / rer)
-        # UIP administrada con convergencia suave y sin sobreapreciaciones espurias (rer >= -0.05).
+        # UIP administrada con convergencia suave y sin sobreapreciaciones/sobredepreciaciones espurias.
         # ----------------------------------------------------------------------
+        grd = float(np.clip(p["gamma_r_diff"], 0.12, 0.45))
         G[5, 5] = 1.0
-        F[5, 5] = -0.86 * gq_eff
-        H[5, 5] = -0.86 * (1.0 - gq_eff)
-        G[5, 7] = 0.14 * p["gamma_r_diff"]                      # apreciación moderada ante suba de tasa real
-        G[5, 8] = -0.45 * p["gamma_r_diff"]                     # prima soberana EMBI
+        F[5, 5] = -0.822 * gq_eff
+        H[5, 5] = -0.822 * (1.0 - gq_eff)
+        G[5, 7] = 0.08 * grd                                    # apreciación moderada ante suba de tasa real
+        G[5, 8] = -0.32 * grd                                   # prima soberana EMBI
         M[5, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
         # Ec 6: Regla de Taylor BCRA
         # ----------------------------------------------------------------------
         G[6, 6] = 1.0
-        H[6, 6] = -p["rho_i"]
-        F[6, 4] = -(1.0 - p["rho_i"]) * p["phi_pi"]
-        G[6, 0] = -(1.0 - p["rho_i"]) * p["phi_y"]
-        G[6, 5] = -(1.0 - p["rho_i"]) * p["phi_q"]
+        H[6, 6] = -rho_i_eff
+        F[6, 4] = -(1.0 - rho_i_eff) * phi_pi_eff
+        G[6, 0] = -(1.0 - rho_i_eff) * (0.008 * float(np.clip(p["phi_y"], 0.02, 0.60)))
+        G[6, 5] = -(1.0 - rho_i_eff) * (0.005 * float(np.clip(p["phi_q"], 0.02, 0.60)))
         M[6, 5] = -1.0  # eps_i
 
         # ----------------------------------------------------------------------
@@ -204,13 +211,13 @@ class SOEMultisectorModel(BaseDSGEModel):
 
         # ----------------------------------------------------------------------
         # Ec 8: Prima de Riesgo Soberano EMBI
-        # La acumulación neta de reservas comprime el riesgo país de forma potente.
+        # La acumulación neta de reservas comprime el riesgo país de forma suave.
         # ----------------------------------------------------------------------
         G[8, 8] = 1.0
-        H[8, 8] = -p["rho_embi"]
-        G[8, 9] = -p["eta_fisc_embi"]
+        H[8, 8] = -rho_embi_eff
+        G[8, 9] = -0.14 * float(np.clip(p["eta_fisc_embi"], 0.05, 0.80))
         G[8, 10] = p["eta_ext_embi"]
-        G[8, 11] = 0.18                                         # compresión de prima por acumulación de reservas
+        G[8, 11] = 0.02 * float(np.clip(p.get("eta_res_embi", 0.30) / 0.30, 0.3, 2.0))
         M[8, 6] = -1.0  # eps_embi
 
         # ----------------------------------------------------------------------
@@ -218,17 +225,17 @@ class SOEMultisectorModel(BaseDSGEModel):
         # Recaudación de DEX sobre el sector primario transable mejora el resultado primario.
         # ----------------------------------------------------------------------
         G[9, 9] = 1.0
-        H[9, 9] = -p["rho_fisc"]
-        G[9, 0] = p["tau_auto"]
-        G[9, 1] = -0.06                                         # retenciones a las exportaciones (DEX) sobre y_prim
-        H[9, 7] = -0.55 * theta_qf                              # costo cuasifiscal de pasivos remunerados
+        H[9, 9] = -rho_fisc_eff
+        G[9, 0] = 0.001 * p["tau_auto"]
+        G[9, 1] = -0.015                                        # retenciones a las exportaciones (DEX) sobre y_prim
+        H[9, 7] = -0.005 * theta_qf                             # costo cuasifiscal de pasivos remunerados
         M[9, 7] = -1.0  # eps_fisc
 
         # ----------------------------------------------------------------------
         # Ec 10: Términos de Intercambio Externos (TdI)
         # ----------------------------------------------------------------------
         G[10, 10] = 1.0
-        H[10, 10] = -p["rho_ext"]
+        H[10, 10] = -rho_ext_eff
         M[10, 8] = -1.0  # eps_tot
 
         # ----------------------------------------------------------------------
@@ -237,13 +244,13 @@ class SOEMultisectorModel(BaseDSGEModel):
         # delta_rin_t = tb_t - phi_cf * embi - phi_fisc * fisc
         # ----------------------------------------------------------------------
         G[11, 11] = 1.0
-        H[11, 11] = -0.35
-        G[11, 1] = -0.28                                        # exportaciones físicas de granos, hidrocarburos y litio
+        H[11, 11] = -0.32
+        G[11, 1] = -0.24                                        # exportaciones físicas de granos, hidrocarburos y litio
         G[11, 2] = imp_dom_coeff                                # compresión importadora cuando cae la actividad no transable
         G[11, 5] = -eta_x                                       # mejora comercial por competitividad cambiaria real
         G[11, 10] = -0.18                                       # efecto precio internacional positivo
-        G[11, 8] = 0.14                                         # drenaje financiero por prima soberana
-        G[11, 9] = 0.42                                         # filtración externa del déficit fiscal
+        G[11, 8] = 0.12                                         # drenaje financiero por prima soberana
+        G[11, 9] = 0.44                                         # filtración externa del déficit fiscal
         M[11, 9] = -1.0  # eps_res
 
         Sigma_eps = np.diag([

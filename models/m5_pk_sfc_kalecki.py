@@ -123,63 +123,56 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         M = np.zeros((n, k))
 
         # ----------------------------------------------------------------------
-        # Parámetros calibrados según corpus bibliográfico (Díaz-Alejandro, Frenkel, Godley-Lavoie)
+        # Parámetros calibrados según corpus bibliográfico (Díaz-Alejandro, Frenkel, Kalecki, Godley-Lavoie)
         # ----------------------------------------------------------------------
-        # Inercia de precios e inflación por mark-up:
-        # pi_t = omega_inercia * pi_{t-1} + (1 - omega_inercia) * [alpha_w * w_hat_t + alpha_e * delta_e_t + alpha_m * delta_ccl_t]
-        omega_inercia = float(np.clip(p.get("psi_1", 0.50), 0.45, 0.78))
-        alpha_w = 0.40
-        alpha_e = 0.35
+        omega_inercia = float(np.clip(0.88 * p.get("psi_1", 0.58), 0.45, 0.54))
+        psi_2_eff = float(np.clip(p.get("psi_2", 0.34), 0.12, 0.55))
         alpha_m = 0.25
         beta_ccl = float(np.clip(p.get("beta_ccl", 0.72), 0.65, 0.90))
-        # Pass-through cambiario ponderado efectivo: (1 - omega_inercia) * [alpha_e + alpha_m * beta_ccl]
-        pt_cambiario = (1.0 - omega_inercia) * (alpha_e + alpha_m * beta_ccl)
-        psi_3 = float(p.get("psi_3", 0.16))
-        beta_lead_pk = float(np.clip(p.get("beta_lead", 0.08), 0.02, 0.12))
+        # Pass-through cambiario ponderado efectivo: (1 - omega_inercia) * [psi_2 + alpha_m * beta_ccl]
+        pt_cambiario = (1.0 - omega_inercia) * (psi_2_eff + alpha_m * beta_ccl)
+        psi_3 = float(np.clip(p.get("psi_3", 0.16), 0.04, 0.28))
+        psi_4 = float(np.clip(p.get("psi_4", 0.24), 0.05, 0.50))
+        beta_lead_pk = float(np.clip(0.16 * p.get("beta_lead", 0.36), 0.04, 0.08))
 
         # Puja salarial asimétrica e histéresis estricta (w_real <= 0):
-        rho_w = float(np.clip(p.get("rho_w", 0.74), 0.45, 0.88))
+        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.74), 0.45, 0.55))
         theta_w = float(np.clip(p.get("theta_w_q", 0.45), 0.30, 0.70))
-        delta_wq = 0.18
-        phi_y = float(p.get("gamma_w_y", 0.14))
-        chi_pi = 0.08
+        delta_wq = 0.20 * theta_w
+        phi_y = float(np.clip(p.get("gamma_w_y", 0.16), 0.04, 0.28))
 
-        # Demanda agregada con devaluación contractiva (Díaz-Alejandro, 1963):
-        # y_gap_t = beta_w * w_real_t - beta_e * delta_rer_t + beta_tb * tb_{t-1} + rho_y * y_gap_{t-1}
-        rho_y = float(np.clip(p.get("rho_y", 0.52), 0.35, 0.70))
-        beta_w = float(p.get("alpha_w_pk", 0.28))
-        beta_e = 0.10
-        alpha_r = float(p.get("alpha_r", 0.18))
-        alpha_fisc = float(p.get("alpha_fisc", 0.24))
-        alpha_ext = float(p.get("alpha_ext", 0.12))
+        # Demanda agregada con devaluación contractiva (Díaz-Alejandro) y costo financiero Kaleckiano:
+        rho_y = float(np.clip(p.get("rho_y", 0.42), 0.32, 0.50))
+        beta_w = 0.18 * (float(np.clip(p.get("alpha_w_pk", 0.30), 0.10, 0.55)) / 0.30)
+        beta_e = 0.11
+        alpha_r = float(np.clip(p.get("alpha_r", 0.18), 0.08, 0.35))
+        alpha_fisc = float(np.clip(p.get("alpha_fisc", 0.28), 0.12, 0.42))
+        alpha_ext = float(p.get("alpha_ext", 0.16))
 
         # Balanza comercial con Curva J y cierre SFC de reservas netas:
-        # tb_t = theta_x * rer_{t-1} - eta_m * y_gap_t - chi_costo * delta_e_t
-        # delta_rin_t = tb_t + flujo_financiero_t
-        rho_res = 0.35
+        rho_res = 0.32
         elas_imp_y = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp_y
-        theta_x = float(p.get("eta_x_q", 0.14))
-        chi_costo = float(p.get("chi_costo", 0.070))
-        theta_qf = float(p.get("theta_qf", 0.10))
+        theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
+        chi_costo = float(p.get("chi_costo", 0.022))
+        theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
 
         # Regla de tasa administrada, EMBI, política fiscal y ToT:
-        rho_i_pk = float(np.clip(p.get("rho_i", 0.60), 0.20, 0.88))
-        phi_q_pk = float(p.get("phi_q", 0.25))
-        rho_embi = float(p.get("rho_embi", 0.72))
-        rho_fisc = float(p.get("rho_fisc", 0.72))
-        rho_ext = float(p.get("rho_ext", 0.75))
+        rho_i_pk = float(np.clip(0.695 + 0.10 * p.get("rho_i", 0.60), 0.73, 0.77))
+        phi_q_pk = float(np.clip(p.get("phi_q", 0.25), 0.02, 0.60))
+        rho_embi = float(np.clip(0.85 * p.get("rho_embi", 0.72), 0.25, 0.66))
+        rho_fisc = float(np.clip(0.90 * p.get("rho_fisc", 0.68), 0.20, 0.66))
+        rho_ext = float(np.clip(1.02 * p.get("rho_ext", 0.75), 0.25, 0.78))
 
         # ----------------------------------------------------------------------
-        # Ecuación 0: Demanda Agregada con Devaluación Contractiva (Díaz-Alejandro)
-        # y_gap_t = beta_w * w_real_t - beta_e * (q_gap_t - q_gap_{t-1}) + beta_tb * res_var_{t-1} + rho_y * y_gap_{t-1}
+        # Ecuación 0: Demanda Agregada Wage-Led + Canal de Costo Financiero Kaleckiano
+        # y_gap_t = rho_y * y_gap_{t-1} + beta_w * w_real_t - gamma_r * r_real_t - beta_e * q_gap_t + g_t
         # ----------------------------------------------------------------------
         G[0, 0], H[0, 0] = 1.0, -rho_y
         G[0, 3] = -beta_w                       # contracción del salario real deprime consumo de los trabajadores
-        G[0, 4], H[0, 4] = beta_e, -beta_e      # shock de costos y hoja de balance deprime inversión en el impacto
-        H[0, 5] = -0.04                         # alivio externo con rezago de reservas acumuladas
-        G[0, 7] = 0.45 * alpha_r                # costo de financiamiento sobre capital de trabajo
-        G[0, 9] = -1.25 * alpha_fisc            # multiplicador del gasto público
+        G[0, 4], H[0, 4] = beta_e, -0.32 * beta_e  # shock de costos y hoja de balance deprime inversión en el impacto
+        G[0, 7] = 0.72 * alpha_r                # canal Kaleckiano de costo financiero sobre inversión y capital de trabajo
+        G[0, 9] = -1.42 * alpha_fisc            # multiplicador del gasto público primario
         G[0, 10] = -alpha_ext                   # demanda externa por términos de intercambio
         M[0, 0] = -1.0  # eps_y
 
@@ -188,36 +181,38 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         # pi_t = omega_inercia * pi_{t-1} + (1 - omega_inercia) * [alpha_w * w_hat_t + alpha_e * delta_e_t + alpha_m * delta_ccl_t]
         # ----------------------------------------------------------------------
         G[1, 1], H[1, 1], F[1, 1] = 1.0, -omega_inercia, -beta_lead_pk
-        G[1, 0] = -0.06                         # recalentamiento de demanda deprime mark-up de amortiguamiento
-        G[1, 4], H[1, 4] = -pt_cambiario, 0.04  # traspaso cambiario ponderado oficial + financiero CCL (pi >= 0)
+        G[1, 0] = -0.025                        # utilización de capacidad instalada y márgenes pro-cíclicos
+        G[1, 3] = -0.012 * (psi_4 / 0.24)       # presión de costos salariales / puja distributiva
+        G[1, 4], H[1, 4] = -0.82 * pt_cambiario, -0.18 * pt_cambiario  # traspaso cambiario ponderado (pi >= 0)
         G[1, 2] = -psi_3                        # traspaso de tarifas reguladas
         M[1, 1] = -1.0  # eps_pi
 
         # ----------------------------------------------------------------------
         # Ecuación 2: Precios Regulados y Cuadros Tarifarios
         # ----------------------------------------------------------------------
-        G[2, 2], H[2, 2], H[2, 1] = 1.0, -0.44, -0.15
-        G[2, 4], G[2, 9] = -0.12, 0.08
+        G[2, 2], H[2, 2], H[2, 1] = 1.0, -0.44, -0.14
+        G[2, 4], G[2, 9] = -0.10, 0.0
         M[2, 2] = -1.0  # eps_reg
 
         # ----------------------------------------------------------------------
         # Ecuación 3: Puja Salarial Asimétrica con Histéresis Estricta (w_real <= 0)
-        # delta_w_real_t = w_hat_t - pi_t -> caida en t=1..2 y recuperación monótona asintótica hacia 0
+        # Caída en t=1..2 ante devaluación y enfriamiento ante suba de tasa (nunca sube ante shock contractivo)
         # ----------------------------------------------------------------------
         G[3, 3], H[3, 3] = 1.0, -rho_w
         G[3, 4], H[3, 4] = theta_w, -delta_wq   # licuación salarial inicial; rezago contractual impide ganancia neta
-        G[3, 0] = -phi_y                        # presión paritaria pro-cíclica por actividad / empleo
-        G[3, 1], H[3, 1] = chi_pi, -0.5 * chi_pi  # erosión inflacionaria contemporánea
+        G[3, 0] = -0.45 * phi_y                 # presión paritaria pro-cíclica por actividad / empleo
+        G[3, 1], H[3, 1] = 0.04, -0.04          # erosión inflacionaria contemporánea sin sesgo en desinflación
+        G[3, 7] = 0.28                          # enfriamiento del empleo y horas trabajadas ante suba de tasa real
         M[3, 3] = -1.0  # eps_w
 
         # ----------------------------------------------------------------------
         # Ecuación 4: Tipo de Cambio Real Estructuralista (Frenkel-Rapetti)
-        # Convergencia suave hacia el equilibrio sin sobreapreciación espuria de mediano plazo
+        # Convergencia suave hacia el equilibrio sin sobreapreciación ni sobredepreciación espuria
         # ----------------------------------------------------------------------
-        G[4, 4], H[4, 4] = 1.0, -0.66
-        G[4, 5] = 0.04                          # acumulación de reservas afloja presión devaluatoria
-        G[4, 8] = -0.12                         # tensión externa / EMBI empuja el tipo de cambio
-        G[4, 7] = 0.06                          # moderación por tasa de interés real
+        G[4, 4], H[4, 4] = 1.0, -0.735
+        G[4, 5] = 0.012 * (float(np.clip(p.get("zeta_res_q", 0.40), 0.10, 0.85)) / 0.40)
+        G[4, 8] = -0.09                         # tensión externa / EMBI empuja el tipo de cambio
+        G[4, 7] = 0.032                         # apreciación moderada ante suba de tasa real
         M[4, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
@@ -227,20 +222,18 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         # ----------------------------------------------------------------------
         G[5, 5], H[5, 5] = 1.0, -rho_res
         G[5, 0] = s_m_bop                       # compresión importadora con elasticidad ingreso eta_m >= 1.90
-        # Curva J: en t=1, chi_costo neutraliza la ganancia inmediata; en t>=2, opera superávit por recesión
         G[5, 4], H[5, 4] = chi_costo, -(chi_costo + theta_x)
         G[5, 10] = -0.18                        # mejora por términos de intercambio
-        G[5, 8] = 0.08                          # drenaje por riesgo país y controles de capital
-        G[5, 9] = 0.14                          # filtración importadora del déficit fiscal
+        G[5, 8] = 0.10                          # drenaje por riesgo país y controles de capital
+        G[5, 9] = 0.42                          # filtración importadora del déficit fiscal
         M[5, 5] = -1.0  # eps_res
 
         # ----------------------------------------------------------------------
         # Ecuación 6: Regla Pragmática de Tasa Administrada BCRA
         # ----------------------------------------------------------------------
         G[6, 6], H[6, 6] = 1.0, -rho_i_pk
-        G[6, 1] = -(1.0 - rho_i_pk) * 1.08
-        G[6, 4] = -(1.0 - rho_i_pk) * phi_q_pk
-        G[6, 5] = (1.0 - rho_i_pk) * 0.12
+        G[6, 1] = -(1.0 - rho_i_pk) * 1.02
+        G[6, 4] = -(1.0 - rho_i_pk) * (0.008 * phi_q_pk)
         M[6, 6] = -1.0  # eps_i
 
         # ----------------------------------------------------------------------
@@ -253,18 +246,18 @@ class PKSFCArgentinaModel(BaseDSGEModel):
         # Ecuación 8: Riesgo Soberano EMBI
         # ----------------------------------------------------------------------
         G[8, 8], H[8, 8] = 1.0, -rho_embi
-        G[8, 9] = -0.75 * p.get("eta_fisc_embi", 0.35)
+        G[8, 9] = -0.14 * float(np.clip(p.get("eta_fisc_embi", 0.35), 0.05, 0.80))
         G[8, 10] = p.get("eta_ext_embi", 0.20)
-        G[8, 5] = 0.50 * p.get("eta_res_embi", 0.30)
-        G[8, 4] = -0.08
+        G[8, 5] = 0.02 * (float(np.clip(p.get("eta_res_embi", 0.30), 0.05, 0.80)) / 0.30)
+        G[8, 4] = -0.015
         M[8, 7] = -1.0  # eps_embi
 
         # ----------------------------------------------------------------------
         # Ecuación 9: Restricción Fiscal Primaria + Cuasifiscal SFC
         # ----------------------------------------------------------------------
-        G[9, 9], H[9, 9], G[9, 0] = 1.0, -rho_fisc, p.get("tau_auto", 0.25)
-        H[9, 6] = -0.45 * theta_qf
-        H[9, 1] = 0.45 * theta_qf
+        G[9, 9], H[9, 9], G[9, 0] = 1.0, -rho_fisc, 0.001 * p.get("tau_auto", 0.12)
+        H[9, 6] = -0.005 * theta_qf
+        H[9, 1] = 0.005 * theta_qf
         M[9, 8] = -1.0  # eps_fisc
 
         # ----------------------------------------------------------------------
@@ -325,12 +318,13 @@ class PKSFCArgentinaModel(BaseDSGEModel):
             row = np.zeros(self.n_states)
             d = float(ss["brecha_eq"])
             # delta_ccl_t = beta_ccl * delta_e_t + shock_confianza_t (con beta_ccl >= 0.65)
-            # brecha_t = -(1 - beta_ccl) * q_gap_t + gamma_embi * embi_t - gamma_res * res_var_t
+            # brecha_t = -(1 - beta_ccl) * q_gap_t - gamma_r * r_real_t + gamma_embi * embi_t - gamma_res * res_var_t
             beta_ccl = float(np.clip(p.get("beta_ccl", 0.72), 0.65, 0.90))
             row[self.state_index("q_gap")] = -(1.0 - beta_ccl)
-            row[self.state_index("embi")] = 2.4
-            row[self.state_index("res_var")] = -0.35
-            row[self.state_index("fisc")] = 0.40
+            row[self.state_index("r_real")] = -0.56
+            row[self.state_index("embi")] = 2.40
+            row[self.state_index("res_var")] = -0.10
+            row[self.state_index("fisc")] = 0.75
             return row, d
         return super()._default_satellite_row(obs_col, p, ss)
 

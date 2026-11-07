@@ -431,6 +431,72 @@ class TestPampaMacroLabV3(unittest.TestCase):
             for c_req in ["Fecha", "Variable", "Consenso_BMA"] + school_cols:
                 self.assertIn(c_req, df_s6.columns)
 
+    def test_14_senior_economist_audit_pack_invariants(self):
+        from core.catalog import REGIME_PRESETS
+        from scripts.export_audit_pack import build_audit_dataframes
+
+        # 1) Estabilidad espectral estricta (rho < 0.92 y 🟢 ESTABLE) en defaults y todos los presets
+        for school in FIVE_SCHOOLS_LIST:
+            school.reset_params()
+            st_def = check_stability(school)
+            self.assertEqual(st_def["semaphore"], "🟢 ESTABLE", f"Inestable en {school.code}: {st_def['warnings']}")
+            self.assertLess(st_def["spectral_radius"], 0.92)
+            for p_name, p_dict in REGIME_PRESETS.items():
+                st_pr = check_stability(school, {**DEFAULT_PARAMS, **p_dict})
+                self.assertEqual(
+                    st_pr["semaphore"],
+                    "🟢 ESTABLE",
+                    f"Preset '{p_name}' inestable en {school.code}: {st_pr['warnings']}",
+                )
+                self.assertLess(st_pr["spectral_radius"], 0.92)
+
+        sheets = build_audit_dataframes(df_hist=self.df_master)
+        school_cols = ["QPM", "SOE", "TANK", "HANK-Lite", "PK-SFC"]
+
+        # Hoja 1: Estabilidad_BK_Lyapunov == 🟢 ESTABLE y rho < 0.92 en las 5 escuelas
+        df_s1 = sheets["Resumen_Metricas_Backtest"]
+        self.assertTrue((df_s1["Estabilidad_BK_Lyapunov"] == "🟢 ESTABLE").all())
+        self.assertTrue((df_s1["Radio_Espectral_rho"] < 0.92).all())
+
+        # Convergencia asintótica en T+16 (|val| < 0.40) para variables flujo/brecha en los 3 shocks
+        flow_vars = ["y_growth", "pi_anual", "w_real", "delta_nfa"]
+        for sh_name in ("IRF_Shock_Cambiario", "IRF_Shock_Tasa", "IRF_Shock_Gasto"):
+            df_irf = sheets[sh_name]
+            sub16 = df_irf[(df_irf["Horizonte"] == 16) & (df_irf["Codigo_Variable"].isin(flow_vars))]
+            max_t16 = float(np.max(np.abs(sub16[school_cols].to_numpy())))
+            self.assertLess(max_t16, 0.40, f"Falta convergencia T+16 en {sh_name}: max={max_t16:.4f}")
+
+        # 2) Canal Monetario (IRF_Shock_Tasa, +500 pb)
+        df_rate = sheets["IRF_Shock_Tasa"]
+        y_rate = df_rate[df_rate["Codigo_Variable"] == "y_growth"][school_cols].to_numpy()
+        pi_rate = df_rate[df_rate["Codigo_Variable"] == "pi_anual"][school_cols].to_numpy()
+        rer_rate = df_rate[df_rate["Codigo_Variable"] == "rer"][school_cols].to_numpy()
+        br_rate = df_rate[df_rate["Codigo_Variable"] == "brecha"][school_cols].to_numpy()
+        w_rate = df_rate[df_rate["Codigo_Variable"] == "w_real"][school_cols].to_numpy()
+
+        self.assertTrue(np.all((y_rate[:4, :] >= -1.50) & (y_rate[:4, :] <= -0.40)))
+        self.assertTrue(np.all(y_rate <= 0.0))
+        self.assertTrue(np.all(pi_rate <= 0.0))
+        self.assertTrue(np.all(rer_rate[0, :] < 0.0) and np.all(rer_rate <= 0.0))
+        self.assertTrue(np.all(br_rate[0, :] < 0.0) and np.all(br_rate <= 0.0))
+        self.assertTrue(np.all(w_rate <= 0.0))
+
+        # 3) Canal Fiscal y Drenaje Externo (IRF_Shock_Gasto, +1.5% PIB)
+        df_fisc = sheets["IRF_Shock_Gasto"]
+        y_fisc = df_fisc[df_fisc["Codigo_Variable"] == "y_growth"][school_cols].to_numpy()
+        nfa_fisc = df_fisc[df_fisc["Codigo_Variable"] == "delta_nfa"][school_cols].to_numpy()
+
+        self.assertTrue(np.all((y_fisc[0, :] >= 0.40) & (y_fisc[0, :] <= 0.90)))
+        self.assertTrue(np.all(y_fisc[:4, :] > 0.0))
+        self.assertTrue(np.all(nfa_fisc[:8, :] < 0.0))
+
+        # 4) Ancla Adaptativa Causal en Backtesting (2026Q3 acompaña desinflación y compresión de brecha)
+        df_s2 = sheets["Series_Backtest_Historico"]
+        pi_2026q3 = df_s2[(df_s2["Fecha"] == "2026Q3") & (df_s2["Codigo_Variable"] == "pi_anual")][school_cols].to_numpy()
+        br_2026q3 = df_s2[(df_s2["Fecha"] == "2026Q3") & (df_s2["Codigo_Variable"] == "brecha")][school_cols].to_numpy()
+        self.assertTrue(np.all((pi_2026q3 >= 14.0) & (pi_2026q3 <= 22.0)), f"Inflación 2026Q3 desanclada: {pi_2026q3}")
+        self.assertTrue(np.all((br_2026q3 >= 4.0) & (br_2026q3 <= 13.0)), f"Brecha 2026Q3 desanclada: {br_2026q3}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

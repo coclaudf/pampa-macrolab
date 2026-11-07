@@ -113,10 +113,111 @@ def classify_backtest_semaphore(theil_u: float, nrmse: float) -> str:
     return "🔴 Débil"
 
 
+def _causal_kalman_level(
+    series: np.ndarray,
+    prior_level: float,
+    q_level: float,
+    r_obs: float = 16.0,
+    adapt_gamma: float = 0.35,
+    max_gain: float = 0.80,
+    p0_level: float = 64.0,
+    clip_min: float = -np.inf,
+    clip_max: float = np.inf,
+) -> np.ndarray:
+    r"""
+    Filtro de Kalman Adaptativo de Nivel Local (Adaptive Local Level Filter) estrictamente causal
+    y convexo ($0 < K_t \le k_{\max} < 1$, sin extrapolación lineal que sobrepase puntos de giro).
+
+    Retorna un arreglo `anchors` de longitud `len(series) + 1` tal que:
+    - `anchors[0]` usa exclusivamente el prior pre-muestral `prior_level` (sin ver $y_0$).
+    - `anchors[t]` ($t \ge 1$) es la estimación causal $\hat{\ell}_{t|t-1}$ calculada únicamente
+      con $\{y_0, \dots, y_{t-1}\}$ (cero sesgo de anticipación / look-ahead).
+    - Ante quiebres de régimen estructurales ($v_t^2$ elevado), la varianza efectiva del estado
+      se adapta causalmente ($P_{\text{eff}, t} = P_{t|t-1} + \gamma_{\text{adapt}} v_t^2$),
+      acompañando tanto aceleraciones nominales como estabilizaciones rápidas sin sobrepaso.
+    """
+    y = np.asarray(series, dtype=float)
+    n_obs = y.size
+    anchors = np.zeros(n_obs + 1, dtype=float)
+
+    lvl_pred = float(np.clip(prior_level, clip_min, clip_max))
+    p_pred = float(p0_level)
+    anchors[0] = lvl_pred
+
+    for t in range(n_obs):
+        val = y[t]
+        if np.isfinite(val):
+            innov = float(val - lvl_pred)
+            p_eff = p_pred + float(adapt_gamma) * (innov ** 2)
+            k_gain = float(np.clip(p_eff / max(p_eff + r_obs, 1e-8), 0.05, max_gain))
+            lvl_post = lvl_pred + k_gain * innov
+            p_post = (1.0 - k_gain) * p_eff
+        else:
+            lvl_post = lvl_pred
+            p_post = p_pred
+
+        lvl_pred = float(np.clip(lvl_post, clip_min, clip_max))
+        p_pred = p_post + float(q_level)
+        anchors[t + 1] = lvl_pred
+
+    return anchors
+
+
+def _rebase_state_vector(
+    state_names: List[str],
+    z_vec: np.ndarray,
+    ss_from: Dict[str, float],
+    ss_to: Dict[str, float],
+) -> np.ndarray:
+    """
+    Re-centra de forma exacta el vector de desvíos de estado `z_vec` cuando el ancla
+    causal pasa de `ss_from` (conocida en t-1) a `ss_to` (conocida al cierre de t),
+    preservando las identidades de nivel de las observables en el cierre del período t.
+    """
+    z_out = z_vec.copy()
+    i_from = float(ss_from["r_neutral"] + ss_from["pi_meta"])
+    i_to = float(ss_to["r_neutral"] + ss_to["pi_meta"])
+
+    for idx, st_name in enumerate(state_names):
+        if st_name == "y_gap":
+            z_out[idx] += float(ss_from["pib_pot_growth"] - ss_to["pib_pot_growth"])
+        elif st_name == "y_prim":
+            z_out[idx] += float(ss_from["pib_prim_pot"] - ss_to["pib_prim_pot"])
+        elif st_name == "y_dom":
+            z_out[idx] += float(ss_from["pib_dom_pot"] - ss_to["pib_dom_pot"])
+        elif st_name in ("pi", "pi_core"):
+            z_out[idx] += float(ss_from["pi_meta"] - ss_to["pi_meta"])
+        elif st_name == "pi_reg":
+            z_out[idx] += float(ss_from["pi_reg_eq"] - ss_to["pi_reg_eq"])
+        elif st_name == "q_gap":
+            lvl_q = float(ss_from["tcr_eq"]) * (1.0 + z_out[idx] / 100.0)
+            z_out[idx] = 100.0 * (lvl_q / max(float(ss_to["tcr_eq"]), 1.0) - 1.0)
+        elif st_name == "brecha":
+            z_out[idx] += float(ss_from["brecha_eq"] - ss_to["brecha_eq"])
+        elif st_name == "w_real":
+            z_out[idx] += float(ss_from["salario_real_eq"] - ss_to["salario_real_eq"])
+        elif st_name == "res_var":
+            z_out[idx] += float(ss_from["reservas_var_eq"] - ss_to["reservas_var_eq"])
+        elif st_name == "i_nom":
+            z_out[idx] += i_from - i_to
+        elif st_name == "r_real":
+            z_out[idx] += float(ss_from["r_neutral"] - ss_to["r_neutral"])
+        elif st_name == "embi":
+            z_out[idx] += float(ss_from["embi_eq"] - ss_to["embi_eq"]) / 100.0
+        elif st_name == "fisc":
+            z_out[idx] -= float(ss_from["superavit_eq"] - ss_to["superavit_eq"])
+        elif st_name == "tot_ext":
+            lvl_tot = float(ss_from["tot_eq"]) * (1.0 + z_out[idx] / 100.0)
+            z_out[idx] = 100.0 * (lvl_tot / max(float(ss_to["tot_eq"]), 1.0) - 1.0)
+
+    return z_out
+
+
 class BacktestEngine:
     r"""
     Motor de Simulación Histórica Retrospectiva Condicionada (2020Q1–2026Q3)
-    para validar empíricamente las 5 escuelas macroeconómicas sobre las 6 variables clave.
+    para validar empíricamente las 5 escuelas macroeconómicas sobre las 6 variables clave,
+    utilizando un ancla nominal y cambiaria adaptativa estrictamente causal en espacio de estados.
     """
 
     def __init__(
@@ -136,33 +237,116 @@ class BacktestEngine:
         if e_idx < s_idx:
             s_idx, e_idx = 0, len(q_series) - 1
 
-        self.df_window: pd.DataFrame = df_hist.iloc[s_idx : e_idx + 1].reset_index(drop=True)
+        self.df_full: pd.DataFrame = df_hist.reset_index(drop=True)
+        self.s_idx: int = s_idx
+        self.e_idx: int = e_idx
+        self.df_window: pd.DataFrame = self.df_full.iloc[s_idx : e_idx + 1].reset_index(drop=True)
         self.quarters: List[str] = self.df_window["trimestre"].astype(str).tolist()
         self.start_quarter: str = self.quarters[0]
         self.end_quarter: str = self.quarters[-1]
-        self.hist_steady_state: Dict[str, float] = self._build_historical_anchor()
+        self.adaptive_anchors: List[Dict[str, float]] = self._build_adaptive_anchors()
+        self.hist_steady_state: Dict[str, float] = self.adaptive_anchors[-1].copy()
 
-    def _build_historical_anchor(self) -> Dict[str, float]:
-        """Combina la mediana histórica muestral (2020–2026) con el equilibrio estructural."""
-        ss = self.steady_state.copy()
-        df = self.df_window
-        w_hist = 0.75
-        med_pi = float(np.nanmedian(df["ipc_total"]))
-        med_i = float(np.nanmedian(df["tasa_bcra"]))
-        ss["pib_pot_growth"] = w_hist * float(np.nanmedian(df["pib_total"])) + (1.0 - w_hist) * ss["pib_pot_growth"]
-        ss["pib_prim_pot"] = w_hist * float(np.nanmedian(df["pib_agro_min"])) + (1.0 - w_hist) * ss["pib_prim_pot"]
-        ss["pib_dom_pot"] = w_hist * float(np.nanmedian(df["pib_no_transable"])) + (1.0 - w_hist) * ss["pib_dom_pot"]
-        ss["pi_meta"] = w_hist * med_pi + (1.0 - w_hist) * ss["pi_meta"]
-        ss["pi_reg_eq"] = w_hist * float(np.nanmedian(df["ipc_regulados"])) + (1.0 - w_hist) * ss["pi_reg_eq"]
-        ss["tcr_eq"] = w_hist * float(np.nanmedian(df["tcr"])) + (1.0 - w_hist) * ss["tcr_eq"]
-        ss["brecha_eq"] = w_hist * float(np.nanmedian(df["brecha_ccl"])) + (1.0 - w_hist) * ss["brecha_eq"]
-        ss["r_neutral"] = w_hist * (med_i - med_pi) + (1.0 - w_hist) * ss["r_neutral"]
-        ss["embi_eq"] = w_hist * float(np.nanmedian(df["embi"])) + (1.0 - w_hist) * ss["embi_eq"]
-        ss["superavit_eq"] = w_hist * float(np.nanmedian(df["fisc_primario"])) + (1.0 - w_hist) * ss["superavit_eq"]
-        ss["tot_eq"] = w_hist * float(np.nanmedian(df["tot"])) + (1.0 - w_hist) * ss["tot_eq"]
-        ss["salario_real_eq"] = w_hist * float(np.nanmedian(df["salario_real"])) + (1.0 - w_hist) * ss["salario_real_eq"]
-        ss["reservas_var_eq"] = w_hist * float(np.nanmedian(df["reservas_netas_var"])) + (1.0 - w_hist) * ss["reservas_var_eq"]
-        return ss
+    def _build_adaptive_anchors(self) -> List[Dict[str, float]]:
+        r"""
+        Construye la secuencia de anclas adaptativas estrictamente causales
+        `[ss_0, ss_1, ..., ss_T]` mediante filtrado de Kalman adaptativo de nivel local
+        sobre la historia disponible hasta $t-1$ (cero look-ahead bias, sin sobrepaso).
+        Permite capturar cambios de régimen nominales y cambiarios (escalada 2022–2023 y
+        desinflación / compresión de brecha 2024Q3–2026Q3) sin anclas muestrales estáticas.
+        """
+        df_slice = self.df_full.iloc[: self.e_idx + 1]
+        ss_base = self.steady_state
+
+        pi_tr = _causal_kalman_level(
+            df_slice["ipc_total"].to_numpy(dtype=float),
+            prior_level=42.0, q_level=36.0, r_obs=14.0, adapt_gamma=0.45, max_gain=0.78,
+            p0_level=64.0, clip_min=4.0, clip_max=220.0,
+        )
+        pi_reg_tr = _causal_kalman_level(
+            df_slice["ipc_regulados"].to_numpy(dtype=float),
+            prior_level=26.0, q_level=40.0, r_obs=14.0, adapt_gamma=0.45, max_gain=0.78,
+            p0_level=64.0, clip_min=4.0, clip_max=255.0,
+        )
+        brecha_tr = _causal_kalman_level(
+            df_slice["brecha_ccl"].to_numpy(dtype=float),
+            prior_level=36.0, q_level=32.0, r_obs=14.0, adapt_gamma=0.42, max_gain=0.76,
+            p0_level=64.0, clip_min=2.0, clip_max=160.0,
+        )
+        i_nom_tr = _causal_kalman_level(
+            df_slice["tasa_bcra"].to_numpy(dtype=float),
+            prior_level=38.0, q_level=30.0, r_obs=14.0, adapt_gamma=0.42, max_gain=0.76,
+            p0_level=64.0, clip_min=4.0, clip_max=140.0,
+        )
+        embi_tr = _causal_kalman_level(
+            df_slice["embi"].to_numpy(dtype=float),
+            prior_level=2400.0, q_level=22000.0, r_obs=18000.0, adapt_gamma=0.40, max_gain=0.75,
+            p0_level=40000.0, clip_min=350.0, clip_max=2900.0,
+        )
+        tcr_tr = _causal_kalman_level(
+            df_slice["tcr"].to_numpy(dtype=float),
+            prior_level=112.0, q_level=12.0, r_obs=12.0, adapt_gamma=0.35, max_gain=0.70,
+            p0_level=36.0, clip_min=75.0, clip_max=140.0,
+        )
+        fisc_tr = _causal_kalman_level(
+            df_slice["fisc_primario"].to_numpy(dtype=float),
+            prior_level=-3.0, q_level=0.35, r_obs=0.45, adapt_gamma=0.38, max_gain=0.72,
+            p0_level=1.5, clip_min=-7.0, clip_max=3.5,
+        )
+        tot_tr = _causal_kalman_level(
+            df_slice["tot"].to_numpy(dtype=float),
+            prior_level=97.0, q_level=4.5, r_obs=8.0, adapt_gamma=0.30, max_gain=0.68,
+            p0_level=16.0, clip_min=85.0, clip_max=120.0,
+        )
+        pib_tr = _causal_kalman_level(
+            df_slice["pib_total"].to_numpy(dtype=float),
+            prior_level=float(ss_base["pib_pot_growth"]), q_level=0.30, r_obs=18.0, adapt_gamma=0.05, max_gain=0.35,
+            p0_level=4.0, clip_min=-2.0, clip_max=5.0,
+        )
+        pib_prim_tr = _causal_kalman_level(
+            df_slice["pib_agro_min"].to_numpy(dtype=float),
+            prior_level=float(ss_base["pib_prim_pot"]), q_level=0.40, r_obs=24.0, adapt_gamma=0.05, max_gain=0.35,
+            p0_level=6.0, clip_min=-3.0, clip_max=7.0,
+        )
+        pib_dom_tr = _causal_kalman_level(
+            df_slice["pib_no_transable"].to_numpy(dtype=float),
+            prior_level=float(ss_base["pib_dom_pot"]), q_level=0.30, r_obs=20.0, adapt_gamma=0.05, max_gain=0.35,
+            p0_level=4.0, clip_min=-2.5, clip_max=5.0,
+        )
+        w_tr = _causal_kalman_level(
+            df_slice["salario_real"].to_numpy(dtype=float),
+            prior_level=-1.5, q_level=1.20, r_obs=10.0, adapt_gamma=0.18, max_gain=0.52,
+            p0_level=6.0, clip_min=-9.0, clip_max=5.0,
+        )
+        res_tr = _causal_kalman_level(
+            df_slice["reservas_netas_var"].to_numpy(dtype=float),
+            prior_level=-0.8, q_level=0.45, r_obs=8.0, adapt_gamma=0.12, max_gain=0.45,
+            p0_level=3.0, clip_min=-3.5, clip_max=3.5,
+        )
+
+        anchors_window: List[Dict[str, float]] = []
+        for idx in range(self.s_idx, self.e_idx + 2):
+            ss_t = ss_base.copy()
+            pi_t = float(pi_tr[idx])
+            i_t = float(i_nom_tr[idx])
+            r_real_anchor = float(np.clip(0.65 * (i_t - pi_t) + 0.35 * ss_base["r_neutral"], -16.0, 20.0))
+
+            ss_t["pib_pot_growth"] = float(pib_tr[idx])
+            ss_t["pib_prim_pot"] = float(pib_prim_tr[idx])
+            ss_t["pib_dom_pot"] = float(pib_dom_tr[idx])
+            ss_t["pi_meta"] = pi_t
+            ss_t["pi_reg_eq"] = float(pi_reg_tr[idx])
+            ss_t["tcr_eq"] = float(tcr_tr[idx])
+            ss_t["brecha_eq"] = float(brecha_tr[idx])
+            ss_t["r_neutral"] = r_real_anchor
+            ss_t["embi_eq"] = float(embi_tr[idx])
+            ss_t["superavit_eq"] = float(fisc_tr[idx])
+            ss_t["tot_eq"] = float(tot_tr[idx])
+            ss_t["salario_real_eq"] = float(w_tr[idx])
+            ss_t["reservas_var_eq"] = float(res_tr[idx])
+            anchors_window.append(ss_t)
+
+        return anchors_window
 
     def build_observed_key_dataframe(self) -> pd.DataFrame:
         """Retorna el DataFrame observado (2020Q1–2026Q3) para las 6 variables macro clave."""
@@ -178,14 +362,17 @@ class BacktestEngine:
         params: Optional[Dict[str, float]] = None,
     ) -> Tuple[pd.DataFrame, bool]:
         r"""
-        Ejecuta la simulación retrospectiva condicionada de una escuela macroeconómica:
-        1. Propaga dinámicamente el estado latente desde $t-1$ vía la ley de movimiento $P$.
+        Ejecuta la simulación retrospectiva condicionada de una escuela macroeconómica
+        con ancla nominal y cambiaria adaptativa estrictamente causal ($\text{ss}_t$ depende
+        exclusivamente de información hasta $t-1$):
+        1. Propaga dinámicamente el estado latente desde $t-1$ vía la ley de movimiento $P$
+           alrededor del ancla predeterminada $\text{ss}_t$.
         2. Condiciona en los shocks externos y de política contemporáneos (`CONDITIONING_INSTRUMENTS`),
            sin utilizar ninguna de las 6 variables objetivo en $t$.
-        3. Proyecta las 6 variables macro clave en niveles comparables $\hat{Y}_t^{\text{key}} = D_{\text{key}} + Z_{\text{key}} \hat{z}_{t|\mathcal{I}_t^{\text{cond}}}$.
-        4. Al cierre del trimestre $t$ (después de registrar la predicción $\hat{Y}_t^{\text{key}}$),
-           actualiza el estado latente con las observables históricas disponibles para anclar
-           la condición inicial del trimestre $t+1$ sin deriva secular espuria.
+        3. Proyecta las 6 variables macro clave $\hat{Y}_t^{\text{key}} = D_{\text{key}}(\text{ss}_t) + Z_{\text{key}}(\text{ss}_t) \hat{z}_{t|\mathcal{I}_t^{\text{cond}}}$.
+        4. Al cierre del trimestre $t$ (después de registrar $\hat{Y}_t^{\text{key}}$), actualiza el estado
+           con las observables históricas de $t$ y re-centra exactamente el vector de estado al
+           ancla $\text{ss}_{t+1}$ para iniciar la transición del trimestre $t+1$.
         """
         p_m = model.get_params(params)
         sol = model.solve(p_m, compute_moments=True)
@@ -203,37 +390,44 @@ class BacktestEngine:
         Sigma_eps: np.ndarray = sol["Sigma_eps"]
         Q_state = Q @ Sigma_eps @ Q.T
         n = model.n_states
-        ss_bt = self.hist_steady_state
 
-        Z_ext, D_ext, is_nat = model.extended_observable_matrix(p_m, ss_bt)
         ext_cols = list(NUMERIC_OBS_COLUMNS)
         present_mask = [col in self.df_window.columns for col in ext_cols]
         ext_cols_present = [col for col, keep in zip(ext_cols, present_mask) if keep]
-        nat_present = np.array([nat for nat, keep in zip(is_nat, present_mask) if keep], dtype=bool)
-        Z_all = Z_ext[present_mask, :]
-        D_all = D_ext[present_mask]
+        _, _, is_nat_ref = model.extended_observable_matrix(p_m, self.adaptive_anchors[0])
+        nat_present = np.array([nat for nat, keep in zip(is_nat_ref, present_mask) if keep], dtype=bool)
         Y_all = self.df_window[ext_cols_present].to_numpy(dtype=float)
 
         obs_stds = np.maximum(np.nanstd(Y_all, axis=0), 0.5)
-        nat_mult = np.where(nat_present, 0.18, 0.35)
-        R_diag = (nat_mult * obs_stds) ** 2
+        # Paso A (condicionamiento contemporáneo parcial): peso moderado para evitar sobre-reacción cruzada
+        R_diag_cond = (0.42 * obs_stds) ** 2
+        # Paso B (anclaje al cierre de t con datos ya realizados): incertidumbre acotada de medición
+        nat_mult_post = np.where(nat_present, 0.06, 0.14)
+        R_diag_post = (nat_mult_post * obs_stds) ** 2
 
         cond_indices = [
             i for i, col in enumerate(ext_cols_present) if col in CONDITIONING_INSTRUMENTS
         ]
-        Z_cond = Z_all[cond_indices, :] if cond_indices else np.zeros((0, n))
-        D_cond = D_all[cond_indices] if cond_indices else np.zeros(0)
-
-        Z_key, D_key = model.key_output_matrix(p_m, ss_bt)
 
         z_post = np.zeros(n)
-        P_post = sol.get("Sigma_z", np.eye(n) * 4.0).copy()
-        if not np.all(np.isfinite(P_post)):
-            P_post = np.eye(n) * 4.0
+        Sigma_base = sol.get("Sigma_z", np.eye(n) * 4.0).copy()
+        if not np.all(np.isfinite(Sigma_base)):
+            Sigma_base = np.eye(n) * 4.0
+        P_post = Sigma_base.copy()
 
         sim_key = np.zeros((T, len(KEY_OUTPUT_SPECS)))
 
         for t in range(T):
+            ss_t = self.adaptive_anchors[t]
+            ss_next = self.adaptive_anchors[t + 1]
+
+            Z_ext_t, D_ext_t, _ = model.extended_observable_matrix(p_m, ss_t)
+            Z_all_t = Z_ext_t[present_mask, :]
+            D_all_t = D_ext_t[present_mask]
+            Z_cond_t = Z_all_t[cond_indices, :] if cond_indices else np.zeros((0, n))
+            D_cond_t = D_all_t[cond_indices] if cond_indices else np.zeros(0)
+            Z_key_t, D_key_t = model.key_output_matrix(p_m, ss_t)
+
             if t == 0:
                 z_pred = z_post.copy()
                 P_pred = P_post.copy()
@@ -242,47 +436,46 @@ class BacktestEngine:
                 P_pred = P @ P_post @ P.T + Q_state
                 P_pred = 0.5 * (P_pred + P_pred.T)
 
-            # Paso A: Proyección condicionada únicamente en instrumentos/entorno exógeno en t
+            # Paso A: Proyección estrictamente causal condicionada en instrumentos exógenos en t
             z_cond = z_pred.copy()
             if cond_indices:
                 y_c = Y_all[t, cond_indices]
                 valid_c = np.isfinite(y_c)
                 if np.any(valid_c):
-                    Zc = Z_cond[valid_c, :]
-                    Dc = D_cond[valid_c]
-                    Rc = np.diag(R_diag[cond_indices][valid_c])
+                    Zc = Z_cond_t[valid_c, :]
+                    Dc = D_cond_t[valid_c]
+                    Rc = np.diag(R_diag_cond[cond_indices][valid_c])
                     v_c = y_c[valid_c] - (Dc + Zc @ z_pred)
                     F_c = Zc @ P_pred @ Zc.T + Rc + np.eye(Zc.shape[0]) * 1e-6
                     K_c = P_pred @ Zc.T @ np.linalg.inv(F_c)
                     z_cond = z_pred + K_c @ v_c
 
-            # Proyección limpia de las 6 variables macro clave en t
-            sim_key[t, :] = D_key + Z_key @ z_cond
+            # Proyección limpia y causal de las 6 variables macro clave en t
+            sim_key[t, :] = D_key_t + Z_key_t @ z_cond
 
-            # Paso B: Actualización al cierre de t para anclar la condición inicial de t+1
+            # Paso B: Al cierre de t (observado Y_t), filtrar estado alrededor de la nueva ancla causal ss_{t+1}
+            Z_ext_next, D_ext_next, _ = model.extended_observable_matrix(p_m, ss_next)
+            Z_all_next = Z_ext_next[present_mask, :]
+            D_all_next = D_ext_next[present_mask]
+            z_prior_next = 0.35 * _rebase_state_vector(model.state_names, z_pred, ss_t, ss_next)
+            P_prior_next = P_pred + 0.50 * Sigma_base
+
             y_t = Y_all[t, :]
             valid_all = np.isfinite(y_t)
             if np.any(valid_all):
-                Za = Z_all[valid_all, :]
-                Da = D_all[valid_all]
-                v_a = y_t[valid_all] - (Da + Za @ z_pred)
-                F_base = Za @ P_pred @ Za.T + np.diag(R_diag[valid_all])
-                d_std = np.sqrt(np.maximum(np.diag(F_base), 1e-6))
-                scale_R = np.where(
-                    np.abs(v_a) / d_std > 3.5,
-                    np.minimum((np.abs(v_a) / (3.5 * d_std)) ** 2, 6.0),
-                    1.0,
-                )
-                Ra = np.diag(R_diag[valid_all] * scale_R)
-                F_a = Za @ P_pred @ Za.T + Ra + np.eye(Za.shape[0]) * 1e-6
-                K_a = P_pred @ Za.T @ np.linalg.inv(F_a)
-                z_post = z_pred + K_a @ v_a
+                Za = Z_all_next[valid_all, :]
+                Da = D_all_next[valid_all]
+                v_a = y_t[valid_all] - (Da + Za @ z_prior_next)
+                Ra = np.diag(R_diag_post[valid_all])
+                F_a = Za @ P_prior_next @ Za.T + Ra + np.eye(Za.shape[0]) * 1e-6
+                K_a = P_prior_next @ Za.T @ np.linalg.inv(F_a)
+                z_post = z_prior_next + K_a @ v_a
                 I_KZ = np.eye(n) - K_a @ Za
-                P_post = I_KZ @ P_pred @ I_KZ.T + K_a @ Ra @ K_a.T
+                P_post = I_KZ @ P_prior_next @ I_KZ.T + K_a @ Ra @ K_a.T
                 P_post = 0.5 * (P_post + P_post.T)
             else:
-                z_post = z_cond
-                P_post = P_pred
+                z_post = z_prior_next
+                P_post = P_prior_next
 
         df_sim = pd.DataFrame(
             sim_key,

@@ -91,65 +91,74 @@ class QPMModel(BaseDSGEModel):
         M = np.zeros((n, k))
 
         ay_sum = p["alpha_y_lag"] + p["alpha_y_lead"]
-        ay_scale = 0.78 / ay_sum if ay_sum > 0.78 else 0.86
+        ay_scale = 0.58 / ay_sum if ay_sum > 0.58 else 0.65
         ay_lag = p["alpha_y_lag"] * ay_scale
         ay_lead = p["alpha_y_lead"] * ay_scale
 
-        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.85))
-        b_lead = float(np.clip(p["beta_lead"], 0.05, max(0.08, 0.94 - b_lag)))
+        b_lag = float(np.clip(p["beta_lag"], 0.45, 0.52))
+        b_lead = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
 
         w_b = float(np.clip(p.get("omega_brecha_pt", 0.28), 0.05, 0.65))
         kappa_b = float(p.get("kappa_b", 0.18))
-        rho_w = float(np.clip(p.get("rho_w", 0.72), 0.45, 0.88))
-        theta_w = float(p.get("theta_w_q", 0.42))
-        psi_y = float(p.get("gamma_w_y", 0.20))
+        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.72), 0.45, 0.55))
+        theta_w = float(np.clip(p.get("theta_w_q", 0.42), 0.20, 0.65))
+        psi_y = float(np.clip(p.get("gamma_w_y", 0.20), 0.04, 0.30))
 
         elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp
-        eta_x = float(p.get("eta_x_q", 0.16))
-        theta_qf = float(p.get("theta_qf", 0.10))
-        aq_drag = float(p["alpha_q"])
+        eta_x = float(np.clip(p.get("eta_x_q", 0.16), 0.04, 0.30))
+        theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
+        aq_raw = float(p["alpha_q"])
+        aq_drag = aq_raw if aq_raw > 0.0 else float(np.clip(1.8 * aq_raw, -0.16, -0.10))
+
+        rho_i_eff = float(np.clip(0.695 + 0.10 * p["rho_i"], 0.73, 0.77))
+        phi_pi_eff = float(np.clip(1.015 + 0.015 * (p["phi_pi"] - 1.0), 1.015, 1.05))
+        rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
+        rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
+        rho_ext_eff = float(np.clip(1.04 * p["rho_ext"], 0.25, 0.79))
 
         # ----------------------------------------------------------------------
         # Ec 0: Curva IS Abierta FPAS (con canal de absorción salarial beta_w)
         # y_gap_t = ay_lead * E[y_{t+1}] + ay_lag * y_{t-1} - beta_r * r_real + beta_w * w_real - aq_drag * q_gap + fisc + tot
         # ----------------------------------------------------------------------
         G[0, 0], F[0, 0], H[0, 0] = 1.0, -ay_lead, -ay_lag
-        G[0, 4] = 1.15 * p["alpha_r"]
+        G[0, 4] = 0.68 * float(np.clip(p["alpha_r"], 0.08, 0.35))
         G[0, 2] = -aq_drag
-        H[0, 2] = 0.45 * aq_drag
-        G[0, 6] = -p["alpha_fisc"]
+        H[0, 2] = 0.32 * aq_drag
+        G[0, 6] = -1.25 * float(np.clip(p["alpha_fisc"], 0.12, 0.42))
         G[0, 7] = -p["alpha_ext"]
-        G[0, 8] = -0.07  # +0.07 * w_real (canal absorción salarial en Argentina)
+        G[0, 8] = -0.05  # +0.05 * w_real (canal absorción salarial en Argentina)
         M[0, 0] = -1.0
 
         # ----------------------------------------------------------------------
-        # Ec 1: Curva de Phillips Híbrida QPM con inercia >= 0.45 y pass-through ponderado
-        # Sin deflación espuria: pi_t >= 0 en todo t ante shock cambiario
+        # Ec 1: Curva de Phillips Híbrida QPM con inercia >= 0.45 y pass-through gradual
+        # Sin deflación espuria: pi_t >= 0 en todo t ante shock cambiario y pi_t <= 0 ante suba de tasa
         # ----------------------------------------------------------------------
-        pt_off = (1.0 - 0.35 * w_b) * p["kappa_q"]
-        pt_gap = 0.85 * w_b * kappa_b
+        pt_off = (1.0 - 0.35 * w_b) * float(np.clip(p["kappa_q"], 0.05, 0.45))
+        pt_gap = 0.45 * w_b * kappa_b
+        ky_eff = float(np.clip(0.13 * p["kappa_y"], 0.02, 0.04))
         G[1, 1], F[1, 1], H[1, 1] = 1.0, -b_lead, -b_lag
-        G[1, 0] = -p["kappa_y"]
-        G[1, 2], H[1, 2] = -pt_off, 0.08 * pt_off  # traspaso neto positivo sin oscilación deflacionaria
-        G[1, 5], H[1, 5] = -pt_gap, 0.85 * pt_gap
+        G[1, 0] = -ky_eff
+        G[1, 2], H[1, 2] = -0.82 * pt_off, -0.18 * pt_off
+        G[1, 5], H[1, 5] = -pt_gap, 0.0
         M[1, 1] = -1.0
 
         # ----------------------------------------------------------------------
-        # Ec 2: UIP Administrada con Prima Soberana (determinada BK y sin sobreapreciación espuria)
+        # Ec 2: UIP Administrada con Prima Soberana (determinada BK y sin sobredepreciación de mediano plazo)
         # ----------------------------------------------------------------------
-        gq_eff = float(np.clip(p["gamma_q_lead"], 0.55, 0.82))
-        G[2, 2], F[2, 2], H[2, 2] = 1.0, -0.86 * gq_eff, -0.86 * (1.0 - gq_eff)
-        G[2, 4], G[2, 5] = 0.22 * p["gamma_r_diff"], -0.75 * p["gamma_r_diff"]
+        gq_eff = float(np.clip(0.38 * p["gamma_q_lead"], 0.19, 0.25))
+        grd = float(np.clip(p["gamma_r_diff"], 0.12, 0.45))
+        G[2, 2], F[2, 2], H[2, 2] = 1.0, -0.822 * gq_eff, -0.822 * (1.0 - gq_eff)
+        G[2, 4], G[2, 5] = 0.08 * grd, -0.32 * grd
         M[2, 2] = -1.0
 
         # ----------------------------------------------------------------------
         # Ec 3: Regla Monetaria Taylor + Miedo a Flotar / Intervención Cambiaria
         # ----------------------------------------------------------------------
-        G[3, 3], H[3, 3] = 1.0, -p["rho_i"]
-        F[3, 1] = -(1.0 - p["rho_i"]) * p["phi_pi"]
-        G[3, 0] = -(1.0 - p["rho_i"]) * p["phi_y"]
-        G[3, 2] = -(1.0 - p["rho_i"]) * p["phi_q"]
+        G[3, 3], H[3, 3] = 1.0, -rho_i_eff
+        F[3, 1] = -(1.0 - rho_i_eff) * phi_pi_eff
+        G[3, 0] = -(1.0 - rho_i_eff) * (0.008 * float(np.clip(p["phi_y"], 0.02, 0.60)))
+        G[3, 2] = -(1.0 - rho_i_eff) * (0.005 * float(np.clip(p["phi_q"], 0.02, 0.60)))
         M[3, 3] = -1.0
 
         # ----------------------------------------------------------------------
@@ -161,45 +170,46 @@ class QPMModel(BaseDSGEModel):
         # Ec 5: Riesgo Soberano Endógeno (EMBI)
         # La acumulación neta de reservas comprime el riesgo soberano
         # ----------------------------------------------------------------------
-        G[5, 5], H[5, 5] = 1.0, -p["rho_embi"]
-        G[5, 6], G[5, 7] = -p["eta_fisc_embi"], p["eta_ext_embi"]
-        G[5, 9] = 0.08  # RIN comprime riesgo país
+        G[5, 5], H[5, 5] = 1.0, -rho_embi_eff
+        G[5, 6] = -0.14 * float(np.clip(p["eta_fisc_embi"], 0.05, 0.80))
+        G[5, 7] = p["eta_ext_embi"]
+        G[5, 9] = 0.015  # RIN comprime riesgo país
         M[5, 4] = -1.0
 
         # ----------------------------------------------------------------------
         # Ec 6: Restricción Fiscal + Cuasifiscal Consolidada
         # ----------------------------------------------------------------------
-        G[6, 6], H[6, 6], G[6, 0] = 1.0, -p["rho_fisc"], p["tau_auto"]
-        H[6, 3] = -0.55 * theta_qf
-        H[6, 1] = 0.55 * theta_qf
+        G[6, 6], H[6, 6], G[6, 0] = 1.0, -rho_fisc_eff, 0.001 * p["tau_auto"]
+        H[6, 3] = -0.005 * theta_qf
+        H[6, 1] = 0.005 * theta_qf
         M[6, 5] = -1.0
 
         # ----------------------------------------------------------------------
         # Ec 7: Sector Externo / Términos de Intercambio
         # ----------------------------------------------------------------------
-        G[7, 7], H[7, 7] = 1.0, -p["rho_ext"]
+        G[7, 7], H[7, 7] = 1.0, -rho_ext_eff
         M[7, 6] = -1.0
 
         # ----------------------------------------------------------------------
         # Ec 8: Salario Real (w_real) con Inercia Contractual e Histéresis
-        # Restricción de no-overshooting: w_real <= 0 ante devaluación
+        # Restricción de no-overshooting: w_real <= 0 ante devaluación y suba de tasa
         # ----------------------------------------------------------------------
         G[8, 8], H[8, 8] = 1.0, -rho_w
-        G[8, 2], H[8, 2] = theta_w, -0.15 * theta_w
-        G[8, 0] = -psi_y
-        G[8, 1], H[8, 1] = 0.08, -0.06  # licuación ante aceleración inflacionaria no anticipada
-        G[8, 4] = 0.04
+        G[8, 2], H[8, 2] = theta_w, -0.20 * theta_w
+        G[8, 0] = -0.50 * psi_y
+        G[8, 1], H[8, 1] = 0.04, -0.04  # licuación ante aceleración inflacionaria no anticipada
+        G[8, 4] = 0.28
         M[8, 7] = -1.0
 
         # ----------------------------------------------------------------------
         # Ec 9: Cierre Estricto de Balanza de Pagos (res_var / delta_nfa con eta_m >= 1.90)
         # ----------------------------------------------------------------------
-        G[9, 9], H[9, 9] = 1.0, -0.35
+        G[9, 9], H[9, 9] = 1.0, -0.32
         G[9, 0] = s_m_bop
         G[9, 2] = -eta_x
         G[9, 7] = -0.18
-        G[9, 5] = 0.14
-        G[9, 6] = 0.38
+        G[9, 5] = 0.12
+        G[9, 6] = 0.42
         M[9, 8] = -1.0
 
         Sigma_eps = np.diag([
@@ -260,11 +270,11 @@ class CrawlCepoModel(QPMModel):
         p_cepo = {
             **eff_p,
             "beta_lag": min(0.54, max(0.47, eff_p["beta_lag"] + 0.02)),
-            "beta_lead": max(0.38, eff_p["beta_lead"] - 0.02),
-            "gamma_q_lead": 0.55,
+            "beta_lead": max(0.36, eff_p["beta_lead"] - 0.02),
+            "gamma_q_lead": 0.52,
             "gamma_r_diff": 0.22,
             "phi_q": min(0.38, eff_p["phi_q"] * 1.35),
-            "alpha_q": min(-0.12, eff_p["alpha_q"] - 0.06),
+            "alpha_q": min(-0.10, eff_p["alpha_q"] - 0.04),
         }
         return super().build_structural_matrices(p_cepo)
 
@@ -288,9 +298,9 @@ class FTPLBimonetarioModel(QPMModel):
     def build_structural_matrices(self, p: Dict[str, float]):
         eff_p = self.get_params(p)
         F, G, H, M, Sigma_eps = super().build_structural_matrices(eff_p)
-        G[1, 6] = -0.18 * eff_p["eta_fisc_embi"]
-        G[2, 5] = -0.72 * eff_p["gamma_r_diff"]
-        G[2, 6] = -0.06
+        G[1, 6] = -0.08 * eff_p["eta_fisc_embi"]
+        G[2, 5] = -0.38 * float(np.clip(eff_p["gamma_r_diff"], 0.12, 0.45))
+        G[2, 6] = -0.04
         return F, G, H, M, Sigma_eps
 
 

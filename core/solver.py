@@ -15,7 +15,7 @@ def solve_klein_qz(
     M: np.ndarray,
     Sigma_eps: np.ndarray,
     compute_moments: bool = True,
-    max_spectral_radius: float = 0.985,
+    max_spectral_radius: float = 0.915,
 ) -> Dict:
     """
     Resuelve el sistema lineal dinámico estocástico en forma canónica de Klein (2000):
@@ -40,19 +40,18 @@ def solve_klein_qz(
     B[n:, n:] = G
 
     def sort_iuc(alpha, beta):
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ratio = np.where(np.abs(beta) > 1e-10, np.abs(alpha) / np.abs(beta), np.inf)
-        return ratio <= 1.0 + 1e-5
+        return (np.abs(beta) > 1e-12) & (np.abs(alpha) <= (1.0 + 1e-5) * np.abs(beta))
 
     try:
         S, T, alpha, beta, Q_qz, Z_qz = ordqz(B, A, sort=sort_iuc, output="complex")
     except Exception as e:
         return {"solved": False, "status": f"Error QZ: {str(e)}", "bk_code": "ERR"}
 
+    stable_mask = (np.abs(beta) > 1e-12) & (np.abs(alpha) <= (1.0 + 1e-5) * np.abs(beta))
     with np.errstate(divide="ignore", invalid="ignore"):
-        eigvals = np.where(np.abs(beta) > 1e-10, alpha / beta, np.inf)
+        eigvals = np.where(np.abs(beta) > 1e-12, alpha / beta, np.inf)
 
-    n_stable = int(np.sum(np.abs(eigvals) <= 1.0 + 1e-5))
+    n_stable = int(np.sum(stable_mask))
     n_unstable = int(2 * n - n_stable)
 
     Z11 = Z_qz[:n, :n]

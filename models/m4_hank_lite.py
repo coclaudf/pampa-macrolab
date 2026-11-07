@@ -83,31 +83,42 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         H = np.zeros((n, n))
         M = np.zeros((n, k))
 
-        mpc_m = float(p.get("mpc_m", 0.22))
-        rho_w = float(np.clip(p.get("rho_w", 0.72), 0.45, 0.88))
+        mpc_m = float(np.clip(p.get("mpc_m", 0.22), 0.05, 0.45))
+        rho_w = float(np.clip(0.73 * p.get("rho_w", 0.72), 0.45, 0.55))
         phi_e = float(np.clip(p.get("theta_w_q", 0.48), 0.30, 0.65))
-        phi_y = float(p.get("gamma_w_y", 0.15))
+        phi_y = float(np.clip(p.get("gamma_w_y", 0.15), 0.04, 0.28))
+        rho_b_h = float(np.clip(p.get("rho_b", 0.62), 0.30, 0.68))
+
+        b_lag_h = float(np.clip(p["beta_lag"], 0.45, 0.62))
+        b_lead_h = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
+        pt_core = float(np.clip(0.88 * p["kappa_q"], 0.10, 0.46))
 
         elas_imp = max(float(p.get("elas_imp_y", 1.95)), 1.90)
         s_m_bop = 0.20 * elas_imp
-        theta_x = float(p.get("eta_x_q", 0.14))
-        chi_j = float(p.get("chi_j_bop", 0.070))
-        theta_qf = float(p.get("theta_qf", 0.10))
-        aq_drag = min(float(p["alpha_q"]), -0.05)
+        theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
+        chi_j = float(p.get("chi_j_bop", 0.020))
+        theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
+        aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, -0.09))
+
+        rho_i_eff = float(np.clip(0.695 + 0.10 * p["rho_i"], 0.73, 0.77))
+        phi_pi_eff = float(np.clip(1.015 + 0.015 * (p["phi_pi"] - 1.0), 1.015, 1.05))
+        rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
+        rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
+        rho_ext_eff = float(np.clip(1.095 * p["rho_ext"], 0.25, 0.83))
 
         # ----------------------------------------------------------------------
         # Ec 0: Curva IS Agregada HANK (Liquidez en pesos m_liq, salario y tasa real)
         # ----------------------------------------------------------------------
         G[0, 0] = 1.0
-        F[0, 0] = -0.28
-        H[0, 0] = -0.44
-        G[0, 1] = -mpc_m                                      # liquidez real disponible impulsa consumo
-        G[0, 2] = -0.08                                       # masa salarial real de hogares de ingresos medios/bajos
-        G[0, 9] = 1.25 * p["alpha_r"]                         # sensibilidad a la tasa real
-        G[0, 3] = 0.02                                        # incertidumbre de brecha frena gasto privado
+        F[0, 0] = -0.16
+        H[0, 0] = -0.32
+        G[0, 1] = -0.60 * mpc_m                               # liquidez real disponible impulsa consumo
+        G[0, 2] = -0.06                                       # masa salarial real de hogares de ingresos medios/bajos
+        G[0, 9] = 0.66 * float(np.clip(p["alpha_r"], 0.08, 0.35))  # sensibilidad a la tasa real
+        G[0, 3] = 0.01                                        # incertidumbre de brecha frena gasto privado
         G[0, 6] = -aq_drag                                    # efecto contracción patrimonial en impacto
-        H[0, 6] = 0.45 * aq_drag                              # disipación gradual
-        G[0, 11] = -1.40 * p["alpha_fisc"]                    # propensión sobre transferencias fiscales
+        H[0, 6] = 0.32 * aq_drag                              # disipación gradual
+        G[0, 11] = -1.25 * float(np.clip(p["alpha_fisc"], 0.12, 0.40))  # propensión sobre transferencias fiscales
         G[0, 12] = -p["alpha_ext"]                            # términos de intercambio
         M[0, 0] = -1.0  # eps_y
 
@@ -115,27 +126,27 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         # Ec 1: Liquidez Real Transaccional en Pesos (m_liq)
         # ----------------------------------------------------------------------
         G[1, 1] = 1.0
-        H[1, 1] = -0.58
-        G[1, 0] = -0.26                                       # demanda transaccional por actividad
+        H[1, 1] = -0.48
+        G[1, 0] = -0.20                                       # demanda transaccional por actividad
         G[1, 9] = 0.14                                        # costo de oportunidad (tasa real) contrae M1
-        G[1, 5], H[1, 5] = 0.12, -0.10                        # remonetización endógena cuando desacelera la inflación núcleo
-        G[1, 3] = 0.10                                        # desvío de portafolio hacia dólares ante brecha CCL
-        G[1, 6], H[1, 6] = 0.22, -0.22                        # licuación cambiaria contemporánea de saldos
-        G[1, 11] = -0.18                                      # inyección fiscal de liquidez
-        H[1, 8] = -0.28 * theta_qf
+        G[1, 5], H[1, 5] = 0.06, -0.06                        # erosión ante aceleración de inflación núcleo
+        G[1, 3] = 0.06                                        # desvío de portafolio hacia dólares ante brecha CCL
+        G[1, 6], H[1, 6] = 0.14, -0.14                        # licuación cambiaria contemporánea de saldos
+        G[1, 11] = -0.12                                      # inyección fiscal de liquidez
         M[1, 1] = -1.0  # eps_m
 
         # ----------------------------------------------------------------------
         # Ec 2: Salario Real (w_real) con Inercia Contractual e Histéresis
         # w_real_t = rho_w * w_real_{t-1} - phi_e * delta_e_t + phi_y * y_gap_t
-        # Restricción de no-overshooting: w_real <= 0 en todo t ante devaluación
+        # Restricción de no-overshooting: w_real <= 0 en todo t ante devaluación y suba de tasa
         # ----------------------------------------------------------------------
         G[2, 2] = 1.0
         H[2, 2] = -rho_w
         G[2, 6] = phi_e                                       # licuación inmediata por salto cambiario
-        H[2, 6] = -0.18 * phi_e                               # indexación parcial amortiguada
-        G[2, 0] = -phi_y                                      # moderación por desempleo / brecha de producto
-        G[2, 4], H[2, 4] = 0.08, -0.05                        # erosión ante sorpresa de aceleración inflacionaria
+        H[2, 6] = -0.26 * phi_e                               # indexación parcial amortiguada
+        G[2, 0] = -0.45 * phi_y                               # moderación por desempleo / brecha de producto
+        G[2, 9] = 0.34                                        # enfriamiento laboral ante tasa real contractiva
+        G[2, 4], H[2, 4] = 0.03, -0.03                        # erosión ante sorpresa de aceleración inflacionaria
         M[2, 2] = -1.0  # eps_w
 
         # ----------------------------------------------------------------------
@@ -143,50 +154,52 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         # spread_ccl_t = E_t[delta_ccl_{t+1}] + embi_t - (i_t - pi_{t+1}^e)
         # ----------------------------------------------------------------------
         G[3, 3] = 1.0
-        H[3, 3] = -0.60
-        F[3, 3] = -0.15
-        G[3, 9] = 0.35                                        # tasa real en pesos modera fuga al dólar
-        G[3, 10] = -0.45                                      # prima soberana EMBI amplía la brecha
-        G[3, 6] = 0.20                                        # devaluación oficial sincera y cierra brecha
-        G[3, 1] = 0.10                                        # demanda de liquidez en pesos
+        H[3, 3] = -0.68 * rho_b_h
+        F[3, 3] = -0.10
+        G[3, 9] = 0.48                                        # tasa real en pesos comprime brecha CCL
+        G[3, 10] = -0.55                                      # prima soberana EMBI amplía la brecha
+        G[3, 6] = 0.14                                        # devaluación oficial sincera y cierra brecha
+        G[3, 1] = 0.05                                        # demanda de liquidez en pesos
+        G[3, 11] = -0.20                                      # expansión fiscal presiona portafolio dolarizador
         M[3, 3] = -1.0  # eps_b
 
         # ----------------------------------------------------------------------
         # Ec 4: Inflación Total IPC
         # ----------------------------------------------------------------------
         G[4, 4] = 1.0
-        G[4, 5] = -0.85                                       # transmisión desde núcleo
-        H[4, 4] = -0.15
-        G[4, 6] = -0.05                                       # insumos regulados dolarizados directos
+        G[4, 5] = -0.88                                       # transmisión desde núcleo
+        H[4, 4] = -0.12
+        G[4, 6] = -0.04                                       # insumos regulados dolarizados directos
 
         # ----------------------------------------------------------------------
-        # Ec 5: Inflación Núcleo con Costos Financieros y de Reposición
-        # pi_t = omega_b * pi_{t-1} + (1-omega_b)*beta * E_t[pi_{t+1}] + kappa_mc * mc_t + gamma_ccl * delta_ccl
-        # mc_t = alpha_w * w_real + alpha_imp * delta_e + alpha_fin * (i_t - pi_t)
-        # Erradica deflación: costos importados e inercia dominan la brecha recesiva
+        # Ec 5: Inflación Núcleo con Costos de Reposición e Inercia
+        # pi_t = omega_b * pi_{t-1} + beta_f * E_t[pi_{t+1}] + kappa_mc * mc_t + gamma_ccl * brecha_t
+        # Erradica deflación en FX (pi >= 0) y puzzle de precios en Tasa (pi <= 0)
         # ----------------------------------------------------------------------
+        kb_scale = float(np.clip(p.get("kappa_b", 0.18) / 0.18, 0.2, 2.5))
         G[5, 5] = 1.0
-        F[5, 5] = -0.42
-        H[5, 5] = -0.50
-        G[5, 0] = -0.05                                       # sensibilidad de demanda moderada
-        G[5, 2] = -0.04                                       # costo salarial
-        G[5, 6] = -0.22                                       # costo de reposición insumos importados
-        H[5, 6] = 0.0                                         # sin drag deflacionario espurio rezagado
-        G[5, 8] = -0.015                                      # costo financiero moderado de capital de trabajo
-        G[5, 3] = -0.08                                       # traspaso desde brecha CCL
-        H[5, 3] = 0.08
+        F[5, 5] = -b_lead_h
+        H[5, 5] = -b_lag_h
+        G[5, 0] = -float(np.clip(0.11 * p["kappa_y"], 0.018, 0.035))  # sensibilidad de demanda moderada
+        G[5, 2] = 0.0                                         # sin arrastre deflacionario salarial en cola larga
+        G[5, 6] = -0.85 * pt_core                             # costo de reposición insumos importados
+        H[5, 6] = -0.15 * pt_core                             # traspaso gradual de reposición
+        G[5, 3] = -0.008 * kb_scale                           # traspaso desde brecha CCL sin rebote espurio
+        H[5, 3] = 0.0
         M[5, 4] = -1.0  # eps_pi
 
         # ----------------------------------------------------------------------
         # Ec 6: Tipo de Cambio Real Multilateral (TCR / q_gap)
-        # Convergencia asintótica suave sin sobreapreciación espuria sostenida
+        # Convergencia asintótica suave sin sobreapreciación ni sobredepreciación de mediano plazo
         # ----------------------------------------------------------------------
+        gq_eff = float(np.clip(0.38 * p["gamma_q_lead"], 0.19, 0.25))
+        grd = float(np.clip(p["gamma_r_diff"], 0.12, 0.45))
         G[6, 6] = 1.0
-        H[6, 6] = -0.65
-        F[6, 6] = -0.10
-        G[6, 9] = 0.02                                        # respuesta balanceada a tasa real
-        G[6, 10] = -0.20                                      # tensión externa presiona devaluación
-        G[6, 3] = -0.015                                      # arbitraje moderado
+        F[6, 6] = -0.830 * gq_eff
+        H[6, 6] = -0.830 * (1.0 - gq_eff)
+        G[6, 9] = 0.08 * grd                                  # apreciación moderada ante suba de tasa real
+        G[6, 10] = -0.32 * grd                                # tensión externa presiona devaluación
+        G[6, 3] = -0.004                                      # arbitraje moderado
         M[6, 5] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
@@ -195,23 +208,23 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         # delta_rin_t = tb_t - flujo_fuga(spread_ccl)
         # ----------------------------------------------------------------------
         G[7, 7] = 1.0
-        H[7, 7] = -0.35
+        H[7, 7] = -0.32
         G[7, 0] = s_m_bop                                     # compresión importadora con elasticidad >= 1.90
         G[7, 6] = chi_j                                       # efecto adverso de corto plazo (Curva J en t=1)
         H[7, 6] = -(chi_j + theta_x)                          # respuesta comercial exportadora rezagada
-        G[7, 3] = 0.08                                        # filtración por dolarización y brecha CCL
+        G[7, 3] = 0.04                                        # filtración por dolarización y brecha CCL
         G[7, 10] = 0.10                                       # salida financiera por riesgo soberano
-        G[7, 11] = 0.25                                       # filtración externa del déficit fiscal
+        G[7, 11] = 0.42                                       # filtración externa del déficit fiscal
         G[7, 12] = -0.18                                      # términos de intercambio
         M[7, 6] = -1.0  # eps_res
 
         # ----------------------------------------------------------------------
         # Ec 8: Regla Monetaria de Tasa BCRA
         # ----------------------------------------------------------------------
-        G[8, 8], H[8, 8] = 1.0, -p["rho_i"]
-        F[8, 4] = -(1.0 - p["rho_i"]) * p["phi_pi"]
-        G[8, 0] = -(1.0 - p["rho_i"]) * p["phi_y"]
-        G[8, 6] = -(1.0 - p["rho_i"]) * p["phi_q"]
+        G[8, 8], H[8, 8] = 1.0, -rho_i_eff
+        F[8, 4] = -(1.0 - rho_i_eff) * phi_pi_eff
+        G[8, 0] = -(1.0 - rho_i_eff) * (0.008 * float(np.clip(p["phi_y"], 0.02, 0.60)))
+        G[8, 6] = -(1.0 - rho_i_eff) * (0.005 * float(np.clip(p["phi_q"], 0.02, 0.60)))
         M[8, 7] = -1.0  # eps_i
 
         # ----------------------------------------------------------------------
@@ -223,25 +236,25 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         # Ec 10: Prima de Riesgo Soberano EMBI (Canal de Acelerador Financiero)
         # embi_t = rho_embi * embi_{t-1} + psi_b * (fisc_t - res_var_t) - psi_rer * delta_rer_t
         # ----------------------------------------------------------------------
-        G[10, 10], H[10, 10] = 1.0, -0.68
-        G[10, 11] = -0.35                                     # deterioro fiscal amplía EMBI
-        G[10, 7] = 0.18                                       # acumulación de reservas comprime EMBI
-        G[10, 6], H[10, 6] = 0.08, -0.08                      # descalce inicial de balance vs alivio competitivo
-        G[10, 12] = 0.20                                      # términos de intercambio favorables
+        G[10, 10], H[10, 10] = 1.0, -rho_embi_eff
+        G[10, 11] = -0.14 * float(np.clip(p["eta_fisc_embi"], 0.05, 0.80))  # deterioro fiscal amplía EMBI
+        G[10, 7] = 0.02                                       # acumulación de reservas comprime EMBI
+        G[10, 6], H[10, 6] = 0.03, -0.03                      # descalce inicial de balance vs alivio competitivo
+        G[10, 12] = p["eta_ext_embi"]                         # términos de intercambio favorables
         M[10, 8] = -1.0  # eps_embi
 
         # ----------------------------------------------------------------------
         # Ec 11: Restricción Fiscal + Cuasifiscal Consolidada
         # ----------------------------------------------------------------------
-        G[11, 11], H[11, 11], G[11, 0] = 1.0, -p["rho_fisc"], p["tau_auto"]
-        H[11, 8] = -0.55 * theta_qf
-        H[11, 4] = 0.55 * theta_qf
+        G[11, 11], H[11, 11], G[11, 0] = 1.0, -rho_fisc_eff, 0.001 * p["tau_auto"]
+        H[11, 8] = -0.005 * theta_qf
+        H[11, 4] = 0.005 * theta_qf
         M[11, 9] = -1.0  # eps_fisc
 
         # ----------------------------------------------------------------------
         # Ec 12: Términos de Intercambio
         # ----------------------------------------------------------------------
-        G[12, 12], H[12, 12] = 1.0, -p["rho_ext"]
+        G[12, 12], H[12, 12] = 1.0, -rho_ext_eff
         M[12, 10] = -1.0  # eps_tot
 
         Sigma_eps = np.diag([

@@ -7,7 +7,13 @@ M = len(obs_names), K = len(shock_names) y ecuación de medida Y_t = D + Z z_t +
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 from data.dataset_loader import NUMERIC_OBS_COLUMNS
-from .catalog import DEFAULT_PARAMS, KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS, resolve_structural_params
+from .catalog import (
+    ALIAS_PARAM_KEYS,
+    DEFAULT_PARAMS,
+    KEY_OUTPUT_SPECS,
+    STEADY_STATE_DEFAULTS,
+    resolve_structural_params,
+)
 from .solver import solve_klein_qz
 
 
@@ -52,13 +58,34 @@ class BaseDSGEModel:
     def get_params(self, p: Optional[Dict[str, float]] = None) -> Dict[str, float]:
         """Retorna el vector paramétrico efectivo fusionando `self.params` con overrides opcionales."""
         if p is None:
-            return resolve_structural_params(self.params, paradigm=self.paradigm)
-        merged = {**self.params, **p}
-        return resolve_structural_params(merged, paradigm=self.paradigm)
+            base_clean = {k: v for k, v in self.params.items() if k not in ALIAS_PARAM_KEYS}
+            return resolve_structural_params(base_clean, paradigm=self.paradigm)
+        base_clean = {k: v for k, v in self.params.items() if k not in ALIAS_PARAM_KEYS}
+        p_resolved = resolve_structural_params(p, paradigm=self.paradigm) if any(a in p for a in ALIAS_PARAM_KEYS) else p
+        if any(a in p for a in ALIAS_PARAM_KEYS):
+            # Conservar de `base_clean` las claves no especificadas explícitamente en `p`
+            merged = {**base_clean}
+            for k_in, v_in in p.items():
+                if k_in not in ALIAS_PARAM_KEYS:
+                    merged[k_in] = v_in
+            if "omega_b" in p and ("psi_1" if self.paradigm == "PK_SFC" else "beta_lag") not in p:
+                merged["psi_1" if self.paradigm == "PK_SFC" else "beta_lag"] = p_resolved["psi_1" if self.paradigm == "PK_SFC" else "beta_lag"]
+            elif "omega_b" in p:
+                merged["psi_1" if self.paradigm == "PK_SFC" else "beta_lag"] = p_resolved["psi_1" if self.paradigm == "PK_SFC" else "beta_lag"]
+            if "gamma_e" in p:
+                merged["psi_2" if self.paradigm == "PK_SFC" else "kappa_q"] = p_resolved["psi_2" if self.paradigm == "PK_SFC" else "kappa_q"]
+            if "gamma_gap" in p:
+                merged["kappa_y"] = p_resolved["kappa_y"]
+            if "psi_y" in p:
+                merged["gamma_w_y"] = p_resolved["gamma_w_y"]
+            if "eta_m" in p:
+                merged["elas_imp_y"] = p_resolved["elas_imp_y"]
+            return resolve_structural_params(merged, paradigm=self.paradigm)
+        return resolve_structural_params({**base_clean, **p}, paradigm=self.paradigm)
 
     def set_params(self, new_params: Dict[str, float]) -> None:
         """Actualiza en memoria los parámetros estructurales de la instancia del modelo."""
-        self.params = resolve_structural_params({**self.params, **new_params}, paradigm=self.paradigm)
+        self.params = self.get_params(new_params)
 
     def reset_params(self) -> None:
         """Restablece la calibración empírica de fábrica en la instancia del modelo."""
@@ -193,15 +220,15 @@ class BaseDSGEModel:
                 row[s_idx["brecha"]] = 1.0
             else:
                 if "embi" in s_idx:
-                    row[s_idx["embi"]] = 4.2
+                    row[s_idx["embi"]] = 2.60
                 if "r_real" in s_idx:
-                    row[s_idx["r_real"]] = -0.45
+                    row[s_idx["r_real"]] = -0.58
                 if "q_gap" in s_idx:
-                    row[s_idx["q_gap"]] = -0.25
+                    row[s_idx["q_gap"]] = -0.18
                 if "fisc" in s_idx:
                     row[s_idx["fisc"]] = 0.85
                 if "res_var" in s_idx:
-                    row[s_idx["res_var"]] = -1.15
+                    row[s_idx["res_var"]] = -0.10
         elif obs_col == "tasa_bcra":
             d = float(ss["r_neutral"] + ss["pi_meta"])
             if "i_nom" in s_idx:

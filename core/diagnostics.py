@@ -73,9 +73,7 @@ def check_stability(
     B[n:, n:] = G
 
     def sort_iuc(alpha, beta):
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ratio = np.where(np.abs(beta) > 1e-10, np.abs(alpha) / np.abs(beta), np.inf)
-        return ratio <= 1.0 + 1e-5
+        return (np.abs(beta) > 1e-12) & (np.abs(alpha) <= (1.0 + 1e-5) * np.abs(beta))
 
     try:
         _, _, alpha, beta, _, Z_qz = ordqz(B, A, sort=sort_iuc, output="complex")
@@ -101,11 +99,12 @@ def check_stability(
             "warnings": [f"No convergió la factorización generalizada de Schur (QZ): {exc}"],
         }
 
+    stable_mask = (np.abs(beta) > 1e-12) & (np.abs(alpha) <= (1.0 + 1e-5) * np.abs(beta))
     with np.errstate(divide="ignore", invalid="ignore"):
-        qz_eigvals = np.where(np.abs(beta) > 1e-10, alpha / beta, np.inf)
+        qz_eigvals = np.where(np.abs(beta) > 1e-12, alpha / beta, np.inf)
         qz_mods = np.where(np.isfinite(qz_eigvals), np.abs(qz_eigvals), np.inf)
 
-    n_stable = int(np.sum(qz_mods <= 1.0 + 1e-5))
+    n_stable = int(np.sum(stable_mask))
     n_unstable = int(2 * n - n_stable)
 
     Z11 = Z_qz[:n, :n]
@@ -163,12 +162,12 @@ def check_stability(
         except Exception as exc:
             warnings_list.append(f"Fallo al resolver la ecuación discreta de Lyapunov: {exc}")
 
-    # 3. Verificación Blanchard-Kahn vs Lyapunov según paradigma
+    # 3. Verificación Blanchard-Kahn vs Lyapunov según paradigma (con cota asintótica rho < 0.92)
     bk_satisfied = (
         n_stable == n
         and not used_fallback_iter
         and cond_z11 < 1e8
-        and rho_raw < 1.0 - 1e-5
+        and rho_raw < 0.92
         and klein_residual < 1e-7
     )
 
@@ -186,6 +185,10 @@ def check_stability(
                 f"Indeterminancia Blanchard-Kahn: raíces estables={n_stable} > estados={n}. "
                 "Existen equilibrios múltiples (sunspots); revise el Principio de Taylor (phi_pi > 1)."
             )
+        elif rho_raw >= 0.92:
+            warnings_list.append(
+                f"Persistencia excesiva (ρ(P)={rho_raw:.4f} ≥ 0.92): las IRFs no convergen en T+16."
+            )
         if cond_z11 >= 1e8:
             warnings_list.append(
                 f"Subespacio estable mal condicionado (cond(Z11)={cond_z11:.2e}): posible singularidad de rango."
@@ -200,9 +203,9 @@ def check_stability(
                 f"Inestabilidad de Lyapunov en PK-SFC: radio espectral ρ(P)={rho_raw:.4f} ≥ 1. "
                 "La espiral precios-salarios o el ajuste cambiario externo es explosivo."
             )
-        elif rho_raw > 0.96:
+        elif rho_raw >= 0.92:
             warnings_list.append(
-                f"Persistencia asintótica elevada en PK-SFC (ρ(P)={rho_raw:.4f} cercano a raíz unitaria)."
+                f"Persistencia asintótica elevada en PK-SFC (ρ(P)={rho_raw:.4f} ≥ 0.92)."
             )
         if not lyapunov_satisfied:
             hard_fail = True
@@ -395,11 +398,12 @@ def run_stress_tests(
     # SHOCK 2: Suba de tasa de política monetaria (+500 pb = +5.0 pp TNA)
     # --------------------------------------------------------------------------
     s_rate = _calibrated_shock_size(model, sol, "eps_i", "i_nom", 5.0)
-    irf_rate_states = compute_irf(sol, model.shock_index("eps_i"), s_rate, horizon=horizon)
-    key_rate = model.project_key_outputs(irf_rate_states, p, ss, deviations_only=True)
+    irf_rate_long = compute_irf(sol, model.shock_index("eps_i"), s_rate, horizon=max(horizon, 16))
+    key_rate_long = model.project_key_outputs(irf_rate_long, p, ss, deviations_only=True)
+    key_rate = {k: v[:horizon] for k, v in key_rate_long.items()}
 
     r_real_0 = (
-        float(irf_rate_states[0, model.state_index("r_real")])
+        float(irf_rate_long[0, model.state_index("r_real")])
         if "r_real" in model.state_names
         else 5.0
     )
@@ -407,24 +411,42 @@ def run_stress_tests(
     y_min_rate = float(np.min(key_rate["y_growth"][:5]))
     y_cum4_rate = float(np.sum(key_rate["y_growth"][:4]))
     y_end_rate = float(key_rate["y_growth"][-1])
+    y_max_rate = float(np.max(key_rate_long["y_growth"]))
+    pi_max_rate = float(np.max(key_rate_long["pi_anual"]))
+    w_max_rate = float(np.max(key_rate_long["w_real"]))
+    rer_max_rate = float(np.max(key_rate_long["rer"]))
+    br_max_rate = float(np.max(key_rate_long["brecha"]))
 
     cond_real_tightening = r_real_0 > 0.10
-    cond_output_cost = (y_min_rate < -0.05) and (y_cum4_rate < -0.10)
+    cond_output_cost = (y_min_rate < -0.05) and (y_cum4_rate < -0.10) and (y_max_rate <= 1e-4)
+    cond_no_price_puzzle = (pi_max_rate <= 1e-4) and (w_max_rate <= 1e-4)
+    cond_fx_compression = (float(key_rate["rer"][0]) < 0.0) and (rer_max_rate <= 1e-4) and (br_max_rate <= 1e-4)
     cond_gradual_decay = abs(y_end_rate) <= abs(y_min_rate) + 1e-5
-    pass_rate = bool(cond_real_tightening and cond_output_cost and cond_gradual_decay)
+    pass_rate = bool(
+        cond_real_tightening
+        and cond_output_cost
+        and cond_no_price_puzzle
+        and cond_fx_compression
+        and cond_gradual_decay
+    )
 
     if pass_rate:
         exp_rate = (
-            f"PASS — Transmisión monetaria gradual verificada: la suba de +500 pb eleva la tasa real ex-ante "
-            f"(+{r_real_0:.2f} pp), enfría gradualmente la demanda interna (impacto {y0_rate:.2f}%, "
-            f"piso {y_min_rate:.2f}%, pérdida acumulada 1 año {y_cum4_rate:.2f} pp) y converge a T+8 ({y_end_rate:+.2f}%)."
+            f"PASS — Transmisión monetaria contractiva y desinflacionaria verificada: la suba de +500 pb eleva "
+            f"la tasa real ex-ante (+{r_real_0:.2f} pp), enfría la demanda (impacto {y0_rate:.2f}%, "
+            f"piso {y_min_rate:.2f}%), reduce la inflación (máx {pi_max_rate:.2f} pp ≤ 0), comprime brecha/TCR "
+            f"y converge monótonamente hacia 0 ({y_end_rate:+.2f}% en T+8)."
         )
     else:
         reasons_rate = []
         if not cond_real_tightening:
             reasons_rate.append(f"la tasa real ex-ante no subió ({r_real_0:+.2f} pp)")
         if not cond_output_cost:
-            reasons_rate.append(f"sin costo contractivo en actividad (mín {y_min_rate:+.2f}%, acum {y_cum4_rate:+.2f} pp)")
+            reasons_rate.append(f"anomalía en actividad (mín {y_min_rate:+.2f}%, máx {y_max_rate:+.2f}%)")
+        if not cond_no_price_puzzle:
+            reasons_rate.append(f"puzzle inflacionario o salarial (máx π {pi_max_rate:+.2f}, máx w {w_max_rate:+.2f})")
+        if not cond_fx_compression:
+            reasons_rate.append(f"sobredepreciación espuria de TCR/brecha (máx TCR {rer_max_rate:+.2f}, máx brecha {br_max_rate:+.2f})")
         if not cond_gradual_decay:
             reasons_rate.append(f"trayectoria divergente al trimestre 8 ({y_end_rate:+.2f}%)")
         exp_rate = "FAIL — Anomalía en mecanismo de transmisión monetaria: " + "; ".join(reasons_rate) + "."
@@ -433,24 +455,26 @@ def run_stress_tests(
     # SHOCK 3: Expansión de gasto público primario (+1.5% PIB en impulso `fisc`)
     # --------------------------------------------------------------------------
     s_fisc = _calibrated_shock_size(model, sol, "eps_fisc", "fisc", 1.5)
-    irf_fisc_states = compute_irf(sol, model.shock_index("eps_fisc"), s_fisc, horizon=horizon)
-    key_fisc = model.project_key_outputs(irf_fisc_states, p, ss, deviations_only=True)
+    irf_fisc_long = compute_irf(sol, model.shock_index("eps_fisc"), s_fisc, horizon=max(horizon, 16))
+    key_fisc_long = model.project_key_outputs(irf_fisc_long, p, ss, deviations_only=True)
+    key_fisc = {k: v[:horizon] for k, v in key_fisc_long.items()}
 
     y0_fisc = float(key_fisc["y_growth"][0])
     nfa0_fisc = float(key_fisc["delta_nfa"][0])
     nfa_min_fisc = float(np.min(key_fisc["delta_nfa"][:4]))
     nfa_cum4_fisc = float(np.sum(key_fisc["delta_nfa"][:4]))
+    nfa_max_8q = float(np.max(key_fisc_long["delta_nfa"][:8]))
     brecha0_fisc = float(key_fisc["brecha"][0])
 
     cond_fisc_demand = y0_fisc > 0.02
-    cond_bop_drain = (nfa0_fisc < -0.02) and (nfa_cum4_fisc < -0.15)
+    cond_bop_drain = (nfa0_fisc < -0.02) and (nfa_cum4_fisc < -0.15) and (nfa_max_8q < 0.0)
     pass_fisc = bool(cond_fisc_demand and cond_bop_drain)
 
     if pass_fisc:
         exp_fisc = (
             f"PASS — Restricción externa y déficit gemelo verificados: el impulso fiscal (+1.5% PIB) "
             f"expande la actividad ({y0_fisc:+.2f}%), dispara importaciones (elasticidad >= 1.9) y prima soberana, "
-            f"drenando reservas netas ({nfa0_fisc:.2f} USD MM en T+1; {nfa_cum4_fisc:.2f} USD MM acumulados en 4 trim.) "
+            f"drenando reservas netas de T+1 a T+8 ({nfa0_fisc:.2f} USD MM en T+1; {nfa_cum4_fisc:.2f} USD MM acumulados en 4 trim.) "
             f"con presión cambiaria sobre brecha ({brecha0_fisc:+.2f} pp)."
         )
     else:
@@ -459,7 +483,7 @@ def run_stress_tests(
             reasons_fisc.append(f"multiplicador de impacto nulo/negativo ({y0_fisc:+.2f}%)")
         if not cond_bop_drain:
             reasons_fisc.append(
-                f"no se verificó deterioro en reservas/BoP (T+1: {nfa0_fisc:+.2f}, acum 4T: {nfa_cum4_fisc:+.2f} USD MM)"
+                f"drenaje externo insuficiente o rebote espurio en T+1..8 (T+1: {nfa0_fisc:+.2f}, máx 8T: {nfa_max_8q:+.2f} USD MM)"
             )
         exp_fisc = "FAIL — Inconsistencia en cierre fiscal-externo de Balanza de Pagos: " + "; ".join(reasons_fisc) + "."
 

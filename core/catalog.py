@@ -160,6 +160,9 @@ KEY_OUTPUT_SPECS: List[Dict[str, str]] = [
 KEY_OUTPUT_CODES: List[str] = [spec["key"] for spec in KEY_OUTPUT_SPECS]
 
 
+ALIAS_PARAM_KEYS = ("omega_b", "gamma_e", "gamma_gap", "psi_y", "eta_m")
+
+
 def resolve_structural_params(
     raw_params: Dict[str, float] | None = None, paradigm: str = "DSGE"
 ) -> Dict[str, float]:
@@ -172,25 +175,35 @@ def resolve_structural_params(
 
     if "omega_b" in raw:
         val_ob = float(raw["omega_b"])
-        if paradigm == "PK_SFC" and "psi_1" not in raw:
-            p["psi_1"] = val_ob
-        elif "beta_lag" not in raw:
-            p["beta_lag"] = val_ob
+        if paradigm == "PK_SFC":
+            if "psi_1" not in raw or float(raw["psi_1"]) == DEFAULT_PARAMS["psi_1"]:
+                p["psi_1"] = val_ob
+        else:
+            if "beta_lag" not in raw or float(raw["beta_lag"]) == DEFAULT_PARAMS["beta_lag"]:
+                p["beta_lag"] = val_ob
 
     if "gamma_e" in raw:
         val_ge = float(raw["gamma_e"])
-        if paradigm == "PK_SFC" and "psi_2" not in raw:
-            p["psi_2"] = val_ge
-        elif "kappa_q" not in raw:
-            p["kappa_q"] = val_ge
+        if paradigm == "PK_SFC":
+            if "psi_2" not in raw or float(raw["psi_2"]) == DEFAULT_PARAMS["psi_2"]:
+                p["psi_2"] = val_ge
+        else:
+            if "kappa_q" not in raw or float(raw["kappa_q"]) == DEFAULT_PARAMS["kappa_q"]:
+                p["kappa_q"] = val_ge
 
-    if "gamma_gap" in raw and "kappa_y" not in raw:
+    if "gamma_gap" in raw and (
+        "kappa_y" not in raw or float(raw["kappa_y"]) == DEFAULT_PARAMS["kappa_y"]
+    ):
         p["kappa_y"] = float(raw["gamma_gap"])
 
-    if "psi_y" in raw and "gamma_w_y" not in raw:
+    if "psi_y" in raw and (
+        "gamma_w_y" not in raw or float(raw["gamma_w_y"]) == DEFAULT_PARAMS["gamma_w_y"]
+    ):
         p["gamma_w_y"] = float(raw["psi_y"])
 
-    if "eta_m" in raw and "elas_imp_y" not in raw:
+    if "eta_m" in raw and (
+        "elas_imp_y" not in raw or float(raw["elas_imp_y"]) == DEFAULT_PARAMS["elas_imp_y"]
+    ):
         p["elas_imp_y"] = float(raw["eta_m"])
 
     # Espejar alias canónicos de salida para serialización / inspección
