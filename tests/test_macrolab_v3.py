@@ -283,6 +283,15 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertGreater(float(nfa_fx[0]), 0.05, f"Sin mejora externa inicial en {school.code}")
             self.assertGreater(float(np.max(nfa_fx[1:4])), 0.50, f"Sin recomposición de reservas en t=2..4 en {school.code}")
 
+            if school.code == "SOE_MULTI":
+                pi_path = key_fx["pi_anual"]
+                self.assertTrue(np.all(pi_path >= 0.0), f"Deflación espuria en SOE_MULTI: {pi_path}")
+                self.assertGreaterEqual(float(np.min(rer_path)), -0.05, f"Sobreapreciación en SOE_MULTI: {rer_path}")
+                ydom_irf = irf_fx[:3, school.state_index("y_dom")]
+                yprim_irf = irf_fx[1:4, school.state_index("y_prim")]
+                self.assertTrue(np.all(ydom_irf < 0.0), f"No transables no se contraen en SOE_MULTI: {ydom_irf}")
+                self.assertTrue(np.all(yprim_irf > 0.0), f"Transables no se expanden en SOE_MULTI: {yprim_irf}")
+
             if school.code == "TANK_AR":
                 pi_path = key_fx["pi_anual"]
                 self.assertTrue(np.all(pi_path >= 0.0), f"Deflación espuria en TANK_AR: {pi_path}")

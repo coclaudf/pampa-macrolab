@@ -1059,9 +1059,36 @@ with tabs[1]:
             "(Céspedes-Chang-Velasco), pass-through ponderado por brecha y regla de política Taylor con suavización de tasa."
         )
     elif irf_school_inspect == "SOE_MULTI":
-        st.info(
-            "**2. SOE-Multi (Agro/Minería):** Economía multisectorial donde el sector primario exportador responde a términos "
-            "de intercambio internacionales, mientras el sector no transable urbano absorbe el costo contractivo del salto cambiario."
+        st.markdown(
+            """
+            <div style="background-color: #ecfdf5; border-left: 5px solid #059669; padding: 16px 20px; border-radius: 8px; border: 1px solid #d1fae5; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #065f46; margin-bottom: 8px;">
+                    🌾 Escuela 2: SOE-Multisectorial (Agro Pampa Húmeda, Vaca Muerta y Minería vs. Mercado Interno No Transable)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Conflicto de Precios Relativos Transables vs. No Transables (\(P_T\) en dólares vs. \(P_N\) en pesos):</b><br>
+                            El modelo dual (<i>Salter, 1959; Swan, 1960; Bruno, 1976</i>) desacopla la economía en dos esferas con regímenes de fijación de precios opuestos:
+                            el <b>Sector Transable (\(T\))</b> (Agro, Hidrocarburos no convencionales de Vaca Muerta y Minería, \(\\omega_{\\text{prim}} = 0.22, \\gamma_T = 0.38\)) es tomador de precios internacionales en moneda extranjera (\(P_T^*\)), por lo que una devaluación del tipo de cambio oficial (\(\\Delta e_t\)) se traslada <b>1:1 de inmediato</b> a la inflación transable (\(\\pi_{T,t}\)). En contraste, el <b>Sector No Transable (\(N\))</b> (Servicios urbanos, Construcción, Comercio local) fija precios por mark-up doméstico sobre salarios con inercia contractual (\(\\omega_N \\ge 0.50\)). El precio relativo \(p_{\\text{rel}} = P_T / P_N\) altera drásticamente la distribución del ingreso en favor de los exportadores y en detrimento de la canasta salarial urbana.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Dinámica Salarial y Efecto Balassa-Samuelson Inverso (Devaluación Contractiva Díaz-Alejandro):</b><br>
+                            En Argentina opera el mecanismo de devaluación contractiva de <i>Díaz-Alejandro (1963)</i> y <i>Frenkel & Rapetti (2012)</i>: la canasta de consumo salarial es intensiva en bienes transables (alimentos, energía). Al devaluar, el salto inmediato de \(\\pi_{T,t}\) empuja la inflación general (\(\\pi_t\)) muy por encima del reajuste paritario rezagado (\(\\hat{w}_t\)), provocando una <b>fuerte contracción del salario real (\(w\\_real_t &lt; 0\)) en \(t=1..3\)</b> (piso en \(-8.9\\%\) en \(t=3\)). Dado que la demanda de no transables depende centralmente del poder adquisitivo salarial (\(\\beta_w = 0.25\)), la actividad urbana se desploma (\(y\\_dom_t &lt; 0\)), generando recesión interna de corto plazo mientras la inflación se mantiene <b>estrictamente positiva (\(\\pi_t \\ge 0\))</b> sin deflación espuria.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>3. Shock en Términos de Intercambio (Soja, Vaca Muerta, Minería) y Cierre Fiscal:</b><br>
+                            Un shock positivo en los precios internacionales de exportación (\(\\varepsilon_{\\text{tot}} &gt; 0\)) expande directamente la producción primaria (\(\\hat{y}_T = +3.6\\%\)) y aporta divisas comerciales genuinas al Banco Central (\(\\phi_{\\text{tot}} = 0.18\)). A través de la recaudación de retenciones aduaneras (derechos de exportación DEX, \(\\tau_{\\text{dex}} = 0.06\)), el auge de commodities fortalece de forma automática el superávit primario del Tesoro, aliviando la restricción externa sin requerir un ajuste contractivo del mercado interno.
+                        </li>
+                        <li>
+                            <b>4. Cierre Estricto de Balanza de Pagos y Compresión Importadora de No Transables (\(\\varepsilon_{M,Y} \\ge 1.90\)):</b><br>
+                            El drenaje importador está fuertemente atado a la absorción doméstica no transable (\(\\mu_{\\text{imp}} \\approx 0.43\)). Ante una devaluación oficial, la recesión del mercado interno desploma elásticamente las importaciones de insumos y bienes finales, generando un <b>inmediato superávit en divisas (\(\\Delta\\text{RIN}_1 \\approx +3.8\) USD MM; \(+5.3\) USD MM en \(t=2\))</b>. Esta acumulación neta de reservas comprime endógenamente la prima de riesgo soberana (\(\\Delta\\widehat{\\text{embi}}_t = -0.18\\,\\Delta\\text{RIN}_t\)), estabilizando la brecha cambiaria y recomponiendo la solvencia externa del BCRA.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
     elif irf_school_inspect == "TANK_AR":
         st.markdown(
