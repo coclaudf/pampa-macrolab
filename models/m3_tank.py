@@ -1,0 +1,300 @@
+r"""
+Escuela 3 (M3): TANK-AR — Two-Agent New Keynesian con Trabajadores Hand-to-Mouth,
+Microfundamentos Calvo (1983) - Galí & Gertler (1999), Histéresis Contractual Salarial
+y Balanza de Pagos con Curva J (N=11, M=10, K=10).
+"""
+
+from typing import Dict, Tuple
+import numpy as np
+from core.base_model import BaseDSGEModel
+
+TANK_STATES = [
+    "y_gap", "w_real", "brecha", "pi", "q_gap",
+    "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext",
+]
+TANK_STATE_LABELS = {
+    "y_gap": "Brecha del Producto Agregado (%)",
+    "w_real": "Brecha de Salario Real con Histéresis (%)",
+    "brecha": "Brecha Financiera CCL vs Oficial (pp)",
+    "pi": "Brecha Inflación Total (%)",
+    "q_gap": "Brecha TCR Oficial (%)",
+    "res_var": "Flujo de Reservas Netas RIN (USD MM)",
+    "i_nom": "Brecha Tasa BCRA (% TNA)",
+    "r_real": "Brecha Tasa Real Ex-Ante (%)",
+    "embi": "Brecha Prima EMBI (100 pb)",
+    "fisc": "Impulso Fiscal Primario (% PIB)",
+    "tot_ext": "Brecha Términos de Intercambio (%)",
+}
+TANK_OBS = [
+    "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
+    "reservas_netas_var", "tasa_bcra", "embi", "fisc_primario", "tot",
+]
+TANK_SHOCKS = [
+    "eps_y", "eps_w", "eps_b", "eps_pi", "eps_q",
+    "eps_res", "eps_i", "eps_embi", "eps_fisc", "eps_tot",
+]
+TANK_SHOCK_LABELS = {
+    "eps_y": "Shock Consumo Ricardiano / Inversión",
+    "eps_w": "Shock Paritaria / Salario Real",
+    "eps_b": "Shock Dolarización / Brecha CCL",
+    "eps_pi": "Shock Oferta / Márgenes Precios",
+    "eps_q": "Shock Cambiario Oficial UIP",
+    "eps_res": "Shock Cuenta Financiera / Reservas",
+    "eps_i": "Shock Política Monetaria BCRA",
+    "eps_embi": "Shock Riesgo Soberano EMBI",
+    "eps_fisc": "Shock Transferencias / Fiscal",
+    "eps_tot": "Shock Términos de Intercambio",
+}
+
+
+class TANKArgentinaModel(BaseDSGEModel):
+    """
+    M3: Two-Agent New Keynesian con Hogares Hand-to-Mouth (45%),
+    Curva de Phillips Híbrida Calvo (1983) - Galí & Gertler (1999) con Insumos Importados,
+    Histéresis Salarial y Sector Externo con Curva J.
+    """
+
+    def __init__(self):
+        super().__init__(
+            code="TANK_AR",
+            school_id="M3_TANK",
+            short_name="3. TANK-AR (Hand-to-Mouth)",
+            name="TANK-AR (Agentes Hand-to-Mouth, Histéresis Salarial y Devaluación Contractiva)",
+            description=(
+                "Combina hogares Ricardianos que optimizan vía Euler y trabajadores Hand-to-Mouth (45%) "
+                "con curva de Phillips Calvo-Galí-Gertler, costo de reposición importado y Curva J en reservas."
+            ),
+            color="#d97706",
+            state_names=TANK_STATES,
+            state_labels=TANK_STATE_LABELS,
+            obs_names=TANK_OBS,
+            shock_names=TANK_SHOCKS,
+            shock_labels=TANK_SHOCK_LABELS,
+        )
+
+    def build_structural_matrices(
+        self, p: Dict[str, float]
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        p = self.get_params(p)
+        n, k = self.n_states, self.n_shocks
+        F = np.zeros((n, n))
+        G = np.zeros((n, n))
+        H = np.zeros((n, n))
+        M = np.zeros((n, k))
+
+        # ----------------------------------------------------------------------
+        # Parámetros microfundamentados Calvo (1983) - Galí & Gertler (1999)
+        # ----------------------------------------------------------------------
+        theta_calvo = float(np.clip(p.get("theta_calvo", 0.45), 0.30, 0.65))
+        omega_index = float(np.clip(p.get("omega_index", 0.55), 0.40, 0.75))
+        beta_disc = float(np.clip(p.get("beta_disc", 0.98), 0.90, 0.99))
+
+        den_cg = theta_calvo + omega_index * (1.0 - theta_calvo * (1.0 - beta_disc))
+        gamma_b_raw = omega_index / den_cg
+        gamma_f_raw = (beta_disc * theta_calvo) / den_cg
+        kappa_mc = ((1.0 - theta_calvo) * (1.0 - omega_index) * (1.0 - beta_disc * theta_calvo)) / den_cg
+
+        # Factor de indexación parcial para determinancia estricta de Blanchard-Kahn (rho < 0.96)
+        mu_index = float(np.clip(p.get("mu_index", 0.93), 0.88, 0.96))
+        gamma_b = gamma_b_raw * mu_index
+        gamma_f = gamma_f_raw * mu_index
+
+        # Costo marginal real en economía bimonetaria con insumos importados:
+        # mc_t = alpha_w * w_real_t + alpha_imp * delta_e_t + alpha_y * y_gap_t
+        alpha_imp = float(p.get("alpha_imp", 0.40))
+        alpha_w = float(p.get("alpha_w", 0.35))
+        alpha_y = float(p.get("alpha_y", 0.15))
+        gamma_costo = float(p.get("gamma_costo", 0.1644))
+
+        kappa_y = float(np.clip(p.get("kappa_y_tank", 0.06), 0.04, 0.12))
+        kappa_w = kappa_mc * alpha_w
+        kappa_e = kappa_mc * alpha_imp + gamma_costo
+        h_e_lag = float(np.clip(p.get("h_e_lag", 0.055), 0.03, 0.09))
+
+        # ----------------------------------------------------------------------
+        # Parámetros TANK, Salarios, Balanza de Pagos y Política
+        # ----------------------------------------------------------------------
+        lam = float(np.clip(p.get("lambda_htm", 0.45), 0.30, 0.60))
+        rho_w = float(np.clip(p.get("rho_w", 0.70), 0.45, 0.88))
+        phi_e = float(np.clip(p.get("theta_w_q", 0.45), 0.30, 0.65))
+        phi_y = float(p.get("gamma_w_y", 0.20))
+        rho_b = float(np.clip(p.get("rho_b", 0.62), 0.25, 0.88))
+
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
+        s_m_bop = 0.20 * elas_imp
+        theta_x = float(p.get("eta_x_q", 0.14))
+        chi_j = float(p.get("chi_j_bop", 0.075))
+        theta_qf = float(p.get("theta_qf", 0.10))
+        aq_drag = min(float(p["alpha_q"]), -0.04)
+
+        # ----------------------------------------------------------------------
+        # Ec 0: Curva IS Agregada TANK: (1-lambda)*Euler_Ricardiano + lambda*Consumo_HtM(w_t)
+        # y_gap_t = (1-lambda)*c_ric_t + lambda*c_h2m_t + g_t + tb_t
+        # Al devaluar, la caída de w_real destruye c_h2m, contrayendo el PIB (Díaz-Alejandro)
+        # ----------------------------------------------------------------------
+        G[0, 0] = 1.0
+        F[0, 0] = -(1.0 - lam) * p["alpha_y_lead"]
+        H[0, 0] = -((1.0 - lam) * p["alpha_y_lag"] + 0.28 * lam)
+        G[0, 1] = -0.32 * lam                                 # +0.32*lambda * w_real (ingreso laboral HtM)
+        G[0, 7] = 1.35 * p["alpha_r"]                         # costo de crédito al consumo y capital de trabajo
+        G[0, 2] = 0.02 * (1.0 - lam)                          # incertidumbre de brecha frena gasto Ricardiano
+        G[0, 4] = -aq_drag                                    # efecto hoja de balance en impacto
+        H[0, 4] = 0.45 * aq_drag
+        G[0, 9] = -(1.0 + 0.55 * lam) * p["alpha_fisc"]       # multiplicador fiscal amplificado por HtM
+        G[0, 10] = -p["alpha_ext"]
+        M[0, 0] = -1.0  # eps_y
+
+        # ----------------------------------------------------------------------
+        # Ec 1: Salario Real (w_real) con Inercia Contractual e Histéresis
+        # w_real_t = rho_w * w_real_{t-1} - phi_e * delta_e_t + phi_y * y_gap_t
+        # Caída en t=1..2 y recuperación estrictamente monótona hacia 0 (w_real <= 0)
+        # ----------------------------------------------------------------------
+        G[1, 1] = 1.0
+        H[1, 1] = -rho_w
+        G[1, 4] = phi_e                                       # licuación salarial inmediata ante salto cambiario
+        H[1, 4] = -0.18 * phi_e                               # recomposición paritaria rezagada escalonada
+        G[1, 0] = -phi_y                                      # respuesta gradual a demanda laboral
+        G[1, 7] = 0.20                                        # contracción de horas e ingreso informal ante tasa real
+        G[1, 3] = 0.12                                        # erosión del salario real bajo inflación no indexada
+        M[1, 1] = -1.0  # eps_w
+
+        # ----------------------------------------------------------------------
+        # Ec 2: Brecha Financiera CCL vs Oficial
+        # ----------------------------------------------------------------------
+        G[2, 2] = 1.0
+        H[2, 2] = -0.85 * rho_b
+        F[2, 2] = -0.22
+        G[2, 7] = 0.36
+        G[2, 8] = -0.85
+        G[2, 4] = 0.18
+        G[2, 9] = -0.20
+        M[2, 2] = -1.0  # eps_b
+
+        # ----------------------------------------------------------------------
+        # Ec 3: Curva de Phillips Híbrida Calvo (1983) - Galí & Gertler (1999)
+        # pi_t = gamma_b * pi_{t-1} + gamma_f * E_t[pi_{t+1}] + kappa_mc * mc_t + gamma_costo * delta_e_t
+        # CONDICIÓN DE NO-DEFLACIÓN: costos de reposición importados e inercia superan a la brecha recesiva
+        # pi_t >= 0 en todo el horizonte, convergiendo monótonamente hacia 0 desde arriba
+        # ----------------------------------------------------------------------
+        G[3, 3] = 1.0
+        F[3, 3] = -gamma_f
+        H[3, 3] = -gamma_b
+        G[3, 0] = -kappa_y                                    # brecha del producto
+        G[3, 1] = -kappa_w                                    # costos laborales salariales
+        G[3, 4] = -kappa_e                                    # pass-through oficial + insumos importados
+        H[3, 4] = h_e_lag                                     # amortiguamiento dinámico
+        G[3, 2] = -0.15                                       # filtración de precios desde la brecha CCL
+        H[3, 2] = 0.15
+        M[3, 3] = -1.0  # eps_pi
+
+        # ----------------------------------------------------------------------
+        # Ec 4: UIP Oficial Administrada
+        # ----------------------------------------------------------------------
+        gq_eff = float(np.clip(p["gamma_q_lead"], 0.55, 0.82))
+        G[4, 4] = 1.0
+        F[4, 4] = -0.86 * gq_eff
+        H[4, 4] = -0.86 * (1.0 - gq_eff)
+        G[4, 7] = 0.20 * p["gamma_r_diff"]
+        G[4, 8] = -0.75 * p["gamma_r_diff"]
+        G[4, 2] = -0.015
+        M[4, 4] = -1.0  # eps_q
+
+        # ----------------------------------------------------------------------
+        # Ec 5: Sector Externo, Balanza Comercial y Cierre BoP con Curva J
+        # tb_t = theta_x * rer_{t-1} - eta_m * y_gap_t - chi_j * delta_e_t
+        # delta_rin_t = tb_t + flujo_financiero_t
+        # En t=1, chi_j neutraliza el saldo (Curva J); en t=2..5 el desplome de M genera acumulación
+        # ----------------------------------------------------------------------
+        G[5, 5] = 1.0
+        H[5, 5] = -0.35
+        G[5, 0] = s_m_bop                                     # compresión de importaciones con elasticidad >= 1.90
+        G[5, 4] = chi_j                                       # efecto valuación adverso en impacto (Curva J)
+        H[5, 4] = -(chi_j + theta_x)                          # respuesta comercial exportadora rezagada
+        G[5, 1] = 0.06                                        # demanda importadora vinculada a masa salarial
+        G[5, 10] = -0.18                                      # términos de intercambio
+        G[5, 8] = 0.14                                        # drenaje por riesgo país
+        G[5, 9] = 0.38                                        # filtración externa del déficit fiscal
+        M[5, 5] = -1.0  # eps_res
+
+        # ----------------------------------------------------------------------
+        # Ec 6: Regla de Taylor BCRA
+        # ----------------------------------------------------------------------
+        G[6, 6], H[6, 6] = 1.0, -p["rho_i"]
+        F[6, 3] = -(1.0 - p["rho_i"]) * p["phi_pi"]
+        G[6, 0] = -(1.0 - p["rho_i"]) * p["phi_y"]
+        G[6, 4] = -(1.0 - p["rho_i"]) * p["phi_q"]
+        M[6, 6] = -1.0  # eps_i
+
+        # ----------------------------------------------------------------------
+        # Ec 7: Ecuación de Fisher
+        # ----------------------------------------------------------------------
+        G[7, 7], G[7, 6], F[7, 3] = 1.0, -1.0, 1.0
+
+        # ----------------------------------------------------------------------
+        # Ec 8: Prima de Riesgo Soberano EMBI
+        # ----------------------------------------------------------------------
+        G[8, 8], H[8, 8] = 1.0, -p["rho_embi"]
+        G[8, 9] = -p["eta_fisc_embi"]
+        G[8, 10] = p["eta_ext_embi"]
+        M[8, 7] = -1.0  # eps_embi
+
+        # ----------------------------------------------------------------------
+        # Ec 9: Restricción Fiscal + Cuasifiscal Consolidada
+        # ----------------------------------------------------------------------
+        G[9, 9], H[9, 9], G[9, 0] = 1.0, -p["rho_fisc"], p["tau_auto"]
+        H[9, 6] = -0.55 * theta_qf
+        H[9, 3] = 0.72 * theta_qf
+        M[9, 8] = -1.0  # eps_fisc
+
+        # ----------------------------------------------------------------------
+        # Ec 10: Términos de Intercambio
+        # ----------------------------------------------------------------------
+        G[10, 10], H[10, 10] = 1.0, -p["rho_ext"]
+        M[10, 9] = -1.0  # eps_tot
+
+        Sigma_eps = np.diag([
+            p["sig_y"] ** 2,
+            p["sig_w"] ** 2,
+            p["sig_b"] ** 2,
+            p["sig_pi"] ** 2,
+            p["sig_q"] ** 2,
+            p["sig_res"] ** 2,
+            p["sig_i"] ** 2,
+            p["sig_embi"] ** 2,
+            p["sig_fisc"] ** 2,
+            p["sig_tot"] ** 2,
+        ])
+        return F, G, H, M, Sigma_eps
+
+    def measurement_matrix(
+        self, p: Dict[str, float], steady_state: Dict[str, float]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        Z = np.zeros((self.n_obs, self.n_states))
+        D = np.zeros(self.n_obs)
+
+        # 0: pib_total
+        D[0], Z[0, 0] = float(steady_state["pib_pot_growth"]), 1.0
+        # 1: salario_real
+        D[1], Z[1, 1] = float(steady_state["salario_real_eq"]), 1.0
+        # 2: brecha_ccl
+        D[2], Z[2, 2] = float(steady_state["brecha_eq"]), 1.0
+        # 3: ipc_total
+        D[3], Z[3, 3] = float(steady_state["pi_meta"]), 1.0
+        # 4: tcr
+        D[4], Z[4, 4] = float(steady_state["tcr_eq"]), float(steady_state["tcr_eq"]) / 100.0
+        # 5: reservas_netas_var
+        D[5], Z[5, 5] = float(steady_state["reservas_var_eq"]), 1.0
+        # 6: tasa_bcra
+        D[6], Z[6, 6] = float(steady_state["r_neutral"] + steady_state["pi_meta"]), 1.0
+        # 7: embi
+        D[7], Z[7, 8] = float(steady_state["embi_eq"]), 100.0
+        # 8: fisc_primario
+        D[8], Z[8, 9] = float(steady_state["superavit_eq"]), -1.0
+        # 9: tot
+        D[9], Z[9, 10] = float(steady_state["tot_eq"]), float(steady_state["tot_eq"]) / 100.0
+
+        return Z, D
+
+
+# Alias canónico formal
+M3TANKModel = TANKArgentinaModel

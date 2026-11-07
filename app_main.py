@@ -1064,9 +1064,35 @@ with tabs[1]:
             "de intercambio internacionales, mientras el sector no transable urbano absorbe el costo contractivo del salto cambiario."
         )
     elif irf_school_inspect == "TANK_AR":
-        st.info(
-            "**3. TANK-AR (Hand-to-Mouth):** Coexistencia de hogares optimizadores Ricardianos y agentes Hand-to-Mouth (45%) "
-            "que consumen su ingreso corriente; la licuación salarial deprime directamente el consumo de los trabajadores informales."
+        st.markdown(
+            """
+            <div style="background-color: #fffbeb; border-left: 5px solid #d97706; padding: 16px 20px; border-radius: 8px; border: 1px solid #fef3c7; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #92400e; margin-bottom: 8px;">
+                    👥 Escuela 3: TANK-AR (Agentes Hand-to-Mouth, Precios Calvo-Galí-Gertler y Estanflación Bimonetaria)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Precios Escalonados Calvo (1983) con Indexación Galí & Gertler (1999):</b><br>
+                            Las firmas reoptimizan precios con probabilidad trimestral \(1 - \\theta = 0.55\) (contratos de ~5.5 meses adaptados a regímenes de inflación moderada-alta) y una fracción \(\\omega = 0.55\) indexa a la inflación rezagada (\(\\pi_{t-1}\)). Esto genera coeficientes estructurales \(\\gamma_b = 0.51\) y \(\\gamma_f = 0.41\), asegurando alta persistencia inflacionaria sin caer en indeterminancia.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Mecánica Distributiva Heterogénea e Hipoteca al Consumo Hand-to-Mouth:</b><br>
+                            Siguiendo a <i>Campbell & Mankiw (1989)</i> y <i>Galí, López-Salido & Vallés (2007)</i>, el \(45\\%\) de los hogares son <b>Hand-to-Mouth (H2M)</b>: sin acceso a crédito ni ahorro en divisas, consumen íntegramente su ingreso corriente (\(c_{h2m, t} = w\\_real_t + l_t\)). Al devaluar, la licuación paritaria (\(w\\_real &lt; 0\)) destruye directamente el consumo asalariado, induciendo una contracción inmediata del PIB (efecto <i>Díaz-Alejandro, 1963</i>) en lugar del estímulo expansivo del modelo ricardiano puro.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>3. Por qué la Recesión genera Estanflación y No Deflación en una Economía Bimonetaria:</b><br>
+                            En el marco bimonetario argentino, los insumos importados, la energía y el costo de reposición de inventarios (\(\\alpha_{imp} = 0.40\)) elevan el costo marginal real (\(mc_t\)). El shock de costos (\(\\kappa_e \\, q\\_gap_t\)) y la inercia contractual (\(\\gamma_b \\, \\pi_{t-1}\)) superan holgadamente la fuerza desinflacionaria de la brecha recesiva (\(\\kappa_y |y\\_gap_t|\)). Por ello, la inflación se mantiene <b>estrictamente positiva (\(\\pi_t \\ge 0\))</b>, convergiendo suavemente a 0 desde arriba y descartando la deflación espuria.
+                        </li>
+                        <li>
+                            <b>4. Curva J y Balanza de Pagos (\(t=1\) vs \(t=2..5\)):</b><br>
+                            En \(t=1\), el encarecimiento en pesos de las importaciones comprometidas (término Curva J \(-\\chi_j \\Delta e_t\)) neutraliza el flujo externo inicial (\(\\Delta rin_1 \\approx +0.20\) USD MM). Es recién a partir de \(t=2..5\) cuando la contracción de la demanda absorbe el shock con una elasticidad importadora \(\\eta_m = 2.15 \\ge 1.90\), permitiendo una robusta y sostenida acumulación de reservas internacionales netas.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
     elif irf_school_inspect == "HANK_LITE":
         st.info(

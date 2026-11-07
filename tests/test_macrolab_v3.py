@@ -283,6 +283,11 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertGreater(float(nfa_fx[0]), 0.05, f"Sin mejora externa inicial en {school.code}")
             self.assertGreater(float(np.max(nfa_fx[1:4])), 0.50, f"Sin recomposición de reservas en t=2..4 en {school.code}")
 
+            if school.code == "TANK_AR":
+                pi_path = key_fx["pi_anual"]
+                self.assertTrue(np.all(pi_path >= 0.0), f"Deflación espuria en TANK_AR: {pi_path}")
+                self.assertTrue(np.all(np.diff(pi_path) <= 1e-5), f"Inflación no monótona decreciente en TANK_AR: {pi_path}")
+
             # 2) Contracción del PIB (eps_y < 0 con eta_m >= 1.90) aporta flujo positivo de reservas en corto plazo
             y_shock_name = "eps_dom" if "eps_dom" in school.shock_names else "eps_y"
             irf_rec = compute_irf(sol, school.shock_index(y_shock_name), -2.5, 8)

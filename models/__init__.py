@@ -4,7 +4,7 @@ from typing import Dict, List
 from core.base_model import BaseDSGEModel
 from .qpm_ar import QPMArgentinaModel, CrawlCepoModel, FTPLBimonetarioModel
 from .soe_multi_ar import SOEMultiSectorModel
-from .tank_ar import TANKArgentinaModel
+from .m3_tank import TANKArgentinaModel, M3TANKModel
 from .hank_lite_ar import HANKLiteBimonetarioModel
 from .m5_pk_sfc_kalecki import PKSFCArgentinaModel, M5PKSFCKaleckiModel
 
@@ -43,6 +43,7 @@ __all__ = [
     "FTPLBimonetarioModel",
     "SOEMultiSectorModel",
     "TANKArgentinaModel",
+    "M3TANKModel",
     "HANKLiteBimonetarioModel",
     "PKSFCArgentinaModel",
     "M5PKSFCKaleckiModel",
