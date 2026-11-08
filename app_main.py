@@ -540,36 +540,10 @@ with st.sidebar:
     all_model_codes = list(MODEL_REGISTRY_V3.keys())
 
     st.markdown("### 🏛️ Escuelas Macroeconómicas")
-    c_btn_all, c_btn_solo = st.columns([1, 1.3])
-    with c_btn_all:
-        if st.button("🏛️ Todas (5)", use_container_width=True, help="Activar simultáneamente las 5 escuelas principales"):
-            st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
-            save_v3_state()
-            st.rerun()
-    with c_btn_solo:
-        solo_opts = ["-- Aislar Una --"] + all_model_codes
-        cur_is_single = (
-            len(st.session_state["selected_schools"]) == 1
-            and st.session_state["selected_schools"][0] in all_model_codes
-        )
-        solo_idx = (
-            all_model_codes.index(st.session_state["selected_schools"][0]) + 1
-            if cur_is_single
-            else 0
-        )
-        chosen_solo = st.selectbox(
-            "🎯 Aislar Una Sola:",
-            options=solo_opts,
-            index=solo_idx,
-            format_func=lambda c: MODEL_REGISTRY_V3[c].short_name if c in MODEL_REGISTRY_V3 else c,
-            help="Selecciona una sola escuela para aislar su análisis con 1 clic.",
-            label_visibility="collapsed",
-            key="sb_isolate_school_sel",
-        )
-        if chosen_solo in MODEL_REGISTRY_V3 and st.session_state["selected_schools"] != [chosen_solo]:
-            st.session_state["selected_schools"] = [chosen_solo]
-            save_v3_state()
-            st.rerun()
+    if st.button("🏛️ Seleccionar las 5 Escuelas", use_container_width=True, help="Activar simultáneamente las 5 escuelas principales"):
+        st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
+        save_v3_state()
+        st.rerun()
 
     selected_codes = st.multiselect(
         "Escuelas Económicas Activas:",
@@ -1833,15 +1807,23 @@ with tabs[3]:
                     )
                 )
 
-        # Línea vertical discontinua roja en la fecha de corte
-        fig_oos.add_vline(
+        # Línea vertical discontinua roja en la fecha de corte (shape robusto para ejes categóricos)
+        fig_oos.add_shape(
+            type="line",
+            x0=sel_cutoff,
+            x1=sel_cutoff,
+            y0=0,
+            y1=1,
+            yref="paper",
+            line=dict(color="#ef4444", width=2.5, dash="dash"),
+        )
+        fig_oos.add_annotation(
             x=sel_cutoff,
-            line_width=2.5,
-            line_dash="dash",
-            line_color="#ef4444",
-            annotation_text="Corte de Información",
-            annotation_position="top left",
-            annotation_font=dict(color="#dc2626", size=12),
+            y=1.03,
+            yref="paper",
+            text="Corte de Información",
+            showarrow=False,
+            font=dict(color="#dc2626", size=12),
         )
 
         fig_oos.update_layout(
