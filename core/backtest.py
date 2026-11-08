@@ -23,6 +23,7 @@ import pandas as pd
 from data.dataset_loader import NUMERIC_OBS_COLUMNS, next_quarters
 from .base_model import BaseDSGEModel
 from .catalog import DEFAULT_PARAMS, KEY_OUTPUT_SPECS, STEADY_STATE_DEFAULTS
+from .scenarios import map_semantic_shocks_to_model
 
 
 # Instrumentos exógenos y de política tarifaria/fiscal/externa usados para condicionar la
@@ -958,6 +959,7 @@ class BacktestEngine:
         cutoff_quarter: str = "2025Q2",
         horizon: int = 4,
         params: Optional[Dict[str, float]] = None,
+        custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
     ) -> Tuple[pd.DataFrame, bool]:
         r"""
         Ejecuta la proyección pseudo fuera de muestra (Pseudo Real-Time Out-of-Sample)
@@ -967,7 +969,7 @@ class BacktestEngine:
            adaptativa con cero sesgo de anticipación (look-ahead bias = 0).
         2. Ventana Ciega (Out-of-Sample): desde `cutoff_quarter + 1` hasta `min(cutoff_quarter + horizon, "2026Q3")`,
            el modelo no observa variables contemporáneas; proyecta autónomamente el espacio de
-           estados ($z_h = P z_{h-1}$) alrededor del ancla fija en el corte ($ss_{\text{cutoff}}$).
+           estados ($z_h = P z_{h-1} + Q \varepsilon_h$) incorporando opcionalmente shocks de política y exógenos.
         """
         all_q = self.df_full["trimestre"].astype(str).tolist()
         clean_mem = memory_start.strip().split()[0]
@@ -1072,9 +1074,12 @@ class BacktestEngine:
         Z_key, D_key = model.key_output_matrix(p_m, ss_cutoff)
         H_oos = len(oos_quarters)
         sim_oos = np.zeros((H_oos, len(KEY_OUTPUT_SPECS)))
-
         for step in range(H_oos):
-            z_curr = P @ z_curr
+            eps_step = np.zeros(model.n_shocks)
+            if custom_shocks and step in custom_shocks:
+                eps_step = map_semantic_shocks_to_model(custom_shocks[step], model.shock_names)
+
+            z_curr = P @ z_curr + Q @ eps_step
             sim_oos[step, :] = D_key + Z_key @ z_curr
 
         df_sim_oos = pd.DataFrame(
@@ -1092,6 +1097,7 @@ class BacktestEngine:
         horizon: int = 4,
         base_params: Optional[Dict[str, float]] = None,
         school_params: Optional[Dict[str, Dict[str, float]]] = None,
+        custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
     ) -> PseudoOOSResult:
         r"""
         Ejecuta el torneo interactivo de Pseudo Out-of-Sample Forecasting sobre todas las escuelas
@@ -1134,6 +1140,7 @@ class BacktestEngine:
                 cutoff_quarter=clean_cut,
                 horizon=horizon,
                 params=eff_p,
+                custom_shocks=custom_shocks,
             )
             dict_simulated_paths[model.code] = sim_oos
             if model.short_name != model.code:

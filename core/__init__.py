@@ -14,13 +14,14 @@ from .catalog import (
     resolve_structural_params,
 )
 from .base_model import BaseDSGEModel
-from .solver import solve_klein_qz, compute_irf
+from .solver import solve_klein_qz, compute_irf, compute_composite_irf
 from .kalman import run_kalman_filter
 from .scenarios import (
     MacroScenario,
     SCENARIOS_2026Q4_2028Q4,
     CANONICAL_SHOCK_CHANNELS,
     build_model_shock_matrix,
+    map_semantic_shocks_to_model,
 )
 from .forecasting import forecast_fanchart, run_comparative_forecasts
 from .bayesian import (
@@ -59,11 +60,13 @@ __all__ = [
     "BaseDSGEModel",
     "solve_klein_qz",
     "compute_irf",
+    "compute_composite_irf",
     "run_kalman_filter",
     "MacroScenario",
     "SCENARIOS_2026Q4_2028Q4",
     "CANONICAL_SHOCK_CHANNELS",
     "build_model_shock_matrix",
+    "map_semantic_shocks_to_model",
     "forecast_fanchart",
     "run_comparative_forecasts",
     "evaluate_single_log_prior",

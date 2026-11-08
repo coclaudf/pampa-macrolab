@@ -119,6 +119,36 @@ CANONICAL_SHOCK_CHANNELS: List[tuple] = [
 ]
 
 
+def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List[str]) -> np.ndarray:
+    """
+    Mapea un diccionario de shocks semánticos (ej. {'eps_q': 10.0, 'eps_fisc': -2.0})
+    al vector de shocks en el espacio específico del modelo (k-vector).
+    Aplica equivalencias reducidas cuando el modelo no desagrega un canal específico.
+    """
+    k = len(shock_names)
+    eps = np.zeros(k)
+    s_map = {name: j for j, name in enumerate(shock_names)}
+
+    for s_code, val in shock_dict.items():
+        val_f = float(val)
+        if s_code in s_map:
+            eps[s_map[s_code]] += val_f
+        else:
+            # Equivalencias reducidas estructurales
+            if s_code == "eps_b" and "eps_q" in s_map:
+                eps[s_map["eps_q"]] += 0.18 * val_f
+            elif s_code == "eps_agro" and "eps_y" in s_map:
+                eps[s_map["eps_y"]] += 0.22 * val_f
+            elif s_code == "eps_res" and "eps_embi" in s_map:
+                eps[s_map["eps_embi"]] += -0.25 * val_f
+            elif s_code == "eps_fisc" and "eps_g" in s_map:
+                eps[s_map["eps_g"]] += val_f
+            elif s_code == "eps_g" and "eps_fisc" in s_map:
+                eps[s_map["eps_fisc"]] += val_f
+
+    return eps
+
+
 def build_model_shock_matrix(
     shock_names: List[str],
     horizon: int,
@@ -131,7 +161,6 @@ def build_model_shock_matrix(
     """
     k = len(shock_names)
     mat = np.zeros((horizon, k))
-    s_map = {name: j for j, name in enumerate(shock_names)}
 
     for h in range(horizon):
         q_dict = dict(scenario.quarterly_shocks.get(h, {}))
@@ -139,16 +168,7 @@ def build_model_shock_matrix(
             for s_code, delta_val in custom_adjustments[h].items():
                 q_dict[s_code] = q_dict.get(s_code, 0.0) + float(delta_val)
 
-        for s_code, val in q_dict.items():
-            if s_code in s_map:
-                mat[h, s_map[s_code]] += float(val)
-            else:
-                # Equivalencias reducidas cuando un modelo agregado (ej. M1 QPM) no desagrega un shock específico
-                if s_code == "eps_b" and "eps_q" in s_map:
-                    mat[h, s_map["eps_q"]] += 0.18 * float(val)
-                elif s_code == "eps_agro" and "eps_y" in s_map:
-                    mat[h, s_map["eps_y"]] += 0.22 * float(val)
-                elif s_code == "eps_res" and "eps_embi" in s_map:
-                    mat[h, s_map["eps_embi"]] += -0.25 * float(val)
+        mat[h, :] = map_semantic_shocks_to_model(q_dict, shock_names)
 
     return mat
+

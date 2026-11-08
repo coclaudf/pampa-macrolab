@@ -23,7 +23,9 @@ from core import (
     STEADY_STATE_DEFAULTS,
     check_stability,
     compute_irf,
+    compute_composite_irf,
     forecast_fanchart,
+    map_semantic_shocks_to_model,
     resolve_structural_params,
     run_bayesian_map_and_mcmc,
     run_comparative_forecasts,
@@ -861,6 +863,87 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertEqual(bt_flex.quarters[0], q_start)
             self.assertEqual(bt_flex.quarters[-1], "2026Q3")
             self.assertGreater(len(bt_flex.quarters), 0)
+
+    def test_19_counterfactual_lab_and_composite_irf(self):
+        """
+        Verifica:
+        1. compute_composite_irf con superposición lineal y paquetes multi-shock compuestos.
+        2. Inyección de shocks de política exógenos (custom_shocks) en run_pseudo_out_of_sample.
+        3. Flexibilidad de corte a lo largo de toda la historia disponible (2021-2025).
+        4. Transmisión económica teórica ante shock cambiario y fiscal contrafáctico (Díaz-Alejandro).
+        """
+        bt_engine = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2020Q1", "2026Q3")
+
+        # 1. Prueba de compute_composite_irf en las 5 escuelas
+        for school in FIVE_SCHOOLS_LIST:
+            sol = school.solve(DEFAULT_PARAMS)
+            self.assertTrue(sol["solved"])
+
+            # Vector individual vs compuesto
+            shock_pkg = {"eps_q": 15.0, "eps_fisc": -2.5, "eps_i": 5.0}
+            vec_pkg = map_semantic_shocks_to_model(shock_pkg, school.shock_names)
+            irf_pkg = compute_composite_irf(sol, vec_pkg, horizon=16)
+
+            self.assertEqual(irf_pkg.shape, (16, school.n_states))
+            self.assertTrue(np.all(np.isfinite(irf_pkg)))
+
+            # Verificar superposición lineal exacta
+            vec_a = map_semantic_shocks_to_model({"eps_q": 15.0}, school.shock_names)
+            vec_b = map_semantic_shocks_to_model({"eps_fisc": -2.5}, school.shock_names)
+            irf_a = compute_composite_irf(sol, vec_a, horizon=16)
+            irf_b = compute_composite_irf(sol, vec_b, horizon=16)
+            np.testing.assert_allclose(irf_a + irf_b, compute_composite_irf(sol, vec_a + vec_b, horizon=16), atol=1e-10)
+
+        # 2. Prueba de run_pseudo_out_of_sample con selección libre de corte en 2023Q4
+        # Simulación Baseline sin shocks
+        res_base = bt_engine.run_pseudo_out_of_sample(
+            models_list=FIVE_SCHOOLS_LIST,
+            memory_start="2023Q1",
+            cutoff_quarter="2023Q4",
+            horizon=4,
+            custom_shocks=None,
+        )
+        self.assertIn("2024Q1", res_base.df_observed_window.index)
+        self.assertIn("2024Q4", res_base.df_observed_window.index)
+
+        # Simulación Contrafáctica con shock de Devaluación (Plan Dic-2023)
+        shock_dic23 = {0: {"eps_q": 118.0, "eps_fisc": -3.5, "eps_i": 15.0}}
+        res_cf = bt_engine.run_pseudo_out_of_sample(
+            models_list=FIVE_SCHOOLS_LIST,
+            memory_start="2023Q1",
+            cutoff_quarter="2023Q4",
+            horizon=4,
+            custom_shocks=shock_dic23,
+        )
+
+        # 3. Verificar que los caminos contrafácticos divergen del baseline y respetan teoría económica
+        for school in FIVE_SCHOOLS_LIST:
+            df_b = res_base.dict_simulated_paths[school.code]
+            df_cf = res_cf.dict_simulated_paths[school.code]
+
+            # En t=1 (2024Q1), el shock cambiario debe elevar la inflación anual
+            pi_base = float(df_b.loc["2024Q1", "pi_anual"])
+            pi_cf = float(df_cf.loc["2024Q1", "pi_anual"])
+            self.assertGreater(pi_cf, pi_base, f"{school.code}: la inflación contrafáctica no subió tras devaluación")
+
+            # En la escuela Estructuralista (PK_SFC), el salario real debe caer fuertemente (Díaz-Alejandro)
+            if school.code == "PK_SFC":
+                w_base = float(df_b.loc["2024Q1", "w_real"])
+                w_cf = float(df_cf.loc["2024Q1", "w_real"])
+                self.assertLess(w_cf, w_base, "PK_SFC: salario real no cayó tras salto cambiario")
+
+        # 4. Verificar flexibilidad sobre múltiples trimestres de corte históricos
+        for cut_q in ["2021Q3", "2022Q4", "2024Q2", "2025Q1"]:
+            res_any = bt_engine.run_pseudo_out_of_sample(
+                models_list=FIVE_SCHOOLS_LIST,
+                memory_start="2020Q1",
+                cutoff_quarter=cut_q,
+                horizon=2,
+                custom_shocks={0: {"eps_q": 10.0}},
+            )
+            for school in FIVE_SCHOOLS_LIST:
+                self.assertIn(school.code, res_any.dict_simulated_paths)
+            self.assertFalse(res_any.df_metrics_oos.empty)
 
 
 if __name__ == "__main__":

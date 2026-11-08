@@ -35,9 +35,11 @@ from core import (
     STEADY_STATE_DEFAULTS,
     check_stability,
     compute_irf,
+    compute_composite_irf,
     compute_prior_curve_grid,
     diagnose_theil_error,
     diagnose_stress_failure,
+    map_semantic_shocks_to_model,
     resolve_structural_params,
     run_bayesian_map_and_mcmc,
     run_comparative_forecasts,
@@ -1109,18 +1111,133 @@ with tabs[1]:
     with c_p2_mem2:
         st.caption(f"📌 **Referencia Histórica en Sandbox:** Anclado a observaciones de **{tab2_mem_ref}**.")
 
-    irf1, irf2, irf3 = st.columns([1.5, 1, 1])
-    with irf1:
-        irf_shock_code = st.selectbox(
-            "Seleccionar Canal de Shock Estructural:",
-            options=[c[0] for c in CANONICAL_SHOCK_CHANNELS],
-            index=2,  # eps_q por defecto para visualizar histéresis salarial y TCR
-            format_func=lambda c: f"{dict(CANONICAL_SHOCK_CHANNELS)[c]} ({c})",
+    c_p2_mode, c_p2_hor = st.columns([2.2, 1.2])
+    with c_p2_mode:
+        irf_sim_type = st.radio(
+            "Modalidad de Simulación IRF:",
+            ["Canal Canónico Individual", "Paquete Multi-Shock Compuesto (Políticas Simultáneas)"],
+            horizontal=True,
+            key="irf_sim_type_mode",
+            help="Permite simular un canal estructural único o un paquete compuesto de shocks simultáneos con magnitudes personalizadas.",
         )
-    with irf2:
-        irf_mag = st.number_input("Magnitud del Impulso Inicial (t=1):", -15.0, 20.0, 10.0, 0.5)
-    with irf3:
-        irf_h = st.slider("Horizonte IRF (Trimestres):", 8, 32, 16, 2)
+    with c_p2_hor:
+        irf_h = st.slider("Horizonte IRF (Trimestres):", 8, 32, 16, 2, key="irf_h_slider")
+
+    # Contenedor de shocks aplicados en t=1
+    irf_shock_dict = {}
+
+    if irf_sim_type == "Canal Canónico Individual":
+        irf1, irf2 = st.columns([1.8, 1.2])
+        with irf1:
+            irf_shock_code = st.selectbox(
+                "Seleccionar Canal de Shock Estructural:",
+                options=[c[0] for c in CANONICAL_SHOCK_CHANNELS],
+                index=2,  # eps_q por defecto para visualizar histéresis salarial y TCR
+                format_func=lambda c: f"{dict(CANONICAL_SHOCK_CHANNELS)[c]} ({c})",
+                key="irf_single_channel_sel",
+            )
+        with irf2:
+            irf_mag = st.number_input(
+                "Magnitud del Impulso Inicial (t=1):",
+                min_value=-50.0,
+                max_value=150.0,
+                value=10.0,
+                step=0.5,
+                key="irf_single_mag_input",
+                help="Tamaño del shock aplicado en el período 1 (ej. +10.0 representa un salto de 10% en el tipo de cambio oficial).",
+            )
+        irf_shock_dict = {irf_shock_code: float(irf_mag)}
+    else:
+        st.markdown("##### 🎛️ Configuración de Magnitudes del Paquete de Política Económica")
+        # Botones rápidos de preajustes para paquetes de política
+        pr1, pr2, pr3, pr4, pr5 = st.columns(5)
+        if pr1.button("🇦🇷 Plan Choque Fiscal-FX", key="btn_irf_pr1", use_container_width=True, help="Devaluación 25% + Ajuste Fiscal -3.5% + Suba Tasa 10%"):
+            st.session_state["irf_pkg_q"] = 25.0
+            st.session_state["irf_pkg_i"] = 10.0
+            st.session_state["irf_pkg_fisc"] = -3.5
+            st.session_state["irf_pkg_tot"] = 0.0
+            st.session_state["irf_pkg_b"] = -15.0
+            st.rerun()
+        if pr2.button("🌾 Shock Externo / Sequía", key="btn_irf_pr2", use_container_width=True, help="Términos de Intercambio -18% + Tensión Cambiaria"):
+            st.session_state["irf_pkg_q"] = 15.0
+            st.session_state["irf_pkg_i"] = 5.0
+            st.session_state["irf_pkg_fisc"] = 0.0
+            st.session_state["irf_pkg_tot"] = -18.0
+            st.session_state["irf_pkg_b"] = 20.0
+            st.rerun()
+        if pr3.button("🏛️ Endurecimiento Monetario", key="btn_irf_pr3", use_container_width=True, help="Suba de Tasa 15% + Disciplina Fiscal -2%"):
+            st.session_state["irf_pkg_q"] = 0.0
+            st.session_state["irf_pkg_i"] = 15.0
+            st.session_state["irf_pkg_fisc"] = -2.0
+            st.session_state["irf_pkg_tot"] = 0.0
+            st.session_state["irf_pkg_b"] = -10.0
+            st.rerun()
+        if pr4.button("⚡ Corrida / Salto Brecha", key="btn_irf_pr4", use_container_width=True, help="Salto Brecha CCL 35% + Tasa 8%"):
+            st.session_state["irf_pkg_q"] = 10.0
+            st.session_state["irf_pkg_i"] = 8.0
+            st.session_state["irf_pkg_fisc"] = 0.0
+            st.session_state["irf_pkg_tot"] = 0.0
+            st.session_state["irf_pkg_b"] = 35.0
+            st.rerun()
+        if pr5.button("🔄 Reiniciar Shocks", key="btn_irf_pr5", use_container_width=True, help="Reiniciar todas las magnitudes a 0"):
+            st.session_state["irf_pkg_q"] = 0.0
+            st.session_state["irf_pkg_i"] = 0.0
+            st.session_state["irf_pkg_fisc"] = 0.0
+            st.session_state["irf_pkg_tot"] = 0.0
+            st.session_state["irf_pkg_b"] = 0.0
+            st.rerun()
+
+        col_q, col_i, col_f, col_tot, col_b = st.columns(5)
+        with col_q:
+            pkg_q = st.number_input(
+                "Salto Cambiario (eps_q %):",
+                -50.0, 150.0,
+                value=float(st.session_state.get("irf_pkg_q", 10.0)),
+                step=1.0,
+                key="irf_pkg_q_in",
+            )
+        with col_i:
+            pkg_i = st.number_input(
+                "Tasa BCRA (eps_i pb/%):",
+                -30.0, 50.0,
+                value=float(st.session_state.get("irf_pkg_i", 5.0)),
+                step=0.5,
+                key="irf_pkg_i_in",
+            )
+        with col_f:
+            pkg_f = st.number_input(
+                "Gasto Fiscal (eps_fisc % PIB):",
+                -15.0, 15.0,
+                value=float(st.session_state.get("irf_pkg_fisc", -2.0)),
+                step=0.5,
+                key="irf_pkg_fisc_in",
+            )
+        with col_tot:
+            pkg_tot = st.number_input(
+                "Términos Intercambio (eps_tot %):",
+                -40.0, 40.0,
+                value=float(st.session_state.get("irf_pkg_tot", 0.0)),
+                step=1.0,
+                key="irf_pkg_tot_in",
+            )
+        with col_b:
+            pkg_b = st.number_input(
+                "Brecha CCL (eps_b %):",
+                -50.0, 100.0,
+                value=float(st.session_state.get("irf_pkg_b", 0.0)),
+                step=2.0,
+                key="irf_pkg_b_in",
+            )
+
+        st.session_state["irf_pkg_q"] = pkg_q
+        st.session_state["irf_pkg_i"] = pkg_i
+        st.session_state["irf_pkg_fisc"] = pkg_f
+        st.session_state["irf_pkg_tot"] = pkg_tot
+        st.session_state["irf_pkg_b"] = pkg_b
+
+        for k_s, v_s in [("eps_q", pkg_q), ("eps_i", pkg_i), ("eps_fisc", pkg_f), ("eps_tot", pkg_tot), ("eps_b", pkg_b)]:
+            if abs(v_s) > 1e-4:
+                irf_shock_dict[k_s] = float(v_s)
 
     irf_vars = ["pib_total", "ipc_total", "tcr", "salario_real", "brecha_ccl", "reservas_netas_var"]
     fig_irf = make_subplots(
@@ -1138,14 +1255,9 @@ with tabs[1]:
         p_school = s_bundle.get("params", st.session_state["school_params"].get(s_code, st.session_state["params"]))
         Z_all, _, _ = mdl.extended_observable_matrix(p_school, st.session_state["steady_state"])
 
-        if irf_shock_code in mdl.shock_names:
-            irf_states = compute_irf(sol, mdl.shock_index(irf_shock_code), irf_mag, irf_h)
-        elif irf_shock_code == "eps_b" and "eps_q" in mdl.shock_names:
-            irf_states = compute_irf(sol, mdl.shock_index("eps_q"), 0.18 * irf_mag, irf_h)
-        elif irf_shock_code == "eps_agro" and "eps_y" in mdl.shock_names:
-            irf_states = compute_irf(sol, mdl.shock_index("eps_y"), 0.22 * irf_mag, irf_h)
-        elif irf_shock_code == "eps_res" and "eps_embi" in mdl.shock_names:
-            irf_states = compute_irf(sol, mdl.shock_index("eps_embi"), -0.25 * irf_mag, irf_h)
+        if irf_shock_dict:
+            eps_vec = map_semantic_shocks_to_model(irf_shock_dict, mdl.shock_names)
+            irf_states = compute_composite_irf(sol, eps_vec, irf_h)
         else:
             irf_states = np.zeros((irf_h, mdl.n_states))
 
@@ -1642,93 +1754,251 @@ with tabs[3]:
 
     tab_bt_hist, tab_bt_oos = st.tabs([
         "📊 Backtesting Retrospectivo Histórico (Métricas Theil y Asistente Clínico)",
-        "🔮 Pronóstico Ciego Fuera de Muestra (Pseudo Out-of-Sample)",
+        "🔬 Laboratorio de Experimentación Contrafáctica y Shocks de Política (Pseudo Out-of-Sample)",
     ])
 
     # --------------------------------------------------------------------------
-    # SUBPESTAÑA 1: PSEUDO REAL-TIME OUT-OF-SAMPLE FORECASTING
+    # SUBPESTAÑA 1: LABORATORIO DE EXPERIMENTACIÓN CONTRAFÁCTICA Y SHOCKS DE POLÍTICA
     # --------------------------------------------------------------------------
     with tab_bt_oos:
-        st.subheader("🔮 Pronóstico Ciego Fuera de Muestra (Pseudo Real-Time Out-of-Sample)")
+        st.subheader("🔬 Laboratorio de Experimentación Contrafáctica y Shocks de Política (Pseudo Out-of-Sample)")
         st.caption(
-            "Evalúa la capacidad predictiva genuina de las 5 escuelas macroeconómicas sin sesgo de anticipación "
-            "(cero look-ahead bias). El modelo acondiciona su espacio de estados exclusivamente hasta la Fecha de Corte "
-            "elegida y proyecta autónomamente sobre los trimestres ciegos posteriores frente a la realidad observada."
+            "Permite seleccionar **cualquier trimestre histórico** como fecha de corte e inyectar "
+            "**shocks de política económica o eventos exógenos** (salto cambiario, ajuste fiscal, suba de tasas, sequía, brecha) "
+            "con magnitudes y persistencias personalizadas, contrastando las respuestas dinámicas de las 5 escuelas "
+            "frente a la **realidad observada de la economía argentina (INDEC / BCRA)**."
         )
 
-        # Barra de control interactiva
-        c_mem, c_cut, c_hor = st.columns([1.3, 1.2, 1.5])
-        with c_mem:
-            hist_trimestres_all = (
-                [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
-                if "df_hist" in st.session_state
-                else ["2020Q1", "2024Q1"]
-            )
-            avail_oos_mem = hist_trimestres_all[:-4] if len(hist_trimestres_all) > 4 else hist_trimestres_all
-            cur_oos_mem = st.session_state.get("oos_sel_mem_start_val", "2024Q1")
-            def_oos_idx = avail_oos_mem.index(cur_oos_mem) if cur_oos_mem in avail_oos_mem else 0
-            sel_mem_start = st.selectbox(
-                "Inicio de Memoria del Régimen:",
-                options=avail_oos_mem,
-                index=def_oos_idx,
-                key="oos_sel_mem_start",
-                help="Trimestre a partir del cual el filtro causal acondiciona la memoria para el pronóstico ciego.",
-            )
+        hist_trimestres_all = (
+            [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
+            if "df_hist" in st.session_state
+            else ["2020Q1", "2024Q1"]
+        )
+
+        # 1. Barra de control: Selección flexible de Corte, Memoria y Horizonte
+        avail_cutoffs = hist_trimestres_all[2:-1] if len(hist_trimestres_all) > 3 else hist_trimestres_all
+        cur_cutoff = st.session_state.get("oos_sel_cutoff_val", "2024Q4" if "2024Q4" in avail_cutoffs else avail_cutoffs[-2])
+        idx_cut_def = avail_cutoffs.index(cur_cutoff) if cur_cutoff in avail_cutoffs else len(avail_cutoffs) - 2
+
+        c_cut, c_mem, c_hor = st.columns([1.4, 1.3, 1.3])
         with c_cut:
             sel_cutoff = st.selectbox(
-                "Fecha de Corte (Origen del Pronóstico):",
-                options=["2024Q4", "2025Q1", "2025Q2", "2025Q3", "2025Q4"],
-                index=2,
+                "📅 Fecha de Corte (Origen del Experimento):",
+                options=avail_cutoffs,
+                index=idx_cut_def,
                 key="oos_sel_cutoff",
+                help="Trimestre histórico donde se congela la información empírica y se inician las proyecciones.",
             )
+            st.session_state["oos_sel_cutoff_val"] = sel_cutoff
+
+        idx_full_cut = hist_trimestres_all.index(sel_cutoff)
+        avail_oos_mem = hist_trimestres_all[:idx_full_cut] if idx_full_cut > 0 else [hist_trimestres_all[0]]
+        cur_oos_mem = st.session_state.get(
+            "oos_sel_mem_start_val",
+            "2024Q1" if "2024Q1" in avail_oos_mem else avail_oos_mem[0],
+        )
+        idx_mem_def = avail_oos_mem.index(cur_oos_mem) if cur_oos_mem in avail_oos_mem else 0
+
+        with c_mem:
+            sel_mem_start = st.selectbox(
+                "🏛️ Inicio de Memoria del Filtro Causal:",
+                options=avail_oos_mem,
+                index=idx_mem_def,
+                key="oos_sel_mem_start",
+                help="Trimestre inicial a partir del cual el filtro causal acondiciona el estado latente z_0 sin sesgo de anticipación.",
+            )
+            st.session_state["oos_sel_mem_start_val"] = sel_mem_start
+
+        max_hor = min(12, len(hist_trimestres_all) - 1 - idx_full_cut)
+        if max_hor < 1:
+            max_hor = 1
+        cur_hor = min(st.session_state.get("oos_sel_horizon_val", 4), max_hor)
         with c_hor:
             sel_horizon = st.slider(
-                "Horizonte Ciego a Validar (Trimestres):",
+                "🔭 Horizonte Ciego a Evaluar (Trimestres):",
                 min_value=1,
-                max_value=8,
-                value=4,
+                max_value=max_hor,
+                value=cur_hor,
                 key="oos_sel_horizon",
+                help=f"Trimestres ciegos a proyectar y contrastar contra datos reales (máximo disponible: {max_hor} trimestres).",
+            )
+            st.session_state["oos_sel_horizon_val"] = sel_horizon
+
+        # 2. Panel de Inyección de Shocks y Políticas Contrafácticas
+        with st.expander("🎛️ Inyección de Shocks de Política Económica y Eventos Exógenos", expanded=True):
+            st.caption(
+                "Personaliza los impulsos aplicados a partir del corte. Puedes usar un preajuste histórico "
+                "o calibrar libremente las magnitudes en cada canal estructural."
+            )
+            b_pr1, b_pr2, b_pr3, b_pr4, b_pr5 = st.columns(5)
+            if b_pr1.button("🇦🇷 Plan Dic-2023", key="cf_btn_pr1", use_container_width=True, help="Devaluación 118% + Ajuste Fiscal -3.5% + Suba Tasa 15%"):
+                st.session_state["cf_sh_q"] = 118.0
+                st.session_state["cf_sh_fisc"] = -3.5
+                st.session_state["cf_sh_i"] = 15.0
+                st.session_state["cf_sh_tot"] = 0.0
+                st.session_state["cf_sh_b"] = -25.0
+                st.rerun()
+            if b_pr2.button("🌾 Sequía Histórica 2023", key="cf_btn_pr2", use_container_width=True, help="Shock Términos de Intercambio -18% + Tensión Cambiaria"):
+                st.session_state["cf_sh_q"] = 20.0
+                st.session_state["cf_sh_fisc"] = 0.0
+                st.session_state["cf_sh_i"] = 5.0
+                st.session_state["cf_sh_tot"] = -18.0
+                st.session_state["cf_sh_b"] = 30.0
+                st.rerun()
+            if b_pr3.button("😷 Pandemia 2020Q2", key="cf_btn_pr3", use_container_width=True, help="Colapso Términos de Intercambio + Expansión Fiscal"):
+                st.session_state["cf_sh_q"] = 5.0
+                st.session_state["cf_sh_fisc"] = 4.5
+                st.session_state["cf_sh_i"] = -10.0
+                st.session_state["cf_sh_tot"] = -10.0
+                st.session_state["cf_sh_b"] = 35.0
+                st.rerun()
+            if b_pr4.button("🏛️ Ajuste Ortodoxo Puro", key="cf_btn_pr4", use_container_width=True, help="Ajuste Fiscal Fuerte -5.0% + Ancla Monetaria"):
+                st.session_state["cf_sh_q"] = 0.0
+                st.session_state["cf_sh_fisc"] = -5.0
+                st.session_state["cf_sh_i"] = 10.0
+                st.session_state["cf_sh_tot"] = 0.0
+                st.session_state["cf_sh_b"] = -15.0
+                st.rerun()
+            if b_pr5.button("🔄 Sin Shocks (Base)", key="cf_btn_pr5", use_container_width=True, help="Reinicia todos los shocks a 0 (Pronóstico Ciego Puro)"):
+                st.session_state["cf_sh_q"] = 0.0
+                st.session_state["cf_sh_fisc"] = 0.0
+                st.session_state["cf_sh_i"] = 0.0
+                st.session_state["cf_sh_tot"] = 0.0
+                st.session_state["cf_sh_b"] = 0.0
+                st.rerun()
+
+            c_sh1, c_sh2, c_sh3, c_sh4, c_sh5 = st.columns(5)
+            with c_sh1:
+                cf_q = st.number_input(
+                    "Salto Cambiario (eps_q %):",
+                    -50.0, 150.0,
+                    value=float(st.session_state.get("cf_sh_q", 0.0)),
+                    step=1.0,
+                    key="cf_sh_q_in",
+                )
+            with c_sh2:
+                cf_i = st.number_input(
+                    "Tasa BCRA (eps_i pb/%):",
+                    -30.0, 50.0,
+                    value=float(st.session_state.get("cf_sh_i", 0.0)),
+                    step=0.5,
+                    key="cf_sh_i_in",
+                )
+            with c_sh3:
+                cf_fisc = st.number_input(
+                    "Gasto Fiscal (eps_fisc % PIB):",
+                    -15.0, 15.0,
+                    value=float(st.session_state.get("cf_sh_fisc", 0.0)),
+                    step=0.5,
+                    key="cf_sh_fisc_in",
+                )
+            with c_sh4:
+                cf_tot = st.number_input(
+                    "Términos Intercambio (eps_tot %):",
+                    -40.0, 40.0,
+                    value=float(st.session_state.get("cf_sh_tot", 0.0)),
+                    step=1.0,
+                    key="cf_sh_tot_in",
+                )
+            with c_sh5:
+                cf_b = st.number_input(
+                    "Brecha CCL (eps_b %):",
+                    -50.0, 100.0,
+                    value=float(st.session_state.get("cf_sh_b", 0.0)),
+                    step=2.0,
+                    key="cf_sh_b_in",
+                )
+
+            st.session_state["cf_sh_q"] = cf_q
+            st.session_state["cf_sh_i"] = cf_i
+            st.session_state["cf_sh_fisc"] = cf_fisc
+            st.session_state["cf_sh_tot"] = cf_tot
+            st.session_state["cf_sh_b"] = cf_b
+
+            cf_pers = st.radio(
+                "Persistencia Temporal de la Política / Shocks:",
+                [
+                    "⚡ Impulso Transitorio (Solo en t=1, primer trimestre post-corte)",
+                    "⏱️ Shock de Corto Plazo (Aplicado en t=1 y t=2)",
+                    "🔄 Shock Permanente / Sostenido (Durante todo el horizonte simulado)",
+                ],
+                horizontal=True,
+                key="cf_pers_radio",
             )
 
+        active_step_shocks = {}
+        for k_s, v_s in [("eps_q", cf_q), ("eps_i", cf_i), ("eps_fisc", cf_fisc), ("eps_tot", cf_tot), ("eps_b", cf_b)]:
+            if abs(v_s) > 1e-4:
+                active_step_shocks[k_s] = float(v_s)
+
+        has_cf_shocks = len(active_step_shocks) > 0
+        cf_custom_shocks = None
+        if has_cf_shocks:
+            cf_custom_shocks = {}
+            for stp in range(sel_horizon):
+                if "Transitorio" in cf_pers and stp == 0:
+                    cf_custom_shocks[stp] = dict(active_step_shocks)
+                elif "Corto Plazo" in cf_pers and stp in [0, 1]:
+                    cf_custom_shocks[stp] = dict(active_step_shocks)
+                elif "Permanente" in cf_pers:
+                    cf_custom_shocks[stp] = dict(active_step_shocks)
+
         clean_mem = sel_mem_start.split()[0]
+        clean_cut = sel_cutoff.split()[0]
+
+        # Simulación contrafáctica con los shocks inyectados
         oos_res = bt_engine.run_pseudo_out_of_sample(
             models_list=FIVE_SCHOOLS_LIST,
             memory_start=clean_mem,
-            cutoff_quarter=sel_cutoff,
+            cutoff_quarter=clean_cut,
             horizon=sel_horizon,
             base_params=st.session_state["params"],
             school_params=st.session_state["school_params"],
+            custom_shocks=cf_custom_shocks,
         )
         df_obs_win = oos_res.df_observed_window
         sim_paths_oos = oos_res.dict_simulated_paths
         df_metrics_oos = oos_res.df_metrics_oos
 
-        if not df_metrics_oos.empty:
-            top_oos = df_metrics_oos.iloc[0]
-            ok1, ok2, ok3, ok4 = st.columns(4)
-            ok1.metric(
-                "Escuela #1 Fuera de Muestra",
-                str(top_oos["Escuela Económica"]),
-                delta=f"{top_oos['Semáforo']} | Rank #1 OOS",
-                delta_color="off",
+        # Simulación baseline sin shocks (para comparar si hay shocks activos)
+        sim_paths_base = None
+        if has_cf_shocks:
+            base_res = bt_engine.run_pseudo_out_of_sample(
+                models_list=FIVE_SCHOOLS_LIST,
+                memory_start=clean_mem,
+                cutoff_quarter=clean_cut,
+                horizon=sel_horizon,
+                base_params=st.session_state["params"],
+                school_params=st.session_state["school_params"],
+                custom_shocks=None,
             )
-            ok2.metric(
-                f"Menor U de Theil OOS ({sel_cutoff}+{sel_horizon}Q)",
-                f"{top_oos['U de Theil OOS']:.4f}",
-                delta=f"RMSE Normalizado: {top_oos['RMSE Normalizado OOS']:.3f}",
-                delta_color="off",
+            sim_paths_base = base_res.dict_simulated_paths
+
+        if has_cf_shocks:
+            sh_str = ", ".join([f"**{k}** = {v:+.1f}" for k, v in active_step_shocks.items()])
+            st.info(
+                f"🔬 **Experimento Contrafáctico Activo:** Evaluando la respuesta de las 5 escuelas macroeconómicas "
+                f"frente a la realidad observada con los siguientes shocks: {sh_str} ({cf_pers.split('(')[0].strip()})."
             )
-            ok3.metric(
-                "Acierto de Dirección Máximo",
-                f"{df_metrics_oos['Acierto Dirección (%)'].max():.1f}%",
-                delta=str(df_metrics_oos.loc[df_metrics_oos["Acierto Dirección (%)"].idxmax(), "Escuela Económica"]),
-                delta_color="off",
+
+        c_vis_m, c_vis_opt = st.columns([2.0, 1.2])
+        with c_vis_m:
+            vis_mode = st.radio(
+                "Modo de Visualización del Experimento:",
+                [
+                    "📊 Trayectoria Contrafáctica vs. Realidad Observada (Niveles y Brechas)",
+                    "⚡ Desvío Teórico Puro del Shock (Respuesta neta respecto al Baseline Ciego)",
+                ],
+                horizontal=True,
+                key="cf_vis_mode_radio",
             )
-            ok4.metric(
-                "RMSE Global OOS Promedio",
-                f"{df_metrics_oos['RMSE Global OOS'].mean():.2f}",
-                delta=f"Corte: {sel_cutoff} | Memoria: {clean_mem}",
-                delta_color="off",
+        with c_vis_opt:
+            show_base_lines = st.checkbox(
+                "Superponer Baseline Ciego (Líneas Finas Punteadas)",
+                value=has_cf_shocks,
+                disabled=not has_cf_shocks,
+                help="Muestra cómo habría proyectado cada escuela sin los shocks de política inyectados.",
+                key="cf_show_base_chk",
             )
 
         # Gráfico Superpuesto OOS
@@ -1754,81 +2024,133 @@ with tabs[3]:
 
         sel_oos_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_oos_key)
         quarters_win = list(df_obs_win.index)
-        q_left = [q for q in quarters_win if q <= sel_cutoff]
-        q_right = [sel_cutoff] + [q for q in quarters_win if q > sel_cutoff]
+        q_left = [q for q in quarters_win if q <= clean_cut]
+        q_right = [clean_cut] + [q for q in quarters_win if q > clean_cut]
+        oos_blind_quarters = [q for q in q_right if q != clean_cut]
 
         fig_oos = go.Figure()
 
-        # Línea histórica observada (a la izquierda del corte)
-        if q_left:
-            fig_oos.add_trace(
-                go.Scatter(
-                    x=q_left,
-                    y=df_obs_win.loc[q_left, sel_oos_key].to_numpy(dtype=float),
-                    mode="lines+markers",
-                    name=f"Serie Histórica Observada ({clean_mem}–{sel_cutoff})",
-                    line=dict(color="#475569", width=2.5),
-                    marker=dict(size=5),
-                )
-            )
-
-        # Realidad observada (a la derecha del corte: línea negra gruesa)
-        if len(q_right) > 1:
-            fig_oos.add_trace(
-                go.Scatter(
-                    x=q_right,
-                    y=df_obs_win.loc[q_right, sel_oos_key].to_numpy(dtype=float),
-                    mode="lines+markers",
-                    name="Realidad Observada (Ventana Ciega)",
-                    line=dict(color="#000000", width=4.0),
-                    marker=dict(size=7, symbol="circle"),
-                )
-            )
-
-        # Proyecciones ciegas de cada escuela (a la derecha del corte)
-        val_cutoff = float(df_obs_win.loc[sel_cutoff, sel_oos_key])
-        oos_blind_quarters = [q for q in q_right if q != sel_cutoff]
-
-        for m_obj in FIVE_SCHOOLS_LIST:
-            if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
-                sim_df_m = sim_paths_oos[m_obj.code]
-                y_proj = [val_cutoff] + [
-                    float(sim_df_m.loc[q, sel_oos_key]) if q in sim_df_m.index else np.nan
-                    for q in oos_blind_quarters
-                ]
+        if "Trayectoria Contrafáctica" in vis_mode:
+            # Línea histórica observada (a la izquierda del corte)
+            if q_left:
                 fig_oos.add_trace(
                     go.Scatter(
-                        x=q_right,
-                        y=y_proj,
+                        x=q_left,
+                        y=df_obs_win.loc[q_left, sel_oos_key].to_numpy(dtype=float),
                         mode="lines+markers",
-                        name=f"{m_obj.short_name} (Proyección Ciega)",
-                        line=dict(color=m_obj.color, width=2.4, dash="dash"),
+                        name=f"Serie Histórica Observada ({clean_mem}–{clean_cut})",
+                        line=dict(color="#475569", width=2.5),
                         marker=dict(size=5),
                     )
                 )
 
+            # Realidad observada (a la derecha del corte: línea negra gruesa)
+            if len(q_right) > 1:
+                fig_oos.add_trace(
+                    go.Scatter(
+                        x=q_right,
+                        y=df_obs_win.loc[q_right, sel_oos_key].to_numpy(dtype=float),
+                        mode="lines+markers",
+                        name="Realidad Observada INDEC/BCRA (Ventana Ciega)",
+                        line=dict(color="#000000", width=4.0),
+                        marker=dict(size=7, symbol="circle"),
+                    )
+                )
+
+            # Proyecciones ciegas / contrafácticas de cada escuela (a la derecha del corte)
+            val_cutoff = float(df_obs_win.loc[clean_cut, sel_oos_key])
+
+            for m_obj in FIVE_SCHOOLS_LIST:
+                if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
+                    sim_df_m = sim_paths_oos[m_obj.code]
+                    y_proj = [val_cutoff] + [
+                        float(sim_df_m.loc[q, sel_oos_key]) if q in sim_df_m.index else np.nan
+                        for q in oos_blind_quarters
+                    ]
+                    lbl = f"{m_obj.short_name} (Contrafáctico)" if has_cf_shocks else f"{m_obj.short_name} (Proyección Ciega)"
+                    fig_oos.add_trace(
+                        go.Scatter(
+                            x=q_right,
+                            y=y_proj,
+                            mode="lines+markers",
+                            name=lbl,
+                            line=dict(color=m_obj.color, width=2.6, dash="dash" if not has_cf_shocks else "solid"),
+                            marker=dict(size=5),
+                        )
+                    )
+                    # Baseline sin shocks punteado si está activo
+                    if has_cf_shocks and show_base_lines and sim_paths_base and m_obj.code in sim_paths_base:
+                        sim_base_m = sim_paths_base[m_obj.code]
+                        y_base = [val_cutoff] + [
+                            float(sim_base_m.loc[q, sel_oos_key]) if q in sim_base_m.index else np.nan
+                            for q in oos_blind_quarters
+                        ]
+                        fig_oos.add_trace(
+                            go.Scatter(
+                                x=q_right,
+                                y=y_base,
+                                mode="lines",
+                                name=f"{m_obj.short_name} (Base sin shocks)",
+                                line=dict(color=m_obj.color, width=1.4, dash="dot"),
+                                opacity=0.6,
+                                showlegend=False,
+                            )
+                        )
+            y_title_lbl = f"{sel_oos_spec['label']} [{sel_oos_spec['unit']}]"
+        else:
+            # Modo Desvío Teórico Puro: Delta = y_shock - y_base
+            y_title_lbl = f"Δ {sel_oos_spec['label']} (Desvío neto respecto al baseline)"
+            for m_obj in FIVE_SCHOOLS_LIST:
+                if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
+                    sim_df_m = sim_paths_oos[m_obj.code]
+                    base_df_m = sim_paths_base[m_obj.code] if (sim_paths_base and m_obj.code in sim_paths_base) else sim_df_m
+                    y_diff = [0.0] + [
+                        float(sim_df_m.loc[q, sel_oos_key] - base_df_m.loc[q, sel_oos_key])
+                        if (q in sim_df_m.index and q in base_df_m.index)
+                        else 0.0
+                        for q in oos_blind_quarters
+                    ]
+                    fig_oos.add_trace(
+                        go.Scatter(
+                            x=q_right,
+                            y=y_diff,
+                            mode="lines+markers",
+                            name=f"{m_obj.short_name} (Δ Shock)",
+                            line=dict(color=m_obj.color, width=2.6),
+                            marker=dict(size=5),
+                        )
+                    )
+            fig_oos.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8")
+
         # Línea vertical discontinua roja en la fecha de corte (shape robusto para ejes categóricos)
         fig_oos.add_shape(
             type="line",
-            x0=sel_cutoff,
-            x1=sel_cutoff,
+            x0=clean_cut,
+            x1=clean_cut,
             y0=0,
             y1=1,
             yref="paper",
             line=dict(color="#ef4444", width=2.5, dash="dash"),
         )
         fig_oos.add_annotation(
-            x=sel_cutoff,
+            x=clean_cut,
             y=1.03,
             yref="paper",
-            text="Corte de Información",
+            text="Corte / Inyección",
             showarrow=False,
             font=dict(color="#dc2626", size=12),
         )
 
+        title_chart = (
+            f"Simulación Contrafáctica: {sel_oos_spec['label']} (Corte en {clean_cut}, Memoria desde {clean_mem})"
+            if has_cf_shocks
+            else f"Validación Ciega Fuera de Muestra: {sel_oos_spec['label']} (Corte en {clean_cut}, Memoria desde {clean_mem})"
+        )
+
         fig_oos.update_layout(
-            height=460,
-            title=f"Validación Ciega Fuera de Muestra: {sel_oos_spec['label']} (Corte en {sel_cutoff}, Memoria desde {clean_mem})",
+            height=480,
+            title=title_chart,
+            yaxis_title=y_title_lbl,
             template="plotly_white",
             xaxis=dict(categoryorder="array", categoryarray=quarters_win),
             legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
@@ -1836,8 +2158,37 @@ with tabs[3]:
         )
         st.plotly_chart(fig_oos, use_container_width=True, key="oos_plotly_chart")
 
+        # Tarjetas de desempeño y precisión
+        if not df_metrics_oos.empty:
+            top_oos = df_metrics_oos.iloc[0]
+            ok1, ok2, ok3, ok4 = st.columns(4)
+            ok1.metric(
+                "Escuela #1 en Precisión",
+                str(top_oos["Escuela Económica"]),
+                delta=f"{top_oos['Semáforo']} | Rank #1",
+                delta_color="off",
+            )
+            ok2.metric(
+                f"Menor U de Theil ({clean_cut}+{sel_horizon}Q)",
+                f"{top_oos['U de Theil OOS']:.4f}",
+                delta=f"RMSE Normalizado: {top_oos['RMSE Normalizado OOS']:.3f}",
+                delta_color="off",
+            )
+            ok3.metric(
+                "Acierto de Dirección Máximo",
+                f"{df_metrics_oos['Acierto Dirección (%)'].max():.1f}%",
+                delta=str(df_metrics_oos.loc[df_metrics_oos["Acierto Dirección (%)"].idxmax(), "Escuela Económica"]),
+                delta_color="off",
+            )
+            ok4.metric(
+                "RMSE Global Promedio",
+                f"{df_metrics_oos['RMSE Global OOS'].mean():.2f}",
+                delta=f"Corte: {clean_cut} | Memoria: {clean_mem}",
+                delta_color="off",
+            )
+
         # Tabla de ranking estilizada de precisión fuera de muestra
-        st.markdown("#### 🏆 Ranking de Precisión Fuera de Muestra (Out-of-Sample)")
+        st.markdown("#### 🏆 Ranking de Precisión y Ajuste Contrafáctico (Out-of-Sample)")
         df_oos_disp = df_metrics_oos.drop(columns=["model_code"], errors="ignore")
         st.dataframe(
             style_backtest_dataframe(df_oos_disp),
@@ -1845,10 +2196,26 @@ with tabs[3]:
             hide_index=True,
         )
 
+        # Asistente Explicativo Pedagógico de Transmisión del Shock
+        if has_cf_shocks:
+            with st.expander("📖 Asistente Clínico de Transmisión Macroeconómica del Shock Inyectado", expanded=True):
+                st.markdown(
+                    f"""
+                    **Diagnóstico del Paquete de Shocks Activo sobre la Economía Argentina:**
+                    - **Canales Inyectados:** {', '.join([f'`{k}` = {v:+.1f}' for k, v in active_step_shocks.items()])} ({cf_pers.split('(')[0].strip()})
+                    - **Mecanismos de Transmisión Comparados por Escuela:**
+                      * **Estructuralista / Post-Keynesiana (`PK_SFC`):** Procesa el shock cambiario (`eps_q`) generando una contracción transitoria vía caída del salario real e histéresis salarial ($w_t$), redistribuyendo ingresos hacia sectores con menor propensión marginal a consumir (mecanismo Díaz-Alejandro 1963).
+                      * **Neoclásica de Ciclos Reales (`NC_RBC`):** Neutraliza shocks nominales por ajuste instantáneo de precios y salarios flexibles; el shock fiscal (`eps_fisc < 0`) genera equivalencia ricardiana estricta reduciendo la tasa de interés real natural.
+                      * **Nuevo Keynesiano con TANK (`NK_DSGE` / `TANK`):** La fracción de hogares Hand-to-Mouth ($\lambda = 0.42$) restringe el suavizamiento del consumo ante variaciones del salario real, amplificando el multiplicador del gasto fiscal primario frente a agentes ricardianos optimizadores.
+                      * **Ortodoxo Monetarista (`MON_VAR`):** La inflación reacciona con alta sensibilidad a la emisión de pasivos remunerados y al ancla de tipo de cambio oficial; el superávit fiscal reduce drásticamente las expectativas inflacionarias.
+                      * **Semi-Estructural QPM (`SE_QPM`):** La curva de Phillips híbrida con ancla cambiaria y gap del producto equilibra la inercia con las expectativas forward-looking, respondiendo ágilmente a la regla de Taylor modificada del BCRA.
+                    """
+                )
+
         st.download_button(
-            label="📥 Descargar Métricas de Pseudo Out-of-Sample (CSV)",
+            label="📥 Descargar Trayectorias y Métricas de la Simulación (CSV)",
             data=df_metrics_oos.to_csv(index=False).encode("utf-8"),
-            file_name=f"pseudo_oos_metrics_{sel_cutoff}_{clean_mem}.csv",
+            file_name=f"simulacion_contrafactica_{clean_cut}_{clean_mem}.csv",
             mime="text/csv",
             key="oos_dl_btn",
         )

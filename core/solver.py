@@ -154,3 +154,27 @@ def compute_irf(sol: Dict, shock_idx: int, shock_size: float, horizon: int = 20)
         z_t = P @ z_t
         irf[t, :] = z_t
     return irf
+
+
+def compute_composite_irf(sol: Dict, shock_vector: np.ndarray, horizon: int = 20) -> np.ndarray:
+    """
+    Calcula la función de impulso-respuesta ante un vector simultáneo y arbitrario de shocks en t=1 (horizon x N).
+    Permite simular paquetes compuestos de política económica (ej. devaluación simultánea con ajuste fiscal y tasa).
+    """
+    P, Q = sol["P"], sol["Q"]
+    n, k = Q.shape
+    irf = np.zeros((horizon, n))
+    eps_0 = np.asarray(shock_vector, dtype=float).flatten()
+    if len(eps_0) < k:
+        eps_padded = np.zeros(k)
+        eps_padded[: len(eps_0)] = eps_0
+        eps_0 = eps_padded
+    elif len(eps_0) > k:
+        eps_0 = eps_0[:k]
+    z_t = Q @ eps_0
+    irf[0, :] = z_t
+    for t in range(1, horizon):
+        z_t = P @ z_t
+        irf[t, :] = z_t
+    return irf
+
