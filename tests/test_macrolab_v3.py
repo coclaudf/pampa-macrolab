@@ -651,6 +651,16 @@ class TestPampaMacroLabV3(unittest.TestCase):
                     f"Sesgo de anticipación detectado en {school.code}.{sp['key']}: max diff = {diff}",
                 )
 
+        # 7. Serialización y Deserialización Pickle (compatibilidad con st.cache_data)
+        import pickle
+        pickled_bytes = pickle.dumps(oos_res)
+        unpickled_res = pickle.loads(pickled_bytes)
+        self.assertIsInstance(unpickled_res, PseudoOOSResult)
+        self.assertEqual(len(unpickled_res), 3)
+        self.assertEqual(unpickled_res.df_observed_window.shape, df_obs.shape)
+        self.assertEqual(len(unpickled_res.dict_simulated_paths), len(sim_paths))
+        self.assertEqual(unpickled_res.df_metrics_oos.shape, df_metrics.shape)
+
 
     def test_17_global_memory_selector_and_theil_diagnostic_assistant(self):
         """

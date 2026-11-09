@@ -45,11 +45,21 @@ class PseudoOOSResult(tuple):
 
     def __new__(
         cls,
-        df_observed_window: pd.DataFrame,
-        dict_simulated_paths: Dict[str, pd.DataFrame],
-        df_metrics_oos: pd.DataFrame,
+        df_observed_window: Any,
+        dict_simulated_paths: Any = None,
+        df_metrics_oos: Any = None,
     ):
+        if (
+            dict_simulated_paths is None
+            and df_metrics_oos is None
+            and isinstance(df_observed_window, (tuple, list))
+            and len(df_observed_window) == 3
+        ):
+            return super().__new__(cls, df_observed_window)
         return super().__new__(cls, (df_observed_window, dict_simulated_paths, df_metrics_oos))
+
+    def __reduce__(self):
+        return (PseudoOOSResult, (self[0], self[1], self[2]))
 
     @property
     def df_observed_window(self) -> pd.DataFrame:
