@@ -136,6 +136,8 @@ def solve_klein_qz(
         "n_stable": n_stable,
         "n_unstable": n_unstable,
         "residual": residual,
+        "spectral_shield_applied": bool(damped_flag),
+        "max_rho_raw": float(max_rho),
     }
 
 

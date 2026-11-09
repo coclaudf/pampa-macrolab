@@ -148,10 +148,19 @@ def compute_theil_decomposition(
     else:
         bias_prop, var_prop, cov_prop = 0.0, 0.0, 1.0
 
+    # Coeficiente U2 de Theil (1966) relativo a paseo aleatorio ingenuo (y_t = y_{t-1})
+    if obs.size > 1:
+        rw_err = np.diff(obs)
+        rw_rmse = float(np.sqrt(np.mean(rw_err ** 2)))
+        theil_u2 = float(rmse / rw_rmse) if rw_rmse > 1e-10 else 1.0
+    else:
+        theil_u2 = 1.0
+
     return {
         "rmse": rmse,
         "nrmse": nrmse,
         "theil_u": float(np.clip(theil_u, 0.0, 1.0)),
+        "theil_u2": theil_u2,
         "bias_prop": bias_prop,
         "var_prop": var_prop,
         "cov_prop": cov_prop,

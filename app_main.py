@@ -749,7 +749,7 @@ if cons_df is not None and len(cons_df) >= 1:
     kpi5.metric(
         f"EMBI & Reservas ({q_end_28})",
         f"{cons_df.loc[q_end_28, 'embi']:.0f} pb",
-        delta=f"ΔRIN: {cons_df.loc[q_end_28, 'reservas_netas_var']:+.2f} USD MM/trim",
+        delta=f"ΔRIN: {cons_df.loc[q_end_28, 'reservas_netas_var']:+.2f} USD bn/trim",
         delta_color="off",
     )
 
@@ -1713,7 +1713,7 @@ with tabs[2]:
                 subplot_titles=(
                     "Salario Real w_real (%) [Shock FX +10%]",
                     "TCR rer (%) [Shock FX +10%]",
-                    "Flujo RIN delta_nfa (USD MM) [Shock FX +10%]",
+                    "Flujo RIN delta_nfa (USD bn) [Shock FX +10%]",
                 ),
                 horizontal_spacing=0.07,
             )
@@ -2203,12 +2203,12 @@ with tabs[3]:
                     f"""
                     **Diagnóstico del Paquete de Shocks Activo sobre la Economía Argentina:**
                     - **Canales Inyectados:** {', '.join([f'`{k}` = {v:+.1f}' for k, v in active_step_shocks.items()])} ({cf_pers.split('(')[0].strip()})
-                    - **Mecanismos de Transmisión Comparados por Escuela:**
-                      * **Estructuralista / Post-Keynesiana (`PK_SFC`):** Procesa el shock cambiario (`eps_q`) generando una contracción transitoria vía caída del salario real e histéresis salarial ($w_t$), redistribuyendo ingresos hacia sectores con menor propensión marginal a consumir (mecanismo Díaz-Alejandro 1963).
-                      * **Neoclásica de Ciclos Reales (`NC_RBC`):** Neutraliza shocks nominales por ajuste instantáneo de precios y salarios flexibles; el shock fiscal (`eps_fisc < 0`) genera equivalencia ricardiana estricta reduciendo la tasa de interés real natural.
-                      * **Nuevo Keynesiano con TANK (`NK_DSGE` / `TANK`):** La fracción de hogares Hand-to-Mouth ($\lambda = 0.42$) restringe el suavizamiento del consumo ante variaciones del salario real, amplificando el multiplicador del gasto fiscal primario frente a agentes ricardianos optimizadores.
-                      * **Ortodoxo Monetarista (`MON_VAR`):** La inflación reacciona con alta sensibilidad a la emisión de pasivos remunerados y al ancla de tipo de cambio oficial; el superávit fiscal reduce drásticamente las expectativas inflacionarias.
-                      * **Semi-Estructural QPM (`SE_QPM`):** La curva de Phillips híbrida con ancla cambiaria y gap del producto equilibra la inercia con las expectativas forward-looking, respondiendo ágilmente a la regla de Taylor modificada del BCRA.
+                    - **Mecanismos de Transmisión Comparados por Escuela (PAMPA-MacroLab v3.0):**
+                      * **1. Semi-Estructural QPM (`QPM_AR`):** La curva de Phillips híbrida con ancla cambiaria y brecha del producto equilibra la inercia retrospectiva con expectativas forward-looking, respondiendo con agilidad a la regla de Taylor y al ancla nominal del BCRA.
+                      * **2. Neoclásico SOE Multisectorial (`SOE_MULTI`):** Desagrega el producto entre primario exportador (agro/energía/minería) y no transable interno; absorbe shocks externos de competitividad y términos de intercambio con ajuste en la demanda agregada doméstica.
+                      * **3. Nuevo Keynesiano con TANK (`TANK_AR`):** La fracción de hogares Hand-to-Mouth ($\lambda_{\text{htm}} \approx 0.45$) restringe el suavizamiento del consumo ante variaciones del salario real, amplificando la contracción de demanda inmediata tras un salto devaluatorio o consolidación fiscal (canal Díaz-Alejandro).
+                      * **4. Ortodoxo Monetarista / HANK-Lite Bimonetario (`HANK_LITE`):** Incorpora saldos reales en pesos ($m_{\text{liq}}$) y dolarización de portafolio ($\hat{b}_t$); la desinflación y la compresión de la brecha financiera recomponen la demanda de dinero y desactivan la dominancia monetaria.
+                      * **5. Estructuralista Post-Keynesiano SFC (`PK_SFC`):** Modela la inflación por conflicto distributivo de mark-up (Kalecki/Frenkel) y puja salarial con paritarias escalonadas; el equilibrio externo depende de la elasticidad importadora ($\varepsilon_{M,Y} \ge 1.90$) y el cierre contable de Balanza de Pagos.
                     """
                 )
 

@@ -140,6 +140,13 @@ REGIME_PRESETS: Dict[str, Dict[str, float]] = {
         "elas_imp_y": 2.55, "eta_x_q": 0.12, "rho_w": 0.78, "rho_b": 0.64, "theta_qf": 0.13,
         "lambda_htm": 0.52, "psi_1": 0.64, "psi_4": 0.34, "zeta_res_q": 0.52,
     },
+    "Estabilización de Shock 2024 (Recomendación Auditoría Independiente)": {
+        "alpha_y_lag": 0.25, "alpha_y_lead": 0.65, "alpha_fisc": 0.44,
+        "beta_lag": 0.46, "beta_lead": 0.51, "kappa_q": 0.28, "kappa_b": 0.16, "omega_brecha_pt": 0.25,
+        "phi_pi": 1.70, "phi_y": 0.25, "phi_q": 0.18, "eta_fisc_embi": 0.35, "alpha_q": -0.08,
+        "elas_imp_y": 2.45, "eta_x_q": 0.20, "rho_w": 0.48, "theta_w_q": 0.60, "gamma_w_y": 0.38,
+        "omega_prim": 0.26, "lambda_htm": 0.48, "beta_ccl": 0.85, "psi_1": 0.46,
+    },
 }
 
 COMMON_CORE_OBS: List[str] = [
@@ -159,7 +166,7 @@ KEY_OUTPUT_SPECS: List[Dict[str, str]] = [
     {"key": "rer", "alias": "q_gap", "obs_col": "tcr", "label": "Tipo de Cambio Real Bilateral (rer)", "short": "TCR (rer)", "unit": "% / Índ."},
     {"key": "w_real", "alias": "w_real", "obs_col": "salario_real", "label": "Salario Real (w_real)", "short": "Salario Real (%)", "unit": "%"},
     {"key": "brecha", "alias": "brecha", "obs_col": "brecha_ccl", "label": "Brecha Cambiaria (brecha)", "short": "Brecha CCL (pp)", "unit": "pp"},
-    {"key": "delta_nfa", "alias": "reservas_usd", "obs_col": "reservas_netas_var", "label": "Variación Reservas RIN (delta_nfa)", "short": "Var. RIN (USD MM)", "unit": "USD MM"},
+    {"key": "delta_nfa", "alias": "reservas_usd", "obs_col": "reservas_netas_var", "label": "Variación Reservas RIN (delta_nfa)", "short": "Var. RIN (USD bn)", "unit": "USD Miles de Millones (bn)"},
 ]
 
 KEY_OUTPUT_CODES: List[str] = [spec["key"] for spec in KEY_OUTPUT_SPECS]

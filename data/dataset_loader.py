@@ -42,7 +42,7 @@ OBS_LABELS: Dict[str, str] = {
     "fisc_primario": "Resultado Fiscal Primario (% PIB, +=Superávit)",
     "tot": "Índice de Términos de Intercambio (Base=100)",
     "salario_real": "Variación Interanual Salario Real RIPTE/INDEC (%)",
-    "reservas_netas_var": "Variación Trimestral Reservas Netas (USD MM)",
+    "reservas_netas_var": "Variación Trimestral Reservas Netas (USD Miles de Millones)",
 }
 
 OBS_SHORT_LABELS: Dict[str, str] = {
@@ -59,7 +59,7 @@ OBS_SHORT_LABELS: Dict[str, str] = {
     "fisc_primario": "Resultado Primario (% PIB)",
     "tot": "Términos Intercambio (Idx)",
     "salario_real": "Salario Real (% i.a.)",
-    "reservas_netas_var": "Var. Reservas Netas (USD MM)",
+    "reservas_netas_var": "Var. Reservas Netas (USD bn)",
 }
 
 OBS_UNITS: Dict[str, str] = {
