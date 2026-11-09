@@ -246,8 +246,9 @@ def save_v3_state() -> None:
     }
     with open(STATE_V3_FILE, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
-    if "df_hist" in st.session_state:
+    if "df_hist" in st.session_state and st.session_state.get("_df_hist_dirty", False):
         st.session_state["df_hist"].to_csv(DATA_MASTER_PATH, index=False, encoding="utf-8")
+        st.session_state["_df_hist_dirty"] = False
     if st.session_state.get("bayes_results_v3") is not None:
         with open(BAYES_V3_FILE, "w", encoding="utf-8") as f:
             json.dump(st.session_state["bayes_results_v3"], f, indent=2, ensure_ascii=False)
@@ -632,6 +633,7 @@ with st.sidebar:
                 m_obj.reset_params()
             st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
             st.session_state["df_hist"] = generate_master_dataset_ar()
+            st.session_state["_df_hist_dirty"] = True
             st.session_state["df_priors"] = generate_default_priors_df()
             st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
             st.session_state["active_scenario"] = "salida_cepo"
@@ -642,14 +644,108 @@ with st.sidebar:
 
 
 # ------------------------------------------------------------------------------
-# 4. EJECUCIÓN EN TIEMPO REAL DEL MOTOR MULTI-ESCUELA CON CALIBRACIÓN EN MEMORIA
+# 4. EJECUCIÓN EN TIEMPO REAL DEL MOTOR MULTI-ESCUELA (CACHÉ REACTIVA P1)
 # ------------------------------------------------------------------------------
-active_models: List[BaseDSGEModel] = [MODEL_REGISTRY_V3[c] for c in st.session_state["selected_schools"]]
-active_scenario_obj = SCENARIOS_2026Q4_2028Q4[st.session_state["active_scenario"]]
+@st.cache_data(show_spinner=False)
+def get_cached_school_tournament(
+    model_codes: Tuple[str, ...],
+    df_full: pd.DataFrame,
+    params: Dict[str, float],
+    steady_state: Dict[str, float],
+    cutoff_quarter: str,
+    school_params: Dict[str, Dict[str, float]],
+) -> Dict[str, Any]:
+    models = [MODEL_REGISTRY_V3[c] for c in model_codes]
+    return run_school_tournament(
+        models=models,
+        df_full=df_full,
+        params=params,
+        steady_state=steady_state,
+        cutoff_quarter=cutoff_quarter,
+        school_params=school_params,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_comparative_forecasts(
+    model_codes: Tuple[str, ...],
+    df_hist: pd.DataFrame,
+    base_params: Dict[str, float],
+    steady_state: Dict[str, float],
+    scenario_key: str,
+    horizon: int,
+    custom_adjustments: Dict[int, Dict[str, float]],
+    model_weights: Dict[str, float],
+    school_params: Dict[str, Dict[str, float]],
+) -> Dict[str, Any]:
+    models = [MODEL_REGISTRY_V3[c] for c in model_codes]
+    scenario_obj = SCENARIOS_2026Q4_2028Q4[scenario_key]
+    return run_comparative_forecasts(
+        models=models,
+        df_hist=df_hist,
+        base_params=base_params,
+        steady_state=steady_state,
+        scenario=scenario_obj,
+        horizon=horizon,
+        custom_adjustments=custom_adjustments,
+        model_weights=model_weights,
+        school_params=school_params,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_suite_diagnostics(
+    model_codes: Tuple[str, ...],
+    params: Dict[str, float],
+    steady_state: Dict[str, float],
+    horizon: int,
+    school_params: Dict[str, Dict[str, float]],
+) -> Dict[str, Any]:
+    models = [MODEL_REGISTRY_V3[c] for c in model_codes]
+    return run_suite_diagnostics(
+        models=models,
+        params=params,
+        steady_state=steady_state,
+        horizon=horizon,
+        school_params=school_params,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_pseudo_oos(
+    model_codes: Tuple[str, ...],
+    df_hist: pd.DataFrame,
+    memory_start: str,
+    cutoff_quarter: str,
+    horizon: int,
+    base_params: Dict[str, float],
+    school_params: Dict[str, Dict[str, float]],
+    custom_shocks: Optional[Dict[int, Dict[str, float]]],
+    target_steady_states: Optional[Dict[int, Dict[str, float]]],
+    steady_state: Dict[str, float],
+):
+    models = [MODEL_REGISTRY_V3[c] for c in model_codes]
+    engine = BacktestEngine(df_hist, steady_state=steady_state)
+    return engine.run_pseudo_out_of_sample(
+        models_list=models,
+        memory_start=memory_start,
+        cutoff_quarter=cutoff_quarter,
+        horizon=horizon,
+        base_params=base_params,
+        school_params=school_params,
+        custom_shocks=custom_shocks,
+        target_steady_states=target_steady_states,
+    )
+
+
+active_codes: Tuple[str, ...] = tuple(st.session_state["selected_schools"])
+active_models: List[BaseDSGEModel] = [MODEL_REGISTRY_V3[c] for c in active_codes]
+active_scenario_key: str = st.session_state["active_scenario"]
+active_scenario_obj = SCENARIOS_2026Q4_2028Q4[active_scenario_key]
 
 # Torneo rápido de referencia (corte en 2024Q1) para obtener pesos empíricos BMA / Inv-MSE
-tournament_ref = run_school_tournament(
-    models=active_models,
+tournament_ref = get_cached_school_tournament(
+    model_codes=active_codes,
     df_full=st.session_state["df_hist"],
     params=st.session_state["params"],
     steady_state=st.session_state["steady_state"],
@@ -671,20 +767,20 @@ df_hist_mem = st.session_state["df_hist"][
 if df_hist_mem.empty or len(df_hist_mem) < 4:
     df_hist_mem = st.session_state["df_hist"]
 
-comp_forecast = run_comparative_forecasts(
-    models=active_models,
+comp_forecast = get_cached_comparative_forecasts(
+    model_codes=active_codes,
     df_hist=df_hist_mem,
     base_params=st.session_state["params"],
     steady_state=st.session_state["steady_state"],
-    scenario=active_scenario_obj,
+    scenario_key=active_scenario_key,
     horizon=horizon_q,
     custom_adjustments=custom_shocks_state,
     model_weights=bma_weights_active,
     school_params=st.session_state["school_params"],
 )
 
-suite_diag = run_suite_diagnostics(
-    models=active_models,
+suite_diag = get_cached_suite_diagnostics(
+    model_codes=active_codes,
     params=st.session_state["params"],
     steady_state=st.session_state["steady_state"],
     horizon=8,
@@ -1369,7 +1465,7 @@ with tabs[1]:
                             El BCRA interviene frente al desvío del tipo de cambio oficial (\(\\phi_q = 0.25\)) coordinando la tasa de interés con el ritmo de <i>crawling peg</i>,
                             al tiempo que la restricción presupuestaria consolidada internaliza el costo de esterilización cuasifiscal (\(\\theta_{\\text{qf}} = 0.10\)).
                             La Balanza de Pagos impone un cierre estricto donde la contracción de la demanda comprime importaciones con elasticidad \(\\varepsilon_{M,Y} \\ge 1.90\),
-                            asegurando acumulación genuina de reservas internacionales netas (\(\\Delta\\text{RIN}_1 \\approx +2.75\) USD MM).
+                            asegurando acumulación genuina de reservas internacionales netas (\(\\Delta\\text{RIN}_1 \\approx +2.75\) USD Miles de Millones (bn)).
                         </li>
                     </ul>
                 </div>
@@ -1401,7 +1497,7 @@ with tabs[1]:
                         </li>
                         <li>
                             <b>4. Cierre Estricto de Balanza de Pagos y Compresión Importadora de No Transables (\(\\varepsilon_{M,Y} \\ge 1.90\)):</b><br>
-                            El drenaje importador está fuertemente atado a la absorción doméstica no transable (\(\\mu_{\\text{imp}} \\approx 0.43\)). Ante una devaluación oficial, la recesión del mercado interno desploma elásticamente las importaciones de insumos y bienes finales, generando un <b>inmediato superávit en divisas (\(\\Delta\\text{RIN}_1 \\approx +3.8\) USD MM; \(+5.3\) USD MM en \(t=2\))</b>. Esta acumulación neta de reservas comprime endógenamente la prima de riesgo soberana (\(\\Delta\\widehat{\\text{embi}}_t = -0.18\\,\\Delta\\text{RIN}_t\)), estabilizando la brecha cambiaria y recomponiendo la solvencia externa del BCRA.
+                            El drenaje importador está fuertemente atado a la absorción doméstica no transable (\(\\mu_{\\text{imp}} \\approx 0.43\)). Ante una devaluación oficial, la recesión del mercado interno desploma elásticamente las importaciones de insumos y bienes finales, generando un <b>inmediato superávit en divisas (\(\\Delta\\text{RIN}_1 \\approx +3.8\) USD Miles de Millones (bn); \(+5.3\) USD Miles de Millones (bn) en \(t=2\))</b>. Esta acumulación neta de reservas comprime endógenamente la prima de riesgo soberana (\(\\Delta\\widehat{\\text{embi}}_t = -0.18\\,\\Delta\\text{RIN}_t\)), estabilizando la brecha cambiaria y recomponiendo la solvencia externa del BCRA.
                         </li>
                     </ul>
                 </div>
@@ -1432,7 +1528,7 @@ with tabs[1]:
                         </li>
                         <li>
                             <b>4. Curva J y Balanza de Pagos (\(t=1\) vs \(t=2..5\)):</b><br>
-                            En \(t=1\), el encarecimiento en pesos de las importaciones comprometidas (término Curva J \(-\\chi_j \\Delta e_t\)) neutraliza el flujo externo inicial (\(\\Delta rin_1 \\approx +0.20\) USD MM). Es recién a partir de \(t=2..5\) cuando la contracción de la demanda absorbe el shock con una elasticidad importadora \(\\eta_m = 2.15 \\ge 1.90\), permitiendo una robusta y sostenida acumulación de reservas internacionales netas.
+                            En \(t=1\), el encarecimiento en pesos de las importaciones comprometidas (término Curva J \(-\\chi_j \\Delta e_t\)) neutraliza el flujo externo inicial (\(\\Delta rin_1 \\approx +0.20\) USD Miles de Millones (bn)). Es recién a partir de \(t=2..5\) cuando la contracción de la demanda absorbe el shock con una elasticidad importadora \(\\eta_m = 2.15 \\ge 1.90\), permitiendo una robusta y sostenida acumulación de reservas internacionales netas.
                         </li>
                     </ul>
                 </div>
@@ -1463,7 +1559,7 @@ with tabs[1]:
                         </li>
                         <li>
                             <b>4. Curva J y Dinámica Asintótica del TCR y Reservas Netas:</b><br>
-                            En \(t=1\), el efecto precio perverso de las importaciones dolarizadas comprometidas neutraliza el superávit inicial (\(\\Delta rin_1 \\approx +0.28\) USD MM). A partir de \(t=2..5\), el desplome de la absorción interna (\(\\eta_m = 1.95 \\ge 1.90\)) revierte la cuenta corriente, permitiendo acumular reservas (\(\\Delta rin &gt; +3.5\) USD MM) y comprimiendo el EMBI. El TCR (\(rer_t\)) converge suavemente hacia el equilibrio sin registrar sobreapreciaciones cíclicas artificiales bajo cero.
+                            En \(t=1\), el efecto precio perverso de las importaciones dolarizadas comprometidas neutraliza el superávit inicial (\(\\Delta rin_1 \\approx +0.28\) USD Miles de Millones (bn)). A partir de \(t=2..5\), el desplome de la absorción interna (\(\\eta_m = 1.95 \\ge 1.90\)) revierte la cuenta corriente, permitiendo acumular reservas (\(\\Delta rin &gt; +3.5\) USD Miles de Millones (bn)) y comprimiendo el EMBI. El TCR (\(rer_t\)) converge suavemente hacia el equilibrio sin registrar sobreapreciaciones cíclicas artificiales bajo cero.
                         </li>
                     </ul>
                 </div>
@@ -1946,15 +2042,52 @@ with tabs[3]:
         clean_mem = sel_mem_start.split()[0]
         clean_cut = sel_cutoff.split()[0]
 
-        # Simulación contrafáctica con los shocks inyectados
-        oos_res = bt_engine.run_pseudo_out_of_sample(
-            models_list=FIVE_SCHOOLS_LIST,
+        # Desacople del ancla nominal / sendero prospectivo de metas (Task 1 Auditoría Independiente)
+        c_anc1, c_anc2 = st.columns([1.2, 2.0])
+        with c_anc1:
+            use_prospective_anchor = st.checkbox(
+                "🎯 Activar Sendero de Metas Anunciadas (Desacople de Ancla)",
+                value=(clean_cut == "2023Q4"),
+                help="Permite desacoplar el ancla nominal prospectiva del estado histórico previo al corte, modelando desinflaciones creíbles forward-looking.",
+                key="cf_use_target_ss",
+            )
+        with c_anc2:
+            target_ss_opt = st.selectbox(
+                "Sendero de Metas de Inflación Anunciadas:",
+                options=[
+                    "Plan de Desinflación 2024 (120% → 75% → 45% → 20%)",
+                    "Desinflación Gradual (100% → 80% → 60% → 40%)",
+                    "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
+                ],
+                disabled=not use_prospective_anchor,
+                key="cf_target_ss_opt",
+            )
+
+        target_steady_states = None
+        if use_prospective_anchor:
+            target_steady_states = {}
+            if "Plan de Desinflación 2024" in target_ss_opt:
+                pi_path = [120.0, 75.0, 45.0, 20.0]
+            elif "Desinflación Gradual" in target_ss_opt:
+                pi_path = [100.0, 80.0, 60.0, 40.0]
+            else:
+                pi_path = [80.0, 50.0, 30.0, 15.0]
+            for stp in range(sel_horizon):
+                pi_val = pi_path[min(stp, len(pi_path) - 1)]
+                target_steady_states[stp] = {"pi_meta": float(pi_val)}
+
+        # Simulación contrafáctica con los shocks inyectados y caché reactiva
+        oos_res = get_cached_pseudo_oos(
+            model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
+            df_hist=st.session_state["df_hist"],
             memory_start=clean_mem,
             cutoff_quarter=clean_cut,
             horizon=sel_horizon,
             base_params=st.session_state["params"],
             school_params=st.session_state["school_params"],
             custom_shocks=cf_custom_shocks,
+            target_steady_states=target_steady_states,
+            steady_state=st.session_state["steady_state"],
         )
         df_obs_win = oos_res.df_observed_window
         sim_paths_oos = oos_res.dict_simulated_paths
@@ -1963,14 +2096,17 @@ with tabs[3]:
         # Simulación baseline sin shocks (para comparar si hay shocks activos)
         sim_paths_base = None
         if has_cf_shocks:
-            base_res = bt_engine.run_pseudo_out_of_sample(
-                models_list=FIVE_SCHOOLS_LIST,
+            base_res = get_cached_pseudo_oos(
+                model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
+                df_hist=st.session_state["df_hist"],
                 memory_start=clean_mem,
                 cutoff_quarter=clean_cut,
                 horizon=sel_horizon,
                 base_params=st.session_state["params"],
                 school_params=st.session_state["school_params"],
                 custom_shocks=None,
+                target_steady_states=target_steady_states,
+                steady_state=st.session_state["steady_state"],
             )
             sim_paths_base = base_res.dict_simulated_paths
 
@@ -2198,18 +2334,18 @@ with tabs[3]:
 
         # Asistente Explicativo Pedagógico de Transmisión del Shock
         if has_cf_shocks:
+            sh_ch_str = ', '.join([f"`{k}` = {v:+.1f}" for k, v in active_step_shocks.items()])
+            sh_p_str = cf_pers.split('(')[0].strip()
             with st.expander("📖 Asistente Clínico de Transmisión Macroeconómica del Shock Inyectado", expanded=True):
                 st.markdown(
-                    f"""
-                    **Diagnóstico del Paquete de Shocks Activo sobre la Economía Argentina:**
-                    - **Canales Inyectados:** {', '.join([f'`{k}` = {v:+.1f}' for k, v in active_step_shocks.items()])} ({cf_pers.split('(')[0].strip()})
-                    - **Mecanismos de Transmisión Comparados por Escuela (PAMPA-MacroLab v3.0):**
-                      * **1. Semi-Estructural QPM (`QPM_AR`):** La curva de Phillips híbrida con ancla cambiaria y brecha del producto equilibra la inercia retrospectiva con expectativas forward-looking, respondiendo con agilidad a la regla de Taylor y al ancla nominal del BCRA.
-                      * **2. Neoclásico SOE Multisectorial (`SOE_MULTI`):** Desagrega el producto entre primario exportador (agro/energía/minería) y no transable interno; absorbe shocks externos de competitividad y términos de intercambio con ajuste en la demanda agregada doméstica.
-                      * **3. Nuevo Keynesiano con TANK (`TANK_AR`):** La fracción de hogares Hand-to-Mouth ($\lambda_{\text{htm}} \approx 0.45$) restringe el suavizamiento del consumo ante variaciones del salario real, amplificando la contracción de demanda inmediata tras un salto devaluatorio o consolidación fiscal (canal Díaz-Alejandro).
-                      * **4. Ortodoxo Monetarista / HANK-Lite Bimonetario (`HANK_LITE`):** Incorpora saldos reales en pesos ($m_{\text{liq}}$) y dolarización de portafolio ($\hat{b}_t$); la desinflación y la compresión de la brecha financiera recomponen la demanda de dinero y desactivan la dominancia monetaria.
-                      * **5. Estructuralista Post-Keynesiano SFC (`PK_SFC`):** Modela la inflación por conflicto distributivo de mark-up (Kalecki/Frenkel) y puja salarial con paritarias escalonadas; el equilibrio externo depende de la elasticidad importadora ($\varepsilon_{M,Y} \ge 1.90$) y el cierre contable de Balanza de Pagos.
-                    """
+                    f"**Diagnóstico del Paquete de Shocks Activo sobre la Economía Argentina:**\n"
+                    f"- **Canales Inyectados:** {sh_ch_str} ({sh_p_str})\n"
+                    "- **Mecanismos de Transmisión Comparados por Escuela (PAMPA-MacroLab v3.0):**\n"
+                    "  * **1. Semi-Estructural QPM (`QPM_AR`):** La curva de Phillips híbrida con ancla cambiaria y brecha del producto equilibra la inercia retrospectiva con expectativas forward-looking, respondiendo con agilidad a la regla de Taylor y al ancla nominal del BCRA.\n"
+                    "  * **2. Neoclásico SOE Multisectorial (`SOE_MULTI`):** Desagrega el producto entre primario exportador (agro/energía/minería) y no transable interno; absorbe shocks externos de competitividad y términos de intercambio con ajuste en la demanda agregada doméstica.\n"
+                    "  * **3. Nuevo Keynesiano con TANK (`TANK_AR`):** La fracción de hogares Hand-to-Mouth ($\\lambda_{\\text{htm}} \\approx 0.45$) restringe el suavizamiento del consumo ante variaciones del salario real, amplificando la contracción de demanda inmediata tras un salto devaluatorio o consolidación fiscal (canal Díaz-Alejandro).\n"
+                    "  * **4. Ortodoxo Monetarista / HANK-Lite Bimonetario (`HANK_LITE`):** Incorpora saldos reales en pesos ($m_{\\text{liq}}$) y dolarización de portafolio ($\\hat{b}_t$); la desinflación y la compresión de la brecha financiera recomponen la demanda de dinero y desactivan la dominancia monetaria.\n"
+                    "  * **5. Estructuralista Post-Keynesiano SFC (`PK_SFC`):** Modela la inflación por conflicto distributivo de mark-up (Kalecki/Frenkel) y puja salarial con paritarias escalonadas; el equilibrio externo depende de la elasticidad importadora ($\\varepsilon_{M,Y} \\ge 1.90$) y el cierre contable de Balanza de Pagos."
                 )
 
         st.download_button(
@@ -2960,8 +3096,8 @@ with tabs[5]:
     tn_out = (
         tournament_ref
         if cutoff_sel == "2024Q1"
-        else run_school_tournament(
-            models=active_models,
+        else get_cached_school_tournament(
+            model_codes=active_codes,
             df_full=st.session_state["df_hist"],
             params=st.session_state["params"],
             steady_state=st.session_state["steady_state"],
@@ -3296,7 +3432,7 @@ with tabs[8]:
             "superavit_eq": ("Superávit Primario Estructural (% PIB)", -4.0, 5.0, 0.1),
             "tot_eq": ("Términos de Intercambio Equilibrio", 60.0, 160.0, 1.0),
             "salario_real_eq": ("Crecimiento Salario Real Equilibrio (%)", -3.0, 6.0, 0.1),
-            "reservas_var_eq": ("Acumulación Trim. RIN Equilibrio (USD MM)", -2.0, 5.0, 0.1),
+            "reservas_var_eq": ("Acumulación Trim. RIN Equilibrio (USD Miles de Millones bn)", -2.0, 5.0, 0.1),
         }
         ss_grid = st.columns(3)
         changed_ss = False
@@ -3333,6 +3469,7 @@ with tabs[8]:
                     st.session_state["df_hist"] = normalize_uploaded_dataset(pd.read_excel(xls, sheet_h))
                 else:
                     st.session_state["df_hist"] = normalize_uploaded_dataset(pd.read_csv(up_file))
+                st.session_state["_df_hist_dirty"] = True
                 save_v3_state()
                 st.success("✅ Dataset normalizado a las 15 series maestras y guardado.")
                 st.rerun()
@@ -3346,6 +3483,7 @@ with tabs[8]:
     )
     if not ed_hist.equals(st.session_state["df_hist"]):
         st.session_state["df_hist"] = normalize_uploaded_dataset(ed_hist)
+        st.session_state["_df_hist_dirty"] = True
         save_v3_state()
         st.rerun()
 

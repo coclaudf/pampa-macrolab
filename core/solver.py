@@ -102,12 +102,15 @@ def solve_klein_qz(
     residual = float(np.max(np.abs(F @ (P @ P) + G @ P + H)))
     rho_final = float(np.max(np.abs(np.linalg.eigvals(P))))
 
-    if n_stable == n and not damped_flag and cond_z11 < 1e8:
+    if n_stable == n and not damped_flag and cond_z11 < 1e8 and max_rho < 1.0:
         bk_status = "DETERMINADO (Equilibrio Único Blanchard-Kahn)"
         bk_code = "OK"
     elif n_stable > n:
-        bk_status = "INDETERMINADO / ESTABILIZADO (Múltiples Equilibrios)"
-        bk_code = "WARN"
+        bk_status = "INDETERMINADO (Múltiples Equilibrios / Indeterminancia)"
+        bk_code = "INDETERMINACY"
+    elif n_stable < n or max_rho >= 1.0:
+        bk_status = "SIN EQUILIBRIO ESTABLE (Violación Blanchard-Kahn / Raíz Explosiva)"
+        bk_code = "NO_STABLE_EQUILIBRIUM"
     else:
         bk_status = "AMORTIGUADO (Blindaje Espectral Activo)"
         bk_code = "WARN"

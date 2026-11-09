@@ -173,7 +173,7 @@ class BaseDSGEModel:
         if obs_col == "pib_total":
             d = float(ss["pib_pot_growth"])
             if "y_gap" in s_idx:
-                row[s_idx["y_gap"]] = 1.0
+                row[s_idx["y_gap"]] = float(p.get("phi_y_ia", 1.0))
         elif obs_col == "pib_agro_min":
             d = float(ss["pib_prim_pot"])
             if "y_prim" in s_idx:

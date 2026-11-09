@@ -969,6 +969,7 @@ class BacktestEngine:
         horizon: int = 4,
         params: Optional[Dict[str, float]] = None,
         custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
+        target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
     ) -> Tuple[pd.DataFrame, bool]:
         r"""
         Ejecuta la proyección pseudo fuera de muestra (Pseudo Real-Time Out-of-Sample)
@@ -1089,7 +1090,16 @@ class BacktestEngine:
                 eps_step = map_semantic_shocks_to_model(custom_shocks[step], model.shock_names)
 
             z_curr = P @ z_curr + Q @ eps_step
-            sim_oos[step, :] = D_key + Z_key @ z_curr
+
+            # Si el usuario define un sendero de anclas de régimen para el paso 'step', usarlo;
+            # de lo contrario, mantener ss_cutoff como fallback
+            if target_steady_states and step in target_steady_states:
+                ss_step = {**ss_cutoff, **target_steady_states[step]}
+                Z_key_step, D_key_step = model.key_output_matrix(p_m, ss_step)
+            else:
+                Z_key_step, D_key_step = Z_key, D_key
+
+            sim_oos[step, :] = D_key_step + Z_key_step @ z_curr
 
         df_sim_oos = pd.DataFrame(
             sim_oos,
@@ -1107,6 +1117,7 @@ class BacktestEngine:
         base_params: Optional[Dict[str, float]] = None,
         school_params: Optional[Dict[str, Dict[str, float]]] = None,
         custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
+        target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
     ) -> PseudoOOSResult:
         r"""
         Ejecuta el torneo interactivo de Pseudo Out-of-Sample Forecasting sobre todas las escuelas
@@ -1150,6 +1161,7 @@ class BacktestEngine:
                 horizon=horizon,
                 params=eff_p,
                 custom_shocks=custom_shocks,
+                target_steady_states=target_steady_states,
             )
             dict_simulated_paths[model.code] = sim_oos
             if model.short_name != model.code:

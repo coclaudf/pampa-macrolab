@@ -31,6 +31,7 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("alpha_q", "Efecto Competitividad vs Hoja Balance TCR", "1. Demanda Agregada (IS)", -0.06, -0.35, 0.35, 0.02, "Normal", -0.06, 0.08, True, "Negativo = devaluación contractiva de corto plazo."),
     ParamSpec("alpha_fisc", "Multiplicador de Impulso Fiscal", "1. Demanda Agregada (IS)", 0.28, 0.02, 0.80, 0.02, "Gamma", 0.28, 0.10, True, "Traspaso del impulso fiscal primario a la demanda interna."),
     ParamSpec("alpha_ext", "Elasticidad a Términos de Intercambio", "1. Demanda Agregada (IS)", 0.16, 0.02, 0.50, 0.02, "Gamma", 0.16, 0.06, False, "Impacto del ciclo externo sobre la demanda agregada."),
+    ParamSpec("phi_y_ia", "Sensibilidad Interanual PIB", "1. Demanda Agregada (IS)", 1.0, 0.50, 4.0, 0.10, "Gamma", 1.0, 0.25, False, "Factor de escala para proyectar la brecha de producto trimestral sobre el crecimiento interanual del PIB."),
 
     # Bloque 2: Oferta y Precios (Phillips)
     ParamSpec("beta_lag", "Inercia Inflacionaria (omega_b)", "2. Oferta y Precios (Phillips)", 0.52, 0.45, 0.85, 0.02, "Beta", 0.52, 0.10, True, "Ponderación retrospectiva de la inflación pasada en contratos (>= 0.45 en Argentina)."),
@@ -146,6 +147,7 @@ REGIME_PRESETS: Dict[str, Dict[str, float]] = {
         "phi_pi": 1.70, "phi_y": 0.25, "phi_q": 0.18, "eta_fisc_embi": 0.35, "alpha_q": -0.08,
         "elas_imp_y": 2.45, "eta_x_q": 0.20, "rho_w": 0.48, "theta_w_q": 0.60, "gamma_w_y": 0.38,
         "omega_prim": 0.26, "lambda_htm": 0.48, "beta_ccl": 0.85, "psi_1": 0.46,
+        "phi_y_ia": 2.2,
     },
 }
 
@@ -237,32 +239,32 @@ def resolve_structural_params(
 # Bloques conceptuales del Sandbox Interactivo de Calibración Paramétrica por Escuela
 SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
     "QPM_AR": {
-        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
-        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag"],
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "alpha_fisc", "phi_y_ia"],
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "alpha_ext", "alpha_q"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_y", "phi_q", "beta_ccl", "kappa_b"],
     },
     "SOE_MULTI": {
-        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
-        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "omega_prim"],
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "omega_prim", "phi_y_ia"],
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "theta_tot_prim", "mu_imp_dom", "eta_res_embi"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_y", "phi_q", "beta_ccl", "kappa_b"],
     },
     "TANK_AR": {
-        "1. Inercia Inflacionaria y Pass-Through": ["theta_calvo", "omega_index", "kappa_q", "kappa_y", "omega_brecha_pt"],
-        "2. Dinámica Salarial y Fricciones Laborales": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q"],
+        "1. Inercia Inflacionaria y Pass-Through": ["theta_calvo", "omega_index", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "phi_y_ia"],
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "alpha_ext", "alpha_q"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
     "HANK_LITE": {
-        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "kappa_q", "kappa_y", "omega_brecha_pt"],
-        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "mpc_m"],
+        "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "mpc_m", "phi_y_ia"],
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "alpha_ext", "alpha_q"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
     "PK_SFC": {
         "1. Inercia Inflacionaria y Pass-Through": ["psi_1", "psi_2", "psi_3", "omega_brecha_pt"],
-        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w_pk", "gamma_w_y", "theta_w_q", "psi_4"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w_pk", "gamma_w_y", "theta_w_q", "psi_4", "phi_y_ia"],
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "zeta_res_q", "eta_res_embi"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_q", "beta_ccl", "kappa_b", "theta_qf"],
     },

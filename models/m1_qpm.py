@@ -233,8 +233,9 @@ class QPMModel(BaseDSGEModel):
         Z = np.zeros((self.n_obs, self.n_states))
         D = np.zeros(self.n_obs)
 
+        phi_y_ia = float(p.get("phi_y_ia", 1.0))
         # 0: pib_total
-        D[0], Z[0, 0] = float(steady_state["pib_pot_growth"]), 1.0
+        D[0], Z[0, 0] = float(steady_state["pib_pot_growth"]), phi_y_ia
         # 1: ipc_total
         D[1], Z[1, 1] = float(steady_state["pi_meta"]), 1.0
         # 2: tcr
