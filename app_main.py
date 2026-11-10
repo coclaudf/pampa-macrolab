@@ -59,6 +59,7 @@ from data import (
     OBS_UNITS,
     generate_master_dataset_ar,
     load_or_create_master_dataset,
+    next_quarters,
     normalize_uploaded_dataset,
 )
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
@@ -2520,11 +2521,17 @@ with tabs[3]:
             )
             sim_paths_base = base_res.dict_simulated_paths
 
-        if has_cf_shocks:
-            sh_str = ", ".join([f"**{k}** = {v:+.1f}" for k, v in active_step_shocks.items()])
+        if has_cf_shocks and cf_custom_shocks:
+            shock_summary_list = []
+            for h_idx, step_sh in sorted(cf_custom_shocks.items()):
+                q_lbl = oos_sim_quarters[h_idx] if h_idx < len(oos_sim_quarters) else f"T+{h_idx+1}"
+                pairs = ", ".join([f"**{k}** = {v:+.1f}" for k, v in step_sh.items()])
+                shock_summary_list.append(f"{q_lbl} [{pairs}]")
+            sh_str = " | ".join(shock_summary_list)
+            cf_pers_name = cf_pers.split('(')[0].strip() if "cf_pers" in locals() else "Personalizado"
             st.info(
                 f"🔬 **Experimento Contrafáctico Activo:** Evaluando la respuesta de las 5 escuelas macroeconómicas "
-                f"frente a la realidad observada con los siguientes shocks: {sh_str} ({cf_pers.split('(')[0].strip()})."
+                f"frente a la realidad observada con los siguientes shocks: {sh_str} ({cf_pers_name})."
             )
 
         c_vis_m, c_vis_opt = st.columns([2.0, 1.2])
@@ -2760,9 +2767,14 @@ with tabs[3]:
             )
 
         # Asistente Explicativo Pedagógico de Transmisión del Shock
-        if has_cf_shocks:
-            sh_ch_str = ', '.join([f"`{k}` = {v:+.1f}" for k, v in active_step_shocks.items()])
-            sh_p_str = cf_pers.split('(')[0].strip()
+        if has_cf_shocks and cf_custom_shocks:
+            shock_desc_list = []
+            for h_idx, step_sh in sorted(cf_custom_shocks.items()):
+                q_lbl = oos_sim_quarters[h_idx] if h_idx < len(oos_sim_quarters) else f"T+{h_idx+1}"
+                pairs = ", ".join([f"`{k}` = {v:+.1f}" for k, v in step_sh.items()])
+                shock_desc_list.append(f"{q_lbl}: [{pairs}]")
+            sh_ch_str = " | ".join(shock_desc_list)
+            sh_p_str = cf_pers.split('(')[0].strip() if "cf_pers" in locals() else "Personalizado"
             with st.expander("📖 Asistente Clínico de Transmisión Macroeconómica del Shock Inyectado", expanded=True):
                 st.markdown(
                     f"**Diagnóstico del Paquete de Shocks Activo sobre la Economía Argentina:**\n"
