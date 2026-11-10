@@ -95,8 +95,8 @@ class QPMModel(BaseDSGEModel):
         ay_lag = p["alpha_y_lag"] * ay_scale
         ay_lead = p["alpha_y_lead"] * ay_scale
 
-        b_lag = float(np.clip(0.45 + 0.50 * (p["beta_lag"] - 0.45), 0.45, 0.56))
-        b_lead = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
+        b_lag = float(np.clip(p.get("beta_lag", 0.52), 0.45, 0.75))
+        b_lead = float(np.clip(p.get("beta_lead", 0.42) * 0.25, 0.04, 0.22))
 
         w_b = float(np.clip(p.get("omega_brecha_pt", 0.28), 0.05, 0.65))
         kappa_b = float(p.get("kappa_b", 0.18))
@@ -114,7 +114,7 @@ class QPMModel(BaseDSGEModel):
         aq_drag = aq_raw if aq_raw > 0.0 else float(np.clip(1.8 * aq_raw, -0.16, -0.10))
 
         rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
-        phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
+        phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.15))
         rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
         rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
         rho_ext_eff = float(np.clip(1.04 * p["rho_ext"], 0.25, 0.79))
@@ -133,16 +133,17 @@ class QPMModel(BaseDSGEModel):
         M[0, 0] = -1.0
 
         # ----------------------------------------------------------------------
-        # Ec 1: Curva de Phillips Híbrida QPM con inercia >= 0.45 y pass-through gradual
-        # Sin deflación espuria: pi_t >= 0 en todo t ante shock cambiario y pi_t <= 0 ante suba de tasa
+        # Ec 1: Curva de Phillips Híbrida QPM con inercia, pass-through y segunda vuelta salarial
         # ----------------------------------------------------------------------
-        pt_off = (1.0 - 0.35 * w_b) * float(np.clip(p["kappa_q"], 0.05, 0.45))
+        pt_off = (1.0 - 0.35 * w_b) * float(np.clip(p["kappa_q"], 0.05, 0.70))
         pt_gap = 0.45 * w_b * kappa_b
-        ky_eff = float(np.clip(0.13 * p["kappa_y"], 0.02, 0.04))
+        ky_eff = float(np.clip(0.13 * p["kappa_y"], 0.02, 0.06))
+        kappa_w_wage = 0.15 * alpha_w_val  # canal paritario de reposición de costo salarial
         G[1, 1], F[1, 1], H[1, 1] = 1.0, -b_lead, -b_lag
         G[1, 0] = -ky_eff
         G[1, 2], H[1, 2] = -0.82 * pt_off, -0.18 * pt_off
         G[1, 5], H[1, 5] = -pt_gap, 0.0
+        H[1, 8] = kappa_w_wage  # puja paritaria reactiva ante erosión del salario real
         M[1, 1] = -1.0
 
         # ----------------------------------------------------------------------

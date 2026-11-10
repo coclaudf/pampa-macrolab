@@ -95,17 +95,17 @@ class TANKArgentinaModel(BaseDSGEModel):
         kappa_mc = ((1.0 - theta_calvo) * (1.0 - omega_index) * (1.0 - beta_disc * theta_calvo)) / den_cg
 
         # Damping racional de expectativas para determinancia estricta Blanchard-Kahn (rho < 0.85)
-        gamma_b = float(np.clip(0.44 + 0.48 * (gamma_b_raw - 0.45) + 0.06 * (p["beta_lag"] - 0.52), 0.43, 0.56))
-        gamma_f = float(np.clip(0.24 * gamma_f_raw * (p["beta_lead"] / 0.42), 0.04, 0.13))
+        gamma_b = float(np.clip(0.44 + 0.48 * (gamma_b_raw - 0.45) + 0.06 * (p.get("beta_lag", 0.52) - 0.52), 0.43, 0.70))
+        gamma_f = float(np.clip(0.24 * gamma_f_raw * (p.get("beta_lead", 0.42) / 0.42), 0.04, 0.22))
 
         # Costo marginal real en economía bimonetaria con insumos importados:
         # mc_t = alpha_w * w_real_t + alpha_imp * delta_e_t + alpha_y * y_gap_t
         alpha_imp = float(p.get("alpha_imp", 0.40))
         alpha_w = float(np.clip(p.get("alpha_w", 0.28), 0.15, 0.50))
-        gamma_costo = float(np.clip(0.65 * p["kappa_q"], 0.10, 0.30))
+        gamma_costo = float(np.clip(0.65 * p.get("kappa_q", 0.26), 0.10, 0.65))
 
-        kappa_y = float(np.clip(0.11 * p["kappa_y"], 0.018, 0.035))
-        kappa_w = 0.005 * kappa_mc * alpha_w
+        kappa_y = float(np.clip(0.11 * p.get("kappa_y", 0.22), 0.018, 0.060))
+        kappa_w = 0.04 * kappa_mc * alpha_w
         kappa_e = kappa_mc * alpha_imp + gamma_costo
 
         # ----------------------------------------------------------------------
@@ -189,6 +189,7 @@ class TANKArgentinaModel(BaseDSGEModel):
         H[3, 3] = -gamma_b
         G[3, 0] = -kappa_y                                    # brecha del producto
         G[3, 1] = -kappa_w                                    # costos laborales salariales
+        H[3, 1] = 0.08 * alpha_w                              # puja paritaria reactiva ante erosión del salario real
         G[3, 4] = -1.00 * kappa_e                             # pass-through oficial + insumos importados
         H[3, 4] = 0.35 * kappa_e                              # disipación monótona sin sobrepaso en t=2 ni signo inverso
         G[3, 2] = -0.014 * kb_scale                           # filtración de precios desde la brecha CCL

@@ -36,6 +36,8 @@ from .diagnostics import (
     run_stress_tests,
     run_suite_diagnostics,
     diagnose_stress_failure,
+    diagnose_blanchard_kahn_stability,
+    diagnose_theil_oos,
 )
 from .backtest import (
     BacktestEngine,
@@ -86,6 +88,8 @@ __all__ = [
     "run_stress_tests",
     "run_suite_diagnostics",
     "diagnose_stress_failure",
+    "diagnose_blanchard_kahn_stability",
+    "diagnose_theil_oos",
     "BacktestEngine",
     "PseudoOOSResult",
     "compute_theil_decomposition",

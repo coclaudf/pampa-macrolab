@@ -8,3 +8,4 @@ venv/
 workspace_dsge_ar/estado_v3_macrolab.json
 workspace_dsge_ar/estimacion_bayesiana_v3.json
 workspace_dsge_ar/escenarios_v3/
+scratch_audit/

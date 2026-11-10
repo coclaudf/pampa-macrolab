@@ -106,6 +106,7 @@ SCENARIOS_2026Q4_2028Q4: Dict[str, MacroScenario] = {
 }
 
 CANONICAL_SHOCK_CHANNELS: List[tuple] = [
+    ("eps_e", "Devaluación Nominal Oficial (Δe %)"),
     ("eps_q", "Shock TCR real (pp)"),
     ("eps_b", "Shock Brecha Financiera CCL (pp)"),
     ("eps_tot", "Shock Términos de Intercambio (%)"),
@@ -123,7 +124,7 @@ CANONICAL_SHOCK_CHANNELS: List[tuple] = [
 
 def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List[str]) -> np.ndarray:
     """
-    Mapea un diccionario de shocks semánticos (ej. {'eps_q': 10.0, 'eps_fisc': -2.0})
+    Mapea un diccionario de shocks semánticos (ej. {'eps_e': 18.0, 'eps_fisc': -2.0})
     al vector de shocks en el espacio específico del modelo (k-vector).
     Aplica equivalencias reducidas cuando el modelo no desagrega un canal específico.
     """
@@ -133,7 +134,18 @@ def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List
 
     for s_code, val in shock_dict.items():
         val_f = float(val)
-        if s_code in s_map:
+        if s_code == "eps_e":
+            # Devaluación Nominal Oficial: distribuye el impulso entre TCR, costos de reposición y erosión salarial
+            if "eps_e" in s_map:
+                eps[s_map["eps_e"]] += val_f
+            else:
+                if "eps_q" in s_map:
+                    eps[s_map["eps_q"]] += 0.82 * val_f
+                if "eps_pi" in s_map:
+                    eps[s_map["eps_pi"]] += 0.22 * val_f
+                if "eps_w" in s_map:
+                    eps[s_map["eps_w"]] += -0.35 * val_f
+        elif s_code in s_map:
             eps[s_map[s_code]] += val_f
         else:
             # Equivalencias reducidas estructurales

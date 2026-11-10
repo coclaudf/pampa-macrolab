@@ -92,9 +92,9 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
         ccl_scale = beta_ccl / 0.75
 
-        b_lag_h = float(np.clip(0.45 + 0.68 * (p["beta_lag"] - 0.45), 0.45, 0.60))
-        b_lead_h = float(np.clip(0.24 * p["beta_lead"], 0.05, 0.115))
-        pt_core = float(np.clip(0.88 * p["kappa_q"], 0.10, 0.46))
+        b_lag_h = float(np.clip(p.get("beta_lag", 0.52), 0.45, 0.75))
+        b_lead_h = float(np.clip(p.get("beta_lead", 0.42) * 0.25, 0.04, 0.22))
+        pt_core = float(np.clip(0.88 * p.get("kappa_q", 0.26), 0.10, 0.65))
 
         elas_imp = max(float(p.get("elas_imp_y", 1.95)), 1.90)
         s_m_bop = 0.20 * elas_imp
@@ -183,8 +183,9 @@ class HANKLiteBimonetarioModel(BaseDSGEModel):
         G[5, 5] = 1.0
         F[5, 5] = -b_lead_h
         H[5, 5] = -b_lag_h
-        G[5, 0] = -float(np.clip(0.11 * p["kappa_y"], 0.018, 0.035))  # sensibilidad de demanda moderada
+        G[5, 0] = -float(np.clip(0.11 * p.get("kappa_y", 0.22), 0.018, 0.060))  # sensibilidad de demanda moderada
         G[5, 2] = 0.0                                         # sin arrastre deflacionario salarial en cola larga
+        H[5, 2] = 0.06 * float(p.get("alpha_w", 0.28))       # puja paritaria reactiva ante caída de salario real
         G[5, 6] = -0.85 * pt_core                             # costo de reposición insumos importados
         H[5, 6] = -0.15 * pt_core                             # traspaso gradual de reposición
         G[5, 3] = -0.008 * kb_scale                           # traspaso desde brecha CCL sin rebote espurio

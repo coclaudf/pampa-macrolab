@@ -986,6 +986,8 @@ class BacktestEngine:
         params: Optional[Dict[str, float]] = None,
         custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
         target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
+        adaptive_anchors: bool = False,
+        credibility_weight: float = 1.0,
     ) -> Tuple[pd.DataFrame, bool]:
         r"""
         Ejecuta la proyección pseudo fuera de muestra (Pseudo Real-Time Out-of-Sample)
@@ -1097,9 +1099,10 @@ class BacktestEngine:
                 P_post = P_prior_next
 
         z_curr = z_post.copy()
-        Z_key, D_key = model.key_output_matrix(p_m, ss_cutoff)
         H_oos = len(oos_quarters)
         sim_oos = np.zeros((H_oos, len(KEY_OUTPUT_SPECS)))
+        dynamic_ss = dict(ss_cutoff)
+
         for step in range(H_oos):
             eps_step = np.zeros(model.n_shocks)
             if custom_shocks and step in custom_shocks:
@@ -1108,14 +1111,25 @@ class BacktestEngine:
             z_curr = P @ z_curr + Q @ eps_step
 
             # Si el usuario define un sendero de anclas de régimen para el paso 'step', usarlo;
-            # de lo contrario, mantener ss_cutoff como fallback
+            # de lo contrario, mantener dynamic_ss como base
             if target_steady_states and step in target_steady_states:
-                ss_step = {**ss_cutoff, **target_steady_states[step]}
-                Z_key_step, D_key_step = model.key_output_matrix(p_m, ss_step)
+                ss_step = {**dynamic_ss, **target_steady_states[step]}
             else:
-                Z_key_step, D_key_step = Z_key, D_key
+                ss_step = dict(dynamic_ss)
 
-            sim_oos[step, :] = D_key_step + Z_key_step @ z_curr
+            Z_key_step, D_key_step = model.key_output_matrix(p_m, ss_step)
+            step_out = D_key_step + Z_key_step @ z_curr
+            sim_oos[step, :] = step_out
+
+            # Aprendizaje adaptativo de expectativas (Credibilidad FMI / Regla de Kalman):
+            # Si la credibilidad es imperfecta (credibility_weight < 1.0) y la inflación simulada
+            # sorprende al alza, las expectativas/anclas se desanclan gradualmente para el paso t+1.
+            if adaptive_anchors and step + 1 < H_oos:
+                sim_pi_step = float(step_out[1])  # índice 1 es pi_anual
+                target_pi = float(ss_step.get("pi_meta", 12.0))
+                innov_pi = sim_pi_step - target_pi
+                k_gain = float(np.clip(0.35 * (1.0 - float(credibility_weight)), 0.0, 0.75))
+                dynamic_ss["pi_meta"] = float(np.clip(target_pi + k_gain * innov_pi, 5.0, 300.0))
 
         df_sim_oos = pd.DataFrame(
             sim_oos,
@@ -1134,6 +1148,8 @@ class BacktestEngine:
         school_params: Optional[Dict[str, Dict[str, float]]] = None,
         custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
         target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
+        adaptive_anchors: bool = False,
+        credibility_weight: float = 1.0,
     ) -> PseudoOOSResult:
         r"""
         Ejecuta el torneo interactivo de Pseudo Out-of-Sample Forecasting sobre todas las escuelas
@@ -1178,6 +1194,8 @@ class BacktestEngine:
                 params=eff_p,
                 custom_shocks=custom_shocks,
                 target_steady_states=target_steady_states,
+                adaptive_anchors=adaptive_anchors,
+                credibility_weight=credibility_weight,
             )
             dict_simulated_paths[model.code] = sim_oos
             if model.short_name != model.code:

@@ -230,6 +230,11 @@ def check_stability(
                 f"Inercia inflacionaria retrospectiva beta_lag={p.get('beta_lag'):.2f} inferior al piso argentino (0.45)."
             )
 
+        if float(p.get("phi_pi", 1.55)) < 1.0 - 1e-6:
+            warnings_list.append(
+                f"Principio de Taylor violado (phi_pi={p.get('phi_pi'):.2f} < 1.0). La regla monetaria genera riesgo de indeterminancia nominal."
+            )
+
     if float(p.get("elas_imp_y", 2.15)) < 1.90 - 1e-6:
         warnings_list.append(
             f"Elasticidad ingreso de importaciones elas_imp_y={p.get('elas_imp_y'):.2f} debe ser >= 1.90 en el cierre de BoP."
@@ -426,6 +431,196 @@ def diagnose_stress_failure(
         "theoretical_explanation": macro_theory,
         "suggested_fix": fix,
         "recommended_params": params,
+    }
+
+
+def diagnose_blanchard_kahn_stability(
+    model: BaseDSGEModel,
+    params: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
+    """
+    Diagnóstico clínico y pedagógico de la condición de punto de silla de Blanchard-Kahn (1980)
+    y estabilidad espectral de Lyapunov. Traduce autovalores y residuos matriciales a causas
+    macroeconómicas concretas y parámetros ajustables desde la pantalla (Sandbox).
+    """
+    st_info = check_stability(model, params)
+    p = model.get_params(params)
+    paradigm = getattr(model, "paradigm", "DSGE")
+    n = st_info["n_states"]
+    n_stable = st_info["n_stable"]
+    rho = float(st_info["spectral_radius"])
+    status = st_info["status"]
+
+    if status == "PASS":
+        return {
+            "status": "PASS",
+            "severity": "success",
+            "headline": f"🟢 {model.short_name}: Determinancia y Estabilidad Verificadas",
+            "criterion": st_info["criterion"],
+            "spectral_radius": rho,
+            "n_stable": n_stable,
+            "n_states": n,
+            "theoretical_explanation": (
+                f"El sistema estructural de {model.short_name} cumple con exactitud la condición de punto de silla de Blanchard-Kahn: "
+                f"cuenta con exactamente {n_stable} raíces estables para {n} variables de estado, con un radio espectral ρ(P) = {rho:.4f} < 0.92. "
+                "Existe una única trayectoria de equilibrio estable y las perturbaciones convergen asintóticamente."
+            ),
+            "root_cause": "Ninguna. La interacción entre la regla de Taylor, expectativas y fricciones es coherente.",
+            "suggested_actions": ["Mantener la calibración paramétrica actual o usarla como punto de partida."],
+            "recommended_sliders": [],
+        }
+
+    actions = []
+    sliders = []
+
+    # 1. Indeterminancia Blanchard-Kahn (n_stable > n) o Violación Principio de Taylor (phi_pi < 1.0)
+    if paradigm == "DSGE" and (n_stable > n or float(p.get("phi_pi", 1.55)) < 1.0 - 1e-6):
+        headline = (
+            f"🔴 Principio de Taylor Violado: Riesgo de Indeterminancia (phi_pi = {float(p.get('phi_pi', 1.0)):.2f} < 1.0)"
+            if float(p.get("phi_pi", 1.55)) < 1.0 - 1e-6
+            else f"🔴 Indeterminancia Blanchard-Kahn: Equilibrios Múltiples ({n_stable} raíces estables > {n} estados)"
+        )
+        root_cause = "Violación del Principio de Taylor o respuesta insuficiente de la tasa de interés nominal."
+        theory = (
+            "El modelo presenta indeterminancia o riesgo de profecías autocumplidas (sunspots). "
+            "En términos económicos, ocurre típicamente cuando el Banco Central no sube la tasa nominal en mayor proporción que la inflación esperada "
+            f"(phi_pi = {float(p.get('phi_pi', 1.0)):.2f} ≤ 1.0), lo que abarata la tasa real ante aceleraciones de precios, estimulando la demanda agregada."
+        )
+        actions.append("Aumentar el coeficiente de reacción a la inflación 'phi_pi' a un valor ≥ 1.05 (recomendado: 1.55) en el Bloque 4 del Sandbox.")
+        sliders.append({"param": "phi_pi", "block": "4. Reglas de Política (BCRA y Tesoro)", "direction": "Aumentar a ≥ 1.55", "reason": "Restablecer el Principio de Taylor"})
+
+    # 2. Inestabilidad explosiva (n_stable < n o rho >= 1.0)
+    elif rho >= 1.0 or (paradigm == "DSGE" and n_stable < n):
+        headline = f"🔴 Inestabilidad Explosiva: Divergencia Dinámica (ρ(P) = {rho:.4f} ≥ 1.0)"
+        root_cause = "Exceso de expectativas forward-looking o bucle de deuda/inflación sin estabilizador."
+        theory = (
+            "El sistema macroeconómico tiene raíces explosivas: cualquier shock aleja a las variables indefinidamente de su estado estacionario. "
+            "Esto suele ocurrir cuando el peso asignado a las expectativas futuras (beta_lead o alpha_y_lead) sumado a la inercia contractual "
+            "genera una espiral divergente, o cuando la respuesta de tasa es tan agresiva que induce oscilaciones explosivas."
+        )
+        actions.append("Reducir el peso de expectativas forward-looking 'beta_lead' a ≤ 0.45 en el Bloque 1 o 'alpha_y_lead' en el Bloque 2.")
+        actions.append("Incrementar el suavizamiento de tasa 'rho_i' a ≥ 0.60 para moderar la volatilidad del instrumento monetario.")
+        sliders.append({"param": "beta_lead", "block": "1. Oferta y Precios (Phillips)", "direction": "Reducir a ≤ 0.42", "reason": "Moderar sobrerreacción de expectativas"})
+        sliders.append({"param": "rho_i", "block": "4. Reglas de Política (BCRA y Tesoro)", "direction": "Elevar a ≥ 0.60", "reason": "Amortiguar respuesta de tasa"})
+
+    # 3. Persistencia excesiva (0.92 <= rho < 1.0)
+    elif rho >= 0.92:
+        headline = f"🟡 Persistencia Asintótica Excesiva (ρ(P) = {rho:.4f} ≥ 0.92)"
+        root_cause = "Casi raíz unitaria: los shocks tardan más de 16 trimestres en disiparse."
+        theory = (
+            f"El radio espectral ({rho:.4f}) está muy próximo a la frontera unitaria. Aunque formalmente estable, las funciones impulso-respuesta "
+            "exhiben una memoria extremadamente larga, haciendo que la economía no logre reabsorber las perturbaciones en el horizonte estándar de política."
+        )
+        actions.append("Reducir levemente la inercia inflacionaria 'beta_lag' (o 'psi_1') a ≤ 0.55.")
+        actions.append("Ajustar la persistencia de la tasa 'rho_i' a ≤ 0.70 o la inercia salarial 'rho_w' a ≤ 0.72.")
+        sliders.append({"param": "beta_lag", "block": "1. Oferta y Precios (Phillips)", "direction": "Reducir a ≤ 0.52", "reason": "Reducir inercia contractual"})
+
+    # 4. Violación de cotas empíricas mínimas
+    else:
+        headline = f"🟡 Advertencia de Calibración Empírica para Argentina"
+        root_cause = "Parámetros fuera de los rangos históricos documentados para economías bimonetarias."
+        theory = "; ".join(st_info["warnings"])
+        actions.append("Revisar que la inercia 'beta_lag' sea ≥ 0.45 y la elasticidad de importaciones 'elas_imp_y' sea ≥ 1.90.")
+        sliders.append({"param": "beta_lag", "block": "1. Oferta y Precios", "direction": "Calibrar en [0.45, 0.65]", "reason": "Piso empírico argentino"})
+        sliders.append({"param": "elas_imp_y", "block": "3. Sector Externo", "direction": "Aumentar a ≥ 2.10", "reason": "Cierre Balanza de Pagos"})
+
+    return {
+        "status": status,
+        "severity": "error" if status == "FAIL" else "warning",
+        "headline": headline,
+        "criterion": st_info["criterion"],
+        "spectral_radius": rho,
+        "n_stable": n_stable,
+        "n_states": n,
+        "theoretical_explanation": theory,
+        "root_cause": root_cause,
+        "suggested_actions": actions,
+        "recommended_sliders": sliders,
+    }
+
+
+def diagnose_theil_oos(
+    theil_u1: float,
+    theil_u2: float = 1.0,
+    nrmse: float = 0.5,
+    cutoff_quarter: str = "2024Q1",
+    horizon: int = 4,
+    worst_variable: Optional[str] = None,
+    obs_mean: Optional[float] = None,
+    sim_mean: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Diagnóstico clínico para proyecciones fuera de muestra (Pseudo OOS) y coeficientes de Theil U1 y U2.
+    Explica por qué el pronóstico supera o no a una caminata aleatoria y cómo corregir las discrepancias.
+    """
+    u1 = float(theil_u1)
+    u2 = float(theil_u2)
+
+    # Caso 1: Pronóstico de alta precisión empírica
+    if u1 < 0.35 and u2 < 0.95:
+        return {
+            "status": "PASS",
+            "severity": "success",
+            "headline": f"🟢 Pronóstico OOS Sólido (Theil U1 = {u1:.3f}, U2 vs RW = {u2:.3f})",
+            "explanation": (
+                f"La simulación ciega a {horizon} trimestres tras el corte {cutoff_quarter} presenta un error cuadrático normalizado reducido "
+                f"(Theil U1 = {u1:.3f} < 0.35) y supera de manera contundente al pronóstico naive de caminata aleatoria (Theil U2 = {u2:.3f} < 1.0). "
+                "El modelo captura la trayectoria y los puntos de giro observados."
+            ),
+            "cause": "Alineación consistente entre el sendero de anclas macroeconómicas y los parámetros de transmisión.",
+            "suggested_actions": [
+                "El modelo es confiable para este régimen histórico.",
+                "Puede utilizarse como referencia para contrastar escenarios prospectivos alternativos.",
+            ],
+            "tips": "Para afinar aún más, evalúe la dispersión entre escuelas en el torneo BMA.",
+        }
+
+    # Caso 2: Theil U2 >= 1.0 (Inferior a Random Walk)
+    if u2 >= 1.0:
+        mean_bias_detected = (obs_mean is not None and sim_mean is not None and abs(sim_mean - obs_mean) > 15.0)
+        if mean_bias_detected:
+            cause_desc = f"Desfasaje de Nivel / Sesgo de Ancla (Media Observada = {obs_mean:.1f} vs. Simulada = {sim_mean:.1f})."
+            actions = [
+                "Hacer clic en '🤖 Auto-Calibrar (Kalman)' para alinear automáticamente las anclas de estado estacionario con la trayectoria latente real del período.",
+                "O ajustar manualmente la fila 'pi_meta' (o 'tcr_eq') en la tabla interactiva de anclas de régimen.",
+            ]
+        else:
+            cause_desc = "Sobre-reacción o desfasaje dinámico ante los shocks inyectados."
+            actions = [
+                "Revisar la magnitud de los shocks inyectados: si el shock es excesivo, el modelo sobre-oscila alejándose del valor real.",
+                "Cambiar la persistencia de 'Shock Permanente' a 'Impulso Transitorio (Solo en t=1)'.",
+                "Verificar si el pass-through 'kappa_q' en el Sandbox no es excesivamente elevado para el régimen evaluado.",
+            ]
+
+        return {
+            "status": "FAIL" if u2 > 1.25 or u1 > 0.50 else "WARN",
+            "severity": "error" if u2 > 1.25 or u1 > 0.50 else "warning",
+            "headline": f"⚠️ Pronóstico Débil frente a Random Walk (Theil U2 = {u2:.3f} ≥ 1.0)",
+            "explanation": (
+                f"El coeficiente U2 de Theil ({u2:.3f}) indica que el pronóstico del modelo tiene un error cuadrático mayor que el de una "
+                "caminata aleatoria ingenua (que asume que el valor futuro será idéntico al último dato observado). "
+                f"Esto no invalida la estructura teórica del modelo, sino que señala que la combinación de anclas y shocks para el corte {cutoff_quarter} está descalibrada."
+            ),
+            "cause": cause_desc,
+            "suggested_actions": actions,
+            "tips": "El Filtro de Kalman causal resuelve habitualmente este problema al re-anclar la economía en cada trimestre observado.",
+        }
+
+    # Caso 3: Theil U1 elevado pero U2 < 1.0
+    return {
+        "status": "WARN",
+        "severity": "warning",
+        "headline": f"ℹ️ Ajuste OOS Moderado (Theil U1 = {u1:.3f}, U2 vs RW = {u2:.3f})",
+        "explanation": (
+            f"El modelo supera a la caminata aleatoria (U2 = {u2:.3f} < 1.0), indicando que anticipa la dirección de los movimientos, "
+            f"pero el error absoluto (Theil U1 = {u1:.3f}) es mejorable."
+        ),
+        "cause": "Fricciones de velocidad de ajuste: los rezagos contractuales pueden estar sobre o subestimando el ritmo de convergencia.",
+        "suggested_actions": [
+            "Ajustar en el Sandbox la inercia 'beta_lag' o la persistencia salarial 'rho_w'.",
+            "Auditar en la tabla de resultados qué variable individual tiene el peor U de Theil.",
+        ],
+        "tips": "Activar el preset de estabilización correspondiente al corte histórico para alinear los parámetros.",
     }
 
 

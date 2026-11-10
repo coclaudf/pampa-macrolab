@@ -39,7 +39,9 @@ from core import (
     compute_prior_curve_grid,
     compute_kalman_anchor_path,
     diagnose_theil_error,
+    diagnose_theil_oos,
     diagnose_stress_failure,
+    diagnose_blanchard_kahn_stability,
     map_semantic_shocks_to_model,
     resolve_structural_params,
     run_bayesian_map_and_mcmc,
@@ -894,6 +896,8 @@ def get_cached_pseudo_oos(
     custom_shocks: Optional[Dict[int, Dict[str, float]]],
     target_steady_states: Optional[Dict[int, Dict[str, float]]],
     steady_state: Dict[str, float],
+    adaptive_anchors: bool = False,
+    credibility_weight: float = 1.0,
 ):
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
     engine = BacktestEngine(df_hist, steady_state=steady_state)
@@ -906,6 +910,8 @@ def get_cached_pseudo_oos(
         school_params=school_params,
         custom_shocks=custom_shocks,
         target_steady_states=target_steady_states,
+        adaptive_anchors=adaptive_anchors,
+        credibility_weight=credibility_weight,
     )
 
 
@@ -2053,6 +2059,19 @@ with tabs[2]:
                 unsafe_allow_html=True,
             )
 
+            diag_bk = diagnose_blanchard_kahn_stability(s_model, cur_sp)
+            with st.expander(f"🩺 Diagnóstico Clínico de Estabilidad y Blanchard-Kahn — {diag_bk['headline']}", expanded=(diag_bk["status"] != "PASS")):
+                st.markdown(f"**Causa Raíz:** {diag_bk['root_cause']}")
+                st.markdown(f"**Explicación Teórica:** {diag_bk['theoretical_explanation']}")
+                if diag_bk["suggested_actions"]:
+                    st.markdown("**Acciones Sugeridas:**")
+                    for act in diag_bk["suggested_actions"]:
+                        st.markdown(f"- {act}")
+                if diag_bk["recommended_sliders"]:
+                    st.markdown("**Perillas recomendadas a calibrar en los bloques inferiores:**")
+                    for sl in diag_bk["recommended_sliders"]:
+                        st.markdown(f"- **`{sl['param']}`** (*{sl['block']}*): **{sl['direction']}** — {sl['reason']}.")
+
             blocks_spec = SANDBOX_SCHOOL_BLOCKS[s_code]
             block_items = list(blocks_spec.items())
             changed_school_param = False
@@ -2388,7 +2407,17 @@ with tabs[3]:
                 st.caption(f"💡 Fórmula teórica: `eps_q = Nominal × (1 - PassThrough)` $\\Rightarrow$ `{hlp_nom:.1f}% × (1 − {hlp_pt/100:.2f}) = {calc_q_val:.2f}` pp.")
 
             # Casilleros rápidos de control (RFC v3.3 §A.2 renombra eps_q)
-            c_sh1, c_sh2, c_sh3, c_sh4, c_sh5 = st.columns(5)
+            # Casilleros rápidos de control (RFC v3.3 §A.2 renombra eps_q e incorpora eps_e)
+            c_sh0, c_sh1, c_sh2, c_sh3, c_sh4, c_sh5 = st.columns(6)
+            with c_sh0:
+                cf_e = st.number_input(
+                    "Deval. Nominal (Δe %):",
+                    -50.0, 300.0,
+                    value=float(st.session_state.get("cf_sh_e_in", 0.0)),
+                    step=1.0,
+                    key="cf_sh_e_in",
+                    help="Salto Cambiario Nominal Oficial (ej. +18% propuesto por consultoras). El modelo deduce endógenamente el pass-through y el TCR residual.",
+                )
             with c_sh1:
                 cf_q = st.number_input(
                     "Shock TCR real (pp) (eps_q):",
@@ -2396,6 +2425,7 @@ with tabs[3]:
                     value=float(st.session_state.get("cf_sh_q_in", 0.0)),
                     step=1.0,
                     key="cf_sh_q_in",
+                    help="Salto directo exógeno del tipo de cambio real (eps_q).",
                 )
             with c_sh2:
                 cf_i = st.number_input(
@@ -2430,6 +2460,7 @@ with tabs[3]:
                     key="cf_sh_b_in",
                 )
 
+            st.session_state["cf_sh_e"] = cf_e
             st.session_state["cf_sh_q"] = cf_q
             st.session_state["cf_sh_i"] = cf_i
             st.session_state["cf_sh_fisc"] = cf_fisc
@@ -2460,9 +2491,9 @@ with tabs[3]:
                     st.rerun()
 
             # Auto-sincronización reactiva: si el usuario modifica los inputs rápidos o la persistencia, sincronizar la matriz
-            cur_quick_sig = (float(cf_q), float(cf_i), float(cf_fisc), float(cf_tot), float(cf_b), str(cf_pers), str(clean_cut), int(sel_horizon))
+            cur_quick_sig = (float(cf_e), float(cf_q), float(cf_i), float(cf_fisc), float(cf_tot), float(cf_b), str(cf_pers), str(clean_cut), int(sel_horizon))
             last_quick_sig = st.session_state.get("_last_quick_signature")
-            has_quick_nonzero = any(abs(v) > 1e-4 for v in (cf_q, cf_i, cf_fisc, cf_tot, cf_b))
+            has_quick_nonzero = any(abs(v) > 1e-4 for v in (cf_e, cf_q, cf_i, cf_fisc, cf_tot, cf_b))
 
             if last_quick_sig != cur_quick_sig:
                 st.session_state["_last_quick_signature"] = cur_quick_sig
@@ -2479,7 +2510,8 @@ with tabs[3]:
                         elif "Permanente" in cf_pers: apply_val = True
 
                         if apply_val:
-                            if ch_code == "eps_q": c_vals.append(cf_q)
+                            if ch_code == "eps_e": c_vals.append(cf_e)
+                            elif ch_code == "eps_q": c_vals.append(cf_q)
                             elif ch_code == "eps_i": c_vals.append(cf_i)
                             elif ch_code == "eps_fisc": c_vals.append(cf_fisc)
                             elif ch_code == "eps_tot": c_vals.append(cf_tot)
@@ -2558,13 +2590,20 @@ with tabs[3]:
         has_cf_shocks = cf_custom_shocks is not None and len(cf_custom_shocks) > 0
 
         # Desacople del ancla nominal / sendero prospectivo de metas (RFC v3.3 §B.6)
-        c_anc1, c_anc2 = st.columns([1.2, 2.0])
+        c_anc1, c_anc2 = st.columns([1.3, 1.7])
         with c_anc1:
             use_prospective_anchor = st.checkbox(
                 "🎯 Activar Sendero de Metas Anunciadas (Desacople de Ancla)",
                 value=st.session_state.get("cf_use_target_ss", clean_cut in ("2023Q4", "2024Q4")),
                 help="Permite desacoplar el ancla nominal y estructural prospectiva del estado histórico previo al corte, modelando desinflaciones y reformas creíbles forward-looking.",
                 key="cf_use_target_ss",
+            )
+            enable_adaptive_anchors = st.checkbox(
+                "⚡ Anclas Adaptativas Endógenas (Aprendizaje Dinámico)",
+                value=st.session_state.get("cf_adaptive_anchors", False),
+                disabled=not use_prospective_anchor,
+                help="Si está activo y la credibilidad es imperfecta (<1.0), los agentes ajustan sus expectativas de inflación período a período si la inflación efectiva supera la meta anunciada (Crítica de Lucas / Aprendizaje Bayesiano).",
+                key="cf_adaptive_anchors",
             )
             anc_options = [
                 "🇦🇷 Anclas Ex-Post Observadas (Plan 2024)",
@@ -2626,6 +2665,7 @@ with tabs[3]:
                     on_click=_cb_kalman_reset_oos,
                 )
 
+        with c_anc2:
             def_anc_idx = 1 if clean_cut == "2024Q4" else 0
             cur_anc_choice = st.session_state.get("cf_anc_preset_choice", anc_options[def_anc_idx])
             if cur_anc_choice not in anc_options:
@@ -2637,6 +2677,16 @@ with tabs[3]:
                 index=idx_anc_opt,
                 disabled=not use_prospective_anchor,
                 key="cf_anc_preset_choice",
+            )
+            credibility_val = st.slider(
+                "Índice de Credibilidad del Ancla (1.0 = Plena / 0.0 = Desanclaje Total):",
+                min_value=0.0,
+                max_value=1.0,
+                value=float(st.session_state.get("cf_credibility_weight", 0.85)),
+                step=0.05,
+                disabled=not use_prospective_anchor,
+                help="1.0 representa ancla perfectamente creíble (metas fijas como en la hipótesis Cohan). Valores menores simulan pérdida de credibilidad donde la devaluación reabre la espiral inflacionaria.",
+                key="cf_credibility_weight",
             )
 
         target_steady_states = None
@@ -2766,6 +2816,8 @@ with tabs[3]:
             custom_shocks=cf_custom_shocks,
             target_steady_states=target_steady_states,
             steady_state=st.session_state["steady_state"],
+            adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
+            credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
         )
         df_obs_win = oos_res.df_observed_window
         sim_paths_oos = oos_res.dict_simulated_paths
@@ -2785,6 +2837,8 @@ with tabs[3]:
                 custom_shocks=None,
                 target_steady_states=target_steady_states,
                 steady_state=st.session_state["steady_state"],
+                adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
+                credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
             )
             sim_paths_base = base_res.dict_simulated_paths
 
@@ -3045,6 +3099,38 @@ with tabs[3]:
                 use_container_width=True,
                 hide_index=True,
             )
+
+            # Tarjeta Interactiva de Diagnóstico Clínico de Pronóstico (Theil U1 / U2)
+            has_weak_theil = any(df_metrics_oos["Theil U2 (vs Random Walk)"] >= 1.0) or any(df_metrics_oos["U de Theil OOS"] > 0.40)
+            with st.expander(
+                f"🩺 Tarjeta Interactiva de Diagnóstico Clínico: ¿Por qué Theil U1/U2 es Débil o Falla frente a Random Walk? {'(⚠️ Alerta Activa)' if has_weak_theil else '(🟢 Sólido)'}",
+                expanded=has_weak_theil,
+            ):
+                for _, r_oos in df_metrics_oos.iterrows():
+                    m_cod = str(r_oos.get("model_code", ""))
+                    m_name = str(r_oos.get("Escuela Económica", m_cod))
+                    u1_val = float(r_oos.get("U de Theil OOS", 0.5))
+                    u2_val = float(r_oos.get("Theil U2 (vs Random Walk)", 1.0))
+                    nrmse_val = float(r_oos.get("RMSE Normalizado OOS", 0.5))
+
+                    diag_oos = diagnose_theil_oos(
+                        theil_u1=u1_val,
+                        theil_u2=u2_val,
+                        nrmse=nrmse_val,
+                        cutoff_quarter=clean_cut,
+                        horizon=sel_horizon,
+                    )
+
+                    st.markdown(f"##### {m_name}: {diag_oos['headline']}")
+                    st.markdown(f"**Causa Raíz:** {diag_oos['cause']}")
+                    st.markdown(f"**Explicación Metodológica:** {diag_oos['explanation']}")
+                    if diag_oos.get("suggested_actions"):
+                        st.markdown("**Acciones de Calibración Recomendadas en Pantalla:**")
+                        for act in diag_oos["suggested_actions"]:
+                            st.markdown(f"- {act}")
+                    if diag_oos.get("tips"):
+                        st.caption(f"💡 *Tip de Frontera:* {diag_oos['tips']}")
+                    st.markdown("---")
         else:
             st.info(
                 f"🔭 **Proyección Prospectiva Pura ({clean_cut} → {oos_sim_quarters[-1]}):** "

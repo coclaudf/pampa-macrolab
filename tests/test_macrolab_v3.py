@@ -1093,9 +1093,10 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(parsed_data["environment"]["cutoff_quarter"], "2023Q4")
         self.assertEqual(parsed_data["custom_shocks"]["0"]["eps_fisc"], -4.5)
 
-        # 5. (e) Exposición de los 12 canales canónicos y soporte de shocks exógenos como eps_embi
-        self.assertEqual(len(CANONICAL_SHOCK_CHANNELS), 12)
+        # 5. (e) Exposición de los canales canónicos y soporte de shocks exógenos como eps_e, eps_embi
+        self.assertGreaterEqual(len(CANONICAL_SHOCK_CHANNELS), 12)
         channel_codes = [c[0] for c in CANONICAL_SHOCK_CHANNELS]
+        self.assertIn("eps_e", channel_codes)
         self.assertIn("eps_embi", channel_codes)
         self.assertIn("eps_w", channel_codes)
         self.assertIn("eps_m", channel_codes)
@@ -1191,6 +1192,39 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertIn("pi_anual", report_md)
         self.assertIn("y_growth", report_md)
         self.assertIn("2026Q4", report_md)
+
+    def test_23_diagnostic_cards_bk_and_theil(self):
+        """Audita las tarjetas interactivas de diagnóstico clínico (Blanchard-Kahn, Lyapunov y Theil OOS)."""
+        from core.diagnostics import diagnose_blanchard_kahn_stability, diagnose_theil_oos
+        qpm = MODEL_REGISTRY_V3["QPM_AR"]
+
+        # 1. Caso base: PASS
+        diag_ok = diagnose_blanchard_kahn_stability(qpm, DEFAULT_PARAMS)
+        self.assertEqual(diag_ok["status"], "PASS")
+        self.assertEqual(diag_ok["severity"], "success")
+        self.assertIn("Determinancia", diag_ok["headline"])
+
+        # 2. Caso Indeterminancia: phi_pi <= 1.0 (violación Principio de Taylor)
+        diag_indet = diagnose_blanchard_kahn_stability(qpm, {**DEFAULT_PARAMS, "phi_pi": 0.85})
+        self.assertIn(diag_indet["status"], ["FAIL", "WARN"])
+        self.assertIn("Taylor", diag_indet["headline"])
+        self.assertTrue(any(s["param"] == "phi_pi" for s in diag_indet["recommended_sliders"]))
+
+        # 3. Caso Advertencia Empírica: inercia beta_lag < 0.45
+        diag_warn = diagnose_blanchard_kahn_stability(qpm, {**DEFAULT_PARAMS, "beta_lag": 0.20})
+        self.assertEqual(diag_warn["status"], "WARN")
+        self.assertIn("Empírica", diag_warn["headline"])
+        self.assertTrue(any(s["param"] == "beta_lag" for s in diag_warn["recommended_sliders"]))
+
+        # 4. Caso Theil OOS: U2 < 1.0 vs U2 >= 1.0
+        th_pass = diagnose_theil_oos(theil_u1=0.22, theil_u2=0.78, nrmse=0.25, cutoff_quarter="2024Q1", horizon=4)
+        self.assertEqual(th_pass["status"], "PASS")
+        self.assertIn("Sólido", th_pass["headline"])
+
+        th_fail = diagnose_theil_oos(theil_u1=0.55, theil_u2=1.35, nrmse=0.75, cutoff_quarter="2023Q4", horizon=4, obs_mean=180.0, sim_mean=80.0)
+        self.assertIn(th_fail["status"], ["FAIL", "WARN"])
+        self.assertIn("Random Walk", th_fail["headline"])
+        self.assertIn("Auto-Calibrar (Kalman)", th_fail["suggested_actions"][0])
 
 
 if __name__ == "__main__":
