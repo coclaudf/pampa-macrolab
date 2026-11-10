@@ -2463,10 +2463,10 @@ with tabs[3]:
                 help="Permite desacoplar el ancla nominal y estructural prospectiva del estado histórico previo al corte, modelando desinflaciones y reformas creíbles forward-looking.",
                 key="cf_use_target_ss",
             )
-        with c_anc2:
             anc_options = [
                 "🇦🇷 Anclas Ex-Post Observadas (Plan 2024)",
                 "🇦🇷 Anclas Ex-Post Observadas (Consolidación 2025)",
+                "✏️ Calibración Manual Libre (Personalizar tabla)",
                 "Desinflación Gradual (100% → 80% → 60% → 40%)",
                 "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
                 "Steady State Base Canónico",
@@ -2486,7 +2486,7 @@ with tabs[3]:
 
         target_steady_states = None
         if use_prospective_anchor:
-            if "Consolidación 2025" in anc_preset_choice or (clean_cut == "2024Q4" and "Plan 2024" not in anc_preset_choice):
+            if "Consolidación 2025" in anc_preset_choice or (clean_cut == "2024Q4" and "Plan 2024" not in anc_preset_choice and "Manual" not in anc_preset_choice):
                 anc_specs = [
                     ("pi_meta", "Meta Inflación Anualizada (%)", [28.0, 24.0, 21.0, 19.5]),
                     ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [14.0, 12.5, 11.0, 9.8]),
@@ -2521,6 +2521,15 @@ with tabs[3]:
                 for a_i, (k_anc, lbl, _) in enumerate(anc_specs):
                     def_val = float(st.session_state.get("steady_state", STEADY_STATE_DEFAULTS).get(k_anc, 10.0))
                     anc_specs[a_i] = (k_anc, lbl, [def_val] * 4)
+            elif "Calibración Manual" in anc_preset_choice:
+                def_ss = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [float(def_ss.get("pi_meta", 12.0))] * 4),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [float(def_ss.get("brecha_eq", 5.0))] * 4),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [float(def_ss.get("tcr_eq", 100.0))] * 4),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [float(def_ss.get("salario_real_eq", 2.0))] * 4),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [float(def_ss.get("reservas_var_eq", 1.2))] * 4),
+                ]
             else:
                 anc_specs = [
                     ("pi_meta", "Meta Inflación Anualizada (%)", [175.0, 72.0, 46.0, 34.0]),
@@ -2530,13 +2539,20 @@ with tabs[3]:
                     ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
                 ]
 
-            if "cf_anchors_editor_df" not in st.session_state or list(st.session_state["cf_anchors_editor_df"].columns[1:]) != oos_sim_quarters:
+            if ("cf_anchors_editor_df" not in st.session_state or list(st.session_state["cf_anchors_editor_df"].columns[1:]) != oos_sim_quarters) and "Calibración Manual" not in anc_preset_choice:
+                anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
+                for h_idx, q_name in enumerate(oos_sim_quarters):
+                    anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
+                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+            elif "cf_anchors_editor_df" not in st.session_state:
                 anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
                 for h_idx, q_name in enumerate(oos_sim_quarters):
                     anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
                 st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
 
-            if "Consolidación 2025" in anc_preset_choice or clean_cut == "2024Q4":
+            if "Calibración Manual" in anc_preset_choice:
+                st.caption("✏️ **Calibración Manual Libre:** Edita libremente los valores en la tabla inferior según tus supuestos.")
+            elif "Consolidación 2025" in anc_preset_choice or clean_cut == "2024Q4":
                 st.caption("🏷️ **Ancla ex-post (observada 2025):** Sendero empírico de consolidación de 2025 (desinflación al 19.5%, rebote del PIB y recomposición salarial).")
             elif "Plan 2024" in anc_preset_choice or clean_cut == "2023Q4":
                 st.caption("🏷️ **Ancla ex-post (observada 2024):** Sendero histórico empírico con el que operó la estabilización de 2024.")
