@@ -2136,7 +2136,7 @@ with tabs[3]:
                 "Personaliza los impulsos aplicados a partir del corte. Puedes usar un preajuste histórico "
                 "o calibrar libremente las magnitudes trimestre a trimestre en la matriz inferior."
             )
-            b_pr1, b_pr2, b_pr3, b_pr4, b_pr5 = st.columns(5)
+            b_pr1, b_pr2, b_pr3, b_pr4, b_pr5, b_pr6 = st.columns(6)
             if b_pr1.button("🇦🇷 Plan Dic-2023", key="cf_btn_pr1", use_container_width=True, help="Devaluación + Ajuste Fiscal -4.5% + Ancla Brecha -25% + Anclas Observadas"):
                 if clean_cut >= "2023Q4":
                     t_q, t_fisc, t_b, t_i = 0.0, -4.5, -25.0, 0.0
@@ -2193,7 +2193,43 @@ with tabs[3]:
                 st.session_state["preset_applied_notice"] = f"🇦🇷 Preset Plan Dic-2023 aplicado: {p_msg}."
                 st.rerun()
 
-            if b_pr2.button("🌾 Sequía Histórica 2023", key="cf_btn_pr2", use_container_width=True, help="Shock Términos de Intercambio -18% + Tensión Cambiaria"):
+            if b_pr2.button("🇦🇷 Consolidación 2025", key="cf_btn_pr2_2025", use_container_width=True, help="Corte 2024Q4 + Anclas Observadas 2025 (Desinflación 28% → 19.5% y Rebote)"):
+                st.session_state["oos_sel_cutoff_val"] = "2024Q4"
+                st.session_state["oos_sel_mem_start_val"] = "2024Q1"
+                st.session_state["oos_sel_horizon_val"] = 4
+                st.session_state["cf_sh_q_in"] = 0.0
+                st.session_state["cf_sh_fisc_in"] = 0.0
+                st.session_state["cf_sh_b_in"] = 0.0
+                st.session_state["cf_sh_i_in"] = 0.0
+                st.session_state["cf_sh_tot_in"] = 0.0
+                st.session_state["cf_enable_shocks"] = False
+                st.session_state["cf_use_target_ss"] = True
+                st.session_state["cf_anc_preset_choice"] = "🇦🇷 Anclas Ex-Post Observadas (Plan 2025: Desinflación 28% → 19.5% y Rebote)"
+
+                anc_specs_25 = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [28.0, 24.0, 21.0, 19.5]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [14.0, 12.5, 11.0, 9.8]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [96.0, 97.5, 98.5, 99.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [4.8, 4.5, 3.6, 3.1]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [1.5, 2.0, 1.0, 1.2]),
+                ]
+                q_2025 = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+                anc_data_25 = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs_25]}
+                for h_i, q_n in enumerate(q_2025):
+                    anc_data_25[q_n] = [a[2][h_i] for a in anc_specs_25]
+                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data_25)
+                st.session_state.pop("cf_shocks_editor_df", None)
+
+                if "Estabilización de Shock 2024 (Recomendación Auditoría Independiente)" in REGIME_PRESETS:
+                    apply_global_param_updates(
+                        REGIME_PRESETS["Estabilización de Shock 2024 (Recomendación Auditoría Independiente)"],
+                        source_name="Preset Consolidación 2025",
+                    )
+                log_macro_change("Preset Consolidación 2025", "Corte 2024Q4, horizonte 4, anclas observadas 2025 (pi 28%→19.5%, salario +4.8%→+3.1%)")
+                st.session_state["preset_applied_notice"] = "🇦🇷 Preset Consolidación 2025 aplicado: Corte 2024Q4, horizonte 4, anclas observadas 2025."
+                st.rerun()
+
+            if b_pr3.button("🌾 Sequía Histórica 2023", key="cf_btn_pr2", use_container_width=True, help="Shock Términos de Intercambio -18% + Tensión Cambiaria"):
                 st.session_state["cf_sh_q_in"] = 20.0
                 st.session_state["cf_sh_fisc_in"] = 0.0
                 st.session_state["cf_sh_i_in"] = 5.0
@@ -2423,40 +2459,76 @@ with tabs[3]:
         with c_anc1:
             use_prospective_anchor = st.checkbox(
                 "🎯 Activar Sendero de Metas Anunciadas (Desacople de Ancla)",
-                value=st.session_state.get("cf_use_target_ss", clean_cut == "2023Q4"),
+                value=st.session_state.get("cf_use_target_ss", clean_cut in ("2023Q4", "2024Q4")),
                 help="Permite desacoplar el ancla nominal y estructural prospectiva del estado histórico previo al corte, modelando desinflaciones y reformas creíbles forward-looking.",
                 key="cf_use_target_ss",
             )
         with c_anc2:
+            anc_options = [
+                "🇦🇷 Anclas Ex-Post Observadas (Plan 2024)",
+                "🇦🇷 Anclas Ex-Post Observadas (Consolidación 2025)",
+                "Desinflación Gradual (100% → 80% → 60% → 40%)",
+                "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
+                "Steady State Base Canónico",
+            ]
+            def_anc_idx = 1 if clean_cut == "2024Q4" else 0
+            cur_anc_choice = st.session_state.get("cf_anc_preset_choice", anc_options[def_anc_idx])
+            if cur_anc_choice not in anc_options:
+                cur_anc_choice = anc_options[def_anc_idx]
+            idx_anc_opt = anc_options.index(cur_anc_choice)
             anc_preset_choice = st.selectbox(
                 "Preajustes de Sendero de Anclas Prospectivas:",
-                options=[
-                    "🇦🇷 Anclas Ex-Post Observadas (Plan 2024)",
-                    "Desinflación Gradual (100% → 80% → 60% → 40%)",
-                    "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
-                    "Steady State Base Canónico",
-                ],
+                options=anc_options,
+                index=idx_anc_opt,
                 disabled=not use_prospective_anchor,
                 key="cf_anc_preset_choice",
             )
 
         target_steady_states = None
         if use_prospective_anchor:
-            anc_specs = [
-                ("pi_meta", "Meta Inflación Anualizada (%)", [175.0, 72.0, 46.0, 34.0]),
-                ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [25.0, 26.0, 28.0, 16.0]),
-                ("tcr_eq", "TCR de Equilibrio (Índice)", [112.0, 98.0, 95.0, 94.0]),
-                ("salario_real_eq", "Salario Real de Equilibrio (%)", [-15.0, -8.0, -1.0, 2.0]),
-                ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
-            ]
-            if "Desinflación Gradual" in anc_preset_choice:
-                anc_specs[0] = ("pi_meta", "Meta Inflación Anualizada (%)", [100.0, 80.0, 60.0, 40.0])
+            if "Consolidación 2025" in anc_preset_choice or (clean_cut == "2024Q4" and "Plan 2024" not in anc_preset_choice):
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [28.0, 24.0, 21.0, 19.5]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [14.0, 12.5, 11.0, 9.8]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [96.0, 97.5, 98.5, 99.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [4.8, 4.5, 3.6, 3.1]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [1.5, 2.0, 1.0, 1.2]),
+                ]
+            elif "Desinflación Gradual" in anc_preset_choice:
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [100.0, 80.0, 60.0, 40.0]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [25.0, 26.0, 28.0, 16.0]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [112.0, 98.0, 95.0, 94.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [-15.0, -8.0, -1.0, 2.0]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
+                ]
             elif "Shock Anti-inflacionario" in anc_preset_choice:
-                anc_specs[0] = ("pi_meta", "Meta Inflación Anualizada (%)", [80.0, 50.0, 30.0, 15.0])
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [80.0, 50.0, 30.0, 15.0]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [25.0, 26.0, 28.0, 16.0]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [112.0, 98.0, 95.0, 94.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [-15.0, -8.0, -1.0, 2.0]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
+                ]
             elif "Steady State Base" in anc_preset_choice:
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [10.0, 10.0, 10.0, 10.0]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [0.0, 0.0, 0.0, 0.0]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [100.0, 100.0, 100.0, 100.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [0.0, 0.0, 0.0, 0.0]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [0.0, 0.0, 0.0, 0.0]),
+                ]
                 for a_i, (k_anc, lbl, _) in enumerate(anc_specs):
                     def_val = float(st.session_state.get("steady_state", STEADY_STATE_DEFAULTS).get(k_anc, 10.0))
                     anc_specs[a_i] = (k_anc, lbl, [def_val] * 4)
+            else:
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [175.0, 72.0, 46.0, 34.0]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [25.0, 26.0, 28.0, 16.0]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [112.0, 98.0, 95.0, 94.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [-15.0, -8.0, -1.0, 2.0]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
+                ]
 
             if "cf_anchors_editor_df" not in st.session_state or list(st.session_state["cf_anchors_editor_df"].columns[1:]) != oos_sim_quarters:
                 anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
@@ -2464,8 +2536,10 @@ with tabs[3]:
                     anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
                 st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
 
-            if "Plan 2024" in anc_preset_choice or clean_cut == "2023Q4":
-                st.caption("🏷️ **Ancla ex-post (observada):** Sendero histórico empírico con el que operó la estabilización de 2024.")
+            if "Consolidación 2025" in anc_preset_choice or clean_cut == "2024Q4":
+                st.caption("🏷️ **Ancla ex-post (observada 2025):** Sendero empírico de consolidación de 2025 (desinflación al 19.5%, rebote del PIB y recomposición salarial).")
+            elif "Plan 2024" in anc_preset_choice or clean_cut == "2023Q4":
+                st.caption("🏷️ **Ancla ex-post (observada 2024):** Sendero histórico empírico con el que operó la estabilización de 2024.")
 
             edited_anc_df = st.data_editor(
                 st.session_state["cf_anchors_editor_df"],
