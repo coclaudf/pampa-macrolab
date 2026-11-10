@@ -50,6 +50,7 @@ from .experiment_tracker import (
     get_differing_params_df,
     build_experiment_export_payload,
     parse_and_validate_experiment_payload,
+    generate_scenario_executive_report,
 )
 
 __all__ = [
@@ -95,4 +96,5 @@ __all__ = [
     "get_differing_params_df",
     "build_experiment_export_payload",
     "parse_and_validate_experiment_payload",
+    "generate_scenario_executive_report",
 ]

@@ -51,6 +51,7 @@ from core import (
     get_differing_params_df,
     build_experiment_export_payload,
     parse_and_validate_experiment_payload,
+    generate_scenario_executive_report,
 )
 from data import (
     MASTER_COLUMNS,
@@ -2454,28 +2455,40 @@ with tabs[3]:
             with c_p_btn:
                 st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
                 if st.button("⚡ Aplicar Atajo a Tabla", key="btn_apply_pers_to_table", use_container_width=True):
-                    sh_matrix_data = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
-                    for h_idx, q_name in enumerate(oos_sim_quarters):
-                        c_vals = []
-                        for ch_code, _ in CANONICAL_SHOCK_CHANNELS:
-                            apply_val = False
-                            if "Transitorio" in cf_pers and h_idx == 0: apply_val = True
-                            elif "Corto Plazo" in cf_pers and h_idx in (0, 1): apply_val = True
-                            elif "Permanente" in cf_pers: apply_val = True
-
-                            if apply_val:
-                                if ch_code == "eps_q": c_vals.append(cf_q)
-                                elif ch_code == "eps_i": c_vals.append(cf_i)
-                                elif ch_code == "eps_fisc": c_vals.append(cf_fisc)
-                                elif ch_code == "eps_tot": c_vals.append(cf_tot)
-                                elif ch_code == "eps_b": c_vals.append(cf_b)
-                                else: c_vals.append(0.0)
-                            else:
-                                c_vals.append(0.0)
-                        sh_matrix_data[q_name] = c_vals
-                    st.session_state["cf_shocks_editor_df"] = pd.DataFrame(sh_matrix_data)
+                    st.session_state["_last_quick_signature"] = None
                     st.toast("Tabla actualizada con el esquema de persistencia seleccionado.", icon="⚡")
                     st.rerun()
+
+            # Auto-sincronización reactiva: si el usuario modifica los inputs rápidos o la persistencia, sincronizar la matriz
+            cur_quick_sig = (float(cf_q), float(cf_i), float(cf_fisc), float(cf_tot), float(cf_b), str(cf_pers), str(clean_cut), int(sel_horizon))
+            last_quick_sig = st.session_state.get("_last_quick_signature")
+            has_quick_nonzero = any(abs(v) > 1e-4 for v in (cf_q, cf_i, cf_fisc, cf_tot, cf_b))
+
+            if last_quick_sig != cur_quick_sig:
+                st.session_state["_last_quick_signature"] = cur_quick_sig
+                if has_quick_nonzero:
+                    st.session_state["cf_enable_shocks"] = True
+
+                sh_matrix_data = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
+                for h_idx, q_name in enumerate(oos_sim_quarters):
+                    c_vals = []
+                    for ch_code, _ in CANONICAL_SHOCK_CHANNELS:
+                        apply_val = False
+                        if "Transitorio" in cf_pers and h_idx == 0: apply_val = True
+                        elif "Corto Plazo" in cf_pers and h_idx in (0, 1): apply_val = True
+                        elif "Permanente" in cf_pers: apply_val = True
+
+                        if apply_val:
+                            if ch_code == "eps_q": c_vals.append(cf_q)
+                            elif ch_code == "eps_i": c_vals.append(cf_i)
+                            elif ch_code == "eps_fisc": c_vals.append(cf_fisc)
+                            elif ch_code == "eps_tot": c_vals.append(cf_tot)
+                            elif ch_code == "eps_b": c_vals.append(cf_b)
+                            else: c_vals.append(0.0)
+                        else:
+                            c_vals.append(0.0)
+                    sh_matrix_data[q_name] = c_vals
+                st.session_state["cf_shocks_editor_df"] = pd.DataFrame(sh_matrix_data)
 
             # Matriz de shocks completa trimestre a trimestre (RFC v3.3 §B.4 & §B.5)
             st.markdown("##### 📊 Matriz Trimestre a Trimestre de Shocks Exógenos (Editor Detallado)")
@@ -2562,6 +2575,57 @@ with tabs[3]:
                 "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
                 "Steady State Base Canónico",
             ]
+            def _cb_kalman_auto_oos():
+                st.session_state["cf_anchors_editor_df"] = compute_kalman_anchor_path(
+                    df_hist=st.session_state["df_hist"],
+                    steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
+                    cutoff_quarter=clean_cut,
+                    horizon=int(sel_horizon),
+                    params=st.session_state.get("params"),
+                )
+                st.session_state["cf_anc_preset_choice"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
+                st.session_state["prev_oos_anc_preset"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
+                st.session_state["cf_use_target_ss"] = True
+                log_macro_change("Calibración Anclas", f"Auto-calibración Kalman para corte {clean_cut} (H={sel_horizon})")
+                st.session_state["preset_applied_notice"] = f"🤖 Anclas auto-calibradas con éxito mediante Filtro Causal de Kalman para corte {clean_cut}."
+
+            def _cb_kalman_reset_oos():
+                def_ss = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
+                blank_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", float(def_ss.get("pi_meta", 12.0))),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(def_ss.get("brecha_eq", 5.0))),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", float(def_ss.get("tcr_eq", 100.0))),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", float(def_ss.get("salario_real_eq", 2.0))),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(def_ss.get("reservas_var_eq", 1.2))),
+                ]
+                anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in blank_specs]}
+                for q_name in oos_sim_quarters:
+                    anc_data[q_name] = [a[2] for a in blank_specs]
+                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+                st.session_state["cf_anc_preset_choice"] = "Steady State Base Canónico"
+                st.session_state["prev_oos_anc_preset"] = "Steady State Base Canónico"
+                log_macro_change("Calibración Anclas", f"Restablecimiento de anclas a defaults base para {clean_cut}")
+                st.session_state["preset_applied_notice"] = "🔄 Tabla de anclas blanqueada y restablecida a defaults."
+
+            c_b_kf, c_b_rst = st.columns(2)
+            with c_b_kf:
+                st.button(
+                    "🤖 Auto-Calibrar (Kalman)",
+                    key="btn_kalman_auto_oos",
+                    use_container_width=True,
+                    help="Estima el sendero de anclas óptimo mediante el Filtro Causal Adaptativo de Kalman.",
+                    on_click=_cb_kalman_auto_oos,
+                )
+
+            with c_b_rst:
+                st.button(
+                    "🔄 Blanquear / Defaults",
+                    key="btn_kalman_reset_oos",
+                    use_container_width=True,
+                    help="Blanquea la tabla y restablece las anclas a valores de steady-state canónicos.",
+                    on_click=_cb_kalman_reset_oos,
+                )
+
             def_anc_idx = 1 if clean_cut == "2024Q4" else 0
             cur_anc_choice = st.session_state.get("cf_anc_preset_choice", anc_options[def_anc_idx])
             if cur_anc_choice not in anc_options:
@@ -2574,42 +2638,6 @@ with tabs[3]:
                 disabled=not use_prospective_anchor,
                 key="cf_anc_preset_choice",
             )
-            c_b_kf, c_b_rst = st.columns(2)
-            with c_b_kf:
-                if st.button("🤖 Auto-Calibrar (Kalman)", key="btn_kalman_auto_oos", use_container_width=True, help="Estima el sendero de anclas óptimo mediante el Filtro Causal Adaptativo de Kalman."):
-                    st.session_state["cf_anchors_editor_df"] = compute_kalman_anchor_path(
-                        df_hist=st.session_state["df_hist"],
-                        steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
-                        cutoff_quarter=clean_cut,
-                        horizon=int(sel_horizon),
-                        params=st.session_state.get("params"),
-                    )
-                    st.session_state["cf_anc_preset_choice"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
-                    st.session_state["prev_oos_anc_preset"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
-                    st.session_state["cf_use_target_ss"] = True
-                    log_macro_change("Calibración Anclas", f"Auto-calibración Kalman para corte {clean_cut} (H={sel_horizon})")
-                    st.session_state["preset_applied_notice"] = f"🤖 Anclas auto-calibradas con éxito mediante Filtro Causal de Kalman para corte {clean_cut}."
-                    st.rerun()
-
-            with c_b_rst:
-                if st.button("🔄 Blanquear / Defaults", key="btn_kalman_reset_oos", use_container_width=True, help="Blanquea la tabla y restablece las anclas a valores de steady-state canónicos."):
-                    def_ss = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
-                    blank_specs = [
-                        ("pi_meta", "Meta Inflación Anualizada (%)", float(def_ss.get("pi_meta", 12.0))),
-                        ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(def_ss.get("brecha_eq", 5.0))),
-                        ("tcr_eq", "TCR de Equilibrio (Índice)", float(def_ss.get("tcr_eq", 100.0))),
-                        ("salario_real_eq", "Salario Real de Equilibrio (%)", float(def_ss.get("salario_real_eq", 2.0))),
-                        ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(def_ss.get("reservas_var_eq", 1.2))),
-                    ]
-                    anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in blank_specs]}
-                    for q_name in oos_sim_quarters:
-                        anc_data[q_name] = [a[2] for a in blank_specs]
-                    st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
-                    st.session_state["cf_anc_preset_choice"] = "Steady State Base Canónico"
-                    st.session_state["prev_oos_anc_preset"] = "Steady State Base Canónico"
-                    log_macro_change("Calibración Anclas", f"Restablecimiento de anclas a defaults base para {clean_cut}")
-                    st.session_state["preset_applied_notice"] = "🔄 Tabla de anclas blanqueada y restablecida a defaults."
-                    st.rerun()
 
         target_steady_states = None
         if use_prospective_anchor:
@@ -2772,6 +2800,25 @@ with tabs[3]:
                 f"🔬 **Experimento Contrafáctico Activo:** Evaluando la respuesta de las 5 escuelas macroeconómicas "
                 f"frente a la realidad observada con los siguientes shocks: {sh_str} ({cf_pers_name})."
             )
+
+            if sim_paths_base:
+                cons_oos_q = pd.concat([sim_paths_oos[m.code] for m in FIVE_SCHOOLS_LIST if m.code in sim_paths_oos]).groupby(level=0).mean()
+                cons_base_q = pd.concat([sim_paths_base[m.code] for m in FIVE_SCHOOLS_LIST if m.code in sim_paths_base]).groupby(level=0).mean()
+                q1_target = oos_sim_quarters[0]
+                if q1_target in cons_oos_q.index and q1_target in cons_base_q.index:
+                    d_pi_val = float(cons_oos_q.loc[q1_target, "pi_anual"] - cons_base_q.loc[q1_target, "pi_anual"])
+                    d_y_val = float(cons_oos_q.loc[q1_target, "y_growth"] - cons_base_q.loc[q1_target, "y_growth"])
+                    d_w_val = float(cons_oos_q.loc[q1_target, "w_real"] - cons_base_q.loc[q1_target, "w_real"])
+                    d_rer_val = float(cons_oos_q.loc[q1_target, "rer"] - cons_base_q.loc[q1_target, "rer"])
+                    d_nfa_val = float(cons_oos_q.loc[q1_target, "delta_nfa"] - cons_base_q.loc[q1_target, "delta_nfa"])
+
+                    st.markdown(f"##### ⚡ Impacto Neto Inmediato del Shock en `{q1_target}` (Consenso vs Baseline)")
+                    m_c1, m_c2, m_c3, m_c4, m_c5 = st.columns(5)
+                    m_c1.metric("Δ Inflación (T+1)", f"{d_pi_val:+.2f} pp", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'pi_anual']:.1f}%", delta_color="inverse")
+                    m_c2.metric("Δ PIB Crecimiento (T+1)", f"{d_y_val:+.2f} pp", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'y_growth']:.1f}%")
+                    m_c3.metric("Δ Salario Real (T+1)", f"{d_w_val:+.2f} pp", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'w_real']:.1f}%")
+                    m_c4.metric("Δ TCR Multilateral (T+1)", f"{d_rer_val:+.2f}", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'rer']:.1f}")
+                    m_c5.metric("Δ Reservas Netas (T+1)", f"{d_nfa_val:+.2f} bn", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'delta_nfa']:.2f} USD bn")
 
         c_vis_m, c_vis_opt = st.columns([2.0, 1.2])
         with c_vis_m:
@@ -3005,26 +3052,23 @@ with tabs[3]:
                 f"Todas las escuelas proyectan autónomamente hacia el futuro; no existen observaciones en el dataset posteriores al corte para computar Theil o RMSE."
             )
 
-        # Asistente Explicativo Pedagógico de Transmisión del Shock
-        if has_cf_shocks and cf_custom_shocks:
-            shock_desc_list = []
-            for h_idx, step_sh in sorted(cf_custom_shocks.items()):
-                q_lbl = oos_sim_quarters[h_idx] if h_idx < len(oos_sim_quarters) else f"T+{h_idx+1}"
-                pairs = ", ".join([f"`{k}` = {v:+.1f}" for k, v in step_sh.items()])
-                shock_desc_list.append(f"{q_lbl}: [{pairs}]")
-            sh_ch_str = " | ".join(shock_desc_list)
-            sh_p_str = cf_pers.split('(')[0].strip() if "cf_pers" in locals() else "Personalizado"
-            with st.expander("📖 Asistente Clínico de Transmisión Macroeconómica del Shock Inyectado", expanded=True):
-                st.markdown(
-                    f"**Diagnóstico del Paquete de Shocks Activo sobre la Economía Argentina:**\n"
-                    f"- **Canales Inyectados:** {sh_ch_str} ({sh_p_str})\n"
-                    "- **Mecanismos de Transmisión Comparados por Escuela (PAMPA-MacroLab v3.0):**\n"
-                    "  * **1. Semi-Estructural QPM (`QPM_AR`):** La curva de Phillips híbrida con ancla cambiaria y brecha del producto equilibra la inercia retrospectiva con expectativas forward-looking, respondiendo con agilidad a la regla de Taylor y al ancla nominal del BCRA.\n"
-                    "  * **2. Neoclásico SOE Multisectorial (`SOE_MULTI`):** Desagrega el producto entre primario exportador (agro/energía/minería) y no transable interno; absorbe shocks externos de competitividad y términos de intercambio con ajuste en la demanda agregada doméstica.\n"
-                    "  * **3. Nuevo Keynesiano con TANK (`TANK_AR`):** La fracción de hogares Hand-to-Mouth ($\\lambda_{\\text{htm}} \\approx 0.45$) restringe el suavizamiento del consumo ante variaciones del salario real, amplificando la contracción de demanda inmediata tras un salto devaluatorio o consolidación fiscal (canal Díaz-Alejandro).\n"
-                    "  * **4. Ortodoxo Monetarista / HANK-Lite Bimonetario (`HANK_LITE`):** Incorpora saldos reales en pesos ($m_{\\text{liq}}$) y dolarización de portafolio ($\\hat{b}_t$); la desinflación y la compresión de la brecha financiera recomponen la demanda de dinero y desactivan la dominancia monetaria.\n"
-                    "  * **5. Estructuralista Post-Keynesiano SFC (`PK_SFC`):** Modela la inflación por conflicto distributivo de mark-up (Kalecki/Frenkel) y puja salarial con paritarias escalonadas; el equilibrio externo depende de la elasticidad importadora ($\\varepsilon_{M,Y} \\ge 1.90$) y el cierre contable de Balanza de Pagos."
-                )
+        # Dictamen Clínico y Resumen Ejecutivo Automatizado del Escenario (RFC v3.3 Copiable)
+        exec_report_md = generate_scenario_executive_report(
+            cutoff_quarter=clean_cut,
+            memory_start=clean_mem,
+            horizon=sel_horizon,
+            sim_paths_oos=sim_paths_oos,
+            sim_paths_base=sim_paths_base,
+            custom_shocks=cf_custom_shocks,
+            target_steady_states=target_steady_states,
+            active_schools=[m.code for m in FIVE_SCHOOLS_LIST],
+        )
+
+        with st.expander("📑 Dictamen Clínico y Resumen Ejecutivo del Escenario (Listo para Copiar)", expanded=True):
+            st.markdown(exec_report_md)
+            st.markdown("---")
+            st.caption("📋 **Texto Plano en Markdown para copiar en tus informes:**")
+            st.code(exec_report_md, language="markdown")
 
         if not df_metrics_oos.empty:
             dl_data = df_metrics_oos.to_csv(index=False).encode("utf-8")

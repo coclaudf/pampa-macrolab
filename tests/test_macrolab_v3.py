@@ -1170,6 +1170,28 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(len(fc_res["future_quarters"]), 4)
         self.assertEqual(len(fc_res["schools"]), 5)
 
+    def test_22_scenario_executive_report(self):
+        """Verifica la generación del informe ejecutivo y dictamen clínico automatizado."""
+        from core.experiment_tracker import generate_scenario_executive_report
+        bt_engine = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2020Q1", "2026Q3")
+
+        _, s_base, _ = bt_engine.run_pseudo_out_of_sample(FIVE_SCHOOLS_LIST, "2024Q1", "2026Q3", 4, DEFAULT_PARAMS, custom_shocks=None)
+        _, s_shock, _ = bt_engine.run_pseudo_out_of_sample(FIVE_SCHOOLS_LIST, "2024Q1", "2026Q3", 4, DEFAULT_PARAMS, custom_shocks={0: {"eps_q": 9.5}})
+
+        report_md = generate_scenario_executive_report(
+            cutoff_quarter="2026Q3",
+            memory_start="2024Q1",
+            horizon=4,
+            sim_paths_oos=s_shock,
+            sim_paths_base=s_base,
+            custom_shocks={0: {"eps_q": 9.5}},
+            active_schools=[m.code for m in FIVE_SCHOOLS_LIST],
+        )
+        self.assertIn("DICTAMEN CLÍNICO", report_md)
+        self.assertIn("pi_anual", report_md)
+        self.assertIn("y_growth", report_md)
+        self.assertIn("2026Q4", report_md)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

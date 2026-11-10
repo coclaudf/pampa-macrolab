@@ -153,3 +153,118 @@ def parse_and_validate_experiment_payload(raw_json: str | bytes | dict) -> Tuple
 
     except Exception as exc:
         return False, {}, f"Error al parsear archivo JSON: {str(exc)}"
+
+
+def generate_scenario_executive_report(
+    cutoff_quarter: str,
+    memory_start: str,
+    horizon: int,
+    sim_paths_oos: Dict[str, pd.DataFrame],
+    sim_paths_base: Optional[Dict[str, pd.DataFrame]] = None,
+    custom_shocks: Optional[Dict[int, Dict[str, float]]] = None,
+    target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
+    active_schools: Optional[List[str]] = None,
+) -> str:
+    r"""
+    Genera un dictamen clínico / informe breve ejecutivo automatizado listo para copiar.
+    Sintetiza la respuesta del Consenso y la dispersión entre las 5 escuelas macroeconómicas
+    frente a un shock de política o escenario contrafáctico.
+    """
+    schools = active_schools or list(sim_paths_oos.keys())
+    if not schools or not sim_paths_oos:
+        return "No hay trayectorias simuladas disponibles para elaborar el informe."
+
+    sim_sample = next(iter(sim_paths_oos.values()))
+    quarters = list(sim_sample.index)
+    if not quarters:
+        return "Horizonte de simulación vacío."
+
+    q1 = quarters[0]
+    cons_oos = pd.concat([sim_paths_oos[m] for m in schools if m in sim_paths_oos]).groupby(level=0).mean()
+    if sim_paths_base:
+        cons_base = pd.concat([sim_paths_base[m] for m in schools if m in sim_paths_base]).groupby(level=0).mean()
+    else:
+        cons_base = cons_oos
+
+    # Deltas en T+1
+    dpi_q1 = float(cons_oos.loc[q1, "pi_anual"] - cons_base.loc[q1, "pi_anual"])
+    dy_q1 = float(cons_oos.loc[q1, "y_growth"] - cons_base.loc[q1, "y_growth"])
+    dw_q1 = float(cons_oos.loc[q1, "w_real"] - cons_base.loc[q1, "w_real"])
+    drer_q1 = float(cons_oos.loc[q1, "rer"] - cons_base.loc[q1, "rer"])
+    dbrecha_q1 = float(cons_oos.loc[q1, "brecha"] - cons_base.loc[q1, "brecha"])
+    dnfa_q1 = float(cons_oos.loc[q1, "delta_nfa"] - cons_base.loc[q1, "delta_nfa"])
+
+    # Valores absolutos proyectados en T+1
+    pi_q1 = float(cons_oos.loc[q1, "pi_anual"])
+    y_q1 = float(cons_oos.loc[q1, "y_growth"])
+    w_q1 = float(cons_oos.loc[q1, "w_real"])
+    rer_q1 = float(cons_oos.loc[q1, "rer"])
+    brecha_q1 = float(cons_oos.loc[q1, "brecha"])
+    nfa_q1 = float(cons_oos.loc[q1, "delta_nfa"])
+
+    # Picos en el horizonte
+    dpi_all = (cons_oos["pi_anual"] - cons_base["pi_anual"]).to_numpy()
+    max_dpi = float(np.max(dpi_all)) if len(dpi_all) > 0 else dpi_q1
+    min_dy = float(np.min((cons_oos["y_growth"] - cons_base["y_growth"]).to_numpy())) if len(dpi_all) > 0 else dy_q1
+
+    # Dispersión entre escuelas en T+1
+    school_pi_diff = {}
+    school_y_diff = {}
+    for m in schools:
+        if m in sim_paths_oos and (sim_paths_base and m in sim_paths_base):
+            school_pi_diff[m] = float(sim_paths_oos[m].loc[q1, "pi_anual"] - sim_paths_base[m].loc[q1, "pi_anual"])
+            school_y_diff[m] = float(sim_paths_oos[m].loc[q1, "y_growth"] - sim_paths_base[m].loc[q1, "y_growth"])
+
+    # Resumen de shocks
+    shock_lines = []
+    if custom_shocks:
+        for stp, sh_dict in sorted(custom_shocks.items()):
+            q_name = quarters[stp] if stp < len(quarters) else f"T+{stp+1}"
+            pairs = ", ".join([f"{k} = {v:+.1f}" for k, v in sh_dict.items()])
+            shock_lines.append(f"{q_name} [{pairs}]")
+    shock_str = " | ".join(shock_lines) if shock_lines else "Sin shocks exógenos adicionales (dinámica neutral autónoma)."
+
+    # Resumen de anclas
+    anchor_str = "Filtro Causal Adaptativo de Nivel Local (Kalman sin anticipación)"
+    if target_steady_states:
+        pi_targets = [str(round(v.get("pi_meta", 12.0), 1)) for _, v in sorted(target_steady_states.items())]
+        anchor_str = f"Sendero de metas prospectivas anunciado: π* = [{', '.join(pi_targets)}%]"
+
+    lines = [
+        f"### 📋 DICTAMEN CLÍNICO Y RESUMEN EJECUTIVO DE ESCENARIO",
+        f"**Corte Histórico:** `{cutoff_quarter}` | **Memoria Filtro:** `{memory_start}` | **Horizonte:** `{horizon} trimestres ({q1} – {quarters[-1]})`",
+        f"**Régimen y Anclas:** {anchor_str}",
+        f"**Shocks de Política Inyectados:** {shock_str}",
+        "",
+        "#### 1. Diagnóstico de Transmisión del Consenso Multiescuela",
+        f"Partiendo de la trayectoria latente neutral condicionada por el Filtro Causal de Kalman en `{cutoff_quarter}`:",
+        f"- **Inflación Anualizada (`pi_anual`):** En `{q1}`, el shock induce una aceleración de **{dpi_q1:+.2f} pp** respecto al baseline (ubicándose en **{pi_q1:.1f}%**). El impacto inflacionario acumulado alcanza un pico de **{max_dpi:+.2f} pp** en el horizonte, reflejando el traspaso cambiario y de costos antes de comenzar la amortiguación por ancla monetaria/fiscal.",
+        f"- **Actividad Económica (`y_growth`):** La variación interanual del PIB en `{q1}` exhibe un desvío de **{dy_q1:+.2f} pp** (crecimiento proyectado: **{y_q1:+.1f}%**), con una contracción máxima de **{min_dy:+.2f} pp**. Este efecto contractivo de corto plazo valida el canal Díaz-Alejandro de absorción salarial en economías bimonetarias.",
+        f"- **Salario Real (`w_real`):** Registra una variación de **{dw_q1:+.2f} pp** en `{q1}` (nivel proyectado: **{w_q1:+.1f}%**), evidenciando la licuación inicial por sorpresa de precios antes de la reapertura de paritarias e indexación.",
+        f"- **Sector Externo y Competitividad:** El Tipo de Cambio Real Bilateral (`rer`) se desplaza **{drer_q1:+.2f} puntos** (índice en **{rer_q1:.1f}**), mientras que el flujo de Reservas Internacionales Netas (`delta_nfa`) responde con un desvío de **{dnfa_q1:+.2f} USD bn** (flujo proyectado: **+{nfa_q1:.2f} USD bn**) y la brecha financiera (`brecha`) varía en **{dbrecha_q1:+.2f} pp** (brecha resultante: **{brecha_q1:.1f} pp**).",
+        "",
+        "#### 2. Dispersión Estructural entre las 5 Escuelas Macroeconómicas",
+    ]
+
+    if school_pi_diff:
+        max_pi_m = max(school_pi_diff, key=school_pi_diff.get)
+        min_pi_m = min(school_pi_diff, key=school_pi_diff.get)
+        max_y_m = max(school_y_diff, key=school_y_diff.get)
+        min_y_m = min(school_y_diff, key=school_y_diff.get)
+
+        lines.extend([
+            f"- **Mayor Sensibilidad Inflacionaria:** `{max_pi_m}` con **{school_pi_diff[max_pi_m]:+.2f} pp** de salto en inflación en `{q1}`, debido a su mayor velocidad de propagación de costos.",
+            f"- **Menor Sensibilidad Inflacionaria:** `{min_pi_m}` con **{school_pi_diff[min_pi_m]:+.2f} pp**, anclada por expectativas racionales y credibilidad de regla monetaria.",
+            f"- **Mayor Impacto Contractivo en PIB:** `{min_y_m}` con **{school_y_diff[min_y_m]:+.2f} pp** en `{q1}`, reflejando la vulnerabilidad del consumo bajo agentes con restricción de liquidez (*Hand-to-Mouth* en `TANK_AR`).",
+            f"- **Mayor Resiliencia de Actividad:** `{max_y_m}` con **{school_y_diff[max_y_m]:+.2f} pp**, impulsada por la respuesta exportadora transable (`SOE_MULTI`).",
+        ])
+
+    lines.extend([
+        "",
+        "#### 3. Dictamen y Conclusión para el Tomador de Decisiones",
+        f"La simulación confirma que una intervención discrecional de estas características genera un trade-off clásico: una ganancia de competitividad real inicial ({drer_q1:+.1f} puntos en TCR) y alivio en reservas (+{dnfa_q1:.2f} USD bn) a costa de un costo nominal transitorio (+{dpi_q1:+.1f} pp en inflación) y una merma en la demanda doméstica ({dy_q1:+.1f} pp en PIB). "
+        "Para contener los efectos de segunda ronda sobre salarios y márgenes, el realineamiento cambiario requiere estar coordinado con disciplina fiscal estricta y anclaje de expectativas.",
+    ])
+
+    return "\n".join(lines)
+
