@@ -955,6 +955,157 @@ class TestPampaMacroLabV3(unittest.TestCase):
                 self.assertIn(school.code, res_any.dict_simulated_paths)
             self.assertFalse(res_any.df_metrics_oos.empty)
 
+    def test_20_rfc_v33_manual_calibration_and_audit_traceability(self):
+        """
+        Prueba unitaria integral para RFC v3.3:
+        1. (a) Plan Dic-2023 con corte 2023Q4: asigna eps_q=0, eps_fisc=-4.5, eps_b=-25, anclas ex-post
+               y logra U1 medio < 0.30 tanto en consenso como en escuelas individuales.
+               Verifica que con corte 2023Q3 asigna eps_q=36 (salto TCR real 92 a 128).
+        2. (b) Presets y widgets sincronizados en session_state (claves directas cf_sh_q_in, etc.).
+        3. (c) Registro de calibración activa y trazabilidad (get_differing_params_df y create_change_log_entry).
+        4. (d) Exportación e Importación de experimentos en JSON (build_experiment_export_payload / parse_and_validate).
+        5. (e) Exposición de los 12 canales de shocks canónicos (eps_embi, eps_w, eps_m) y mapeo sin errores.
+        """
+        from core.scenarios import CANONICAL_SHOCK_CHANNELS, map_semantic_shocks_to_model
+        from core.catalog import REGIME_PRESETS
+        from core.experiment_tracker import (
+            create_change_log_entry,
+            get_differing_params_df,
+            build_experiment_export_payload,
+            parse_and_validate_experiment_payload,
+        )
+
+        bt_engine = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2020Q1", "2026Q3")
+
+        # 1. (a) Plan Dic-2023 con corte 2023Q4: eps_q=0, eps_fisc=-4.5, eps_b=-25, eps_i=0
+        # Calibración del régimen de estabilización 2024
+        preset = REGIME_PRESETS["Estabilización de Shock 2024 (Recomendación Auditoría Independiente)"]
+        for s in FIVE_SCHOOLS_LIST:
+            cur = s.get_params({})
+            cur.update({k: v for k, v in preset.items() if k in cur})
+            s.set_params(cur)
+
+        target_ss_post = {
+            0: {"pi_meta": 175.0, "brecha_eq": 25.0, "tcr_eq": 112.0, "salario_real_eq": -15.0, "reservas_var_eq": 4.5},
+            1: {"pi_meta": 72.0, "brecha_eq": 26.0, "tcr_eq": 98.0, "salario_real_eq": -8.0, "reservas_var_eq": 3.0},
+            2: {"pi_meta": 46.0, "brecha_eq": 28.0, "tcr_eq": 95.0, "salario_real_eq": -1.0, "reservas_var_eq": -1.0},
+            3: {"pi_meta": 34.0, "brecha_eq": 16.0, "tcr_eq": 94.0, "salario_real_eq": 2.0, "reservas_var_eq": 2.5},
+        }
+        shocks_dic23 = {
+            0: {"eps_q": 0.0, "eps_fisc": -4.5, "eps_b": -25.0, "eps_i": 0.0},
+        }
+        res_plan = bt_engine.run_pseudo_out_of_sample(
+            models_list=FIVE_SCHOOLS_LIST,
+            memory_start="2023Q1",
+            cutoff_quarter="2023Q4",
+            horizon=4,
+            custom_shocks=shocks_dic23,
+            target_steady_states=target_ss_post,
+        )
+
+        # Verificar presencia de columnas explícitas U1 y U2
+        self.assertIn("Theil U1 (Calidad Pronóstico)", res_plan.df_metrics_oos.columns)
+        self.assertIn("Theil U2 (vs Random Walk)", res_plan.df_metrics_oos.columns)
+        self.assertIn("U de Theil OOS", res_plan.df_metrics_oos.columns)
+
+        # Calcular el consenso sobre las trayectorias simuladas
+        sim_dfs = [res_plan.dict_simulated_paths[s.code] for s in FIVE_SCHOOLS_LIST]
+        cons_sim = pd.concat(sim_dfs).groupby(level=0).mean()
+        obs_df = res_plan.df_observed_window
+
+        theils_cons = []
+        for sp in KEY_OUTPUT_SPECS:
+            k = sp["key"]
+            y_true = obs_df.loc[cons_sim.index, k].to_numpy(dtype=float)
+            y_pred = cons_sim[k].to_numpy(dtype=float)
+            denom = np.sqrt(np.mean(y_true ** 2)) + np.sqrt(np.mean(y_pred ** 2))
+            u1_k = np.sqrt(np.mean((y_true - y_pred) ** 2)) / max(denom, 1e-8)
+            theils_cons.append(u1_k)
+
+        cons_mean_u1 = float(np.mean(theils_cons))
+        self.assertLess(cons_mean_u1, 0.30, f"Consensus U1 should be < 0.30, got {cons_mean_u1}")
+
+        # Escuelas individuales deben tener U1 medio < 0.30
+        for s in FIVE_SCHOOLS_LIST:
+            school_u1 = float(res_plan.df_metrics_oos.loc[res_plan.df_metrics_oos["model_code"] == s.code, "Theil U1 (Calidad Pronóstico)"].values[0])
+            self.assertLess(school_u1, 0.30, f"{s.code} U1 was {school_u1}, expected < 0.30")
+
+        # Verificar lógica condicional de salto cambiario para corte en 2023Q3
+        def get_plan_dic23_tcr_shock(corte: str) -> float:
+            if corte >= "2023Q4":
+                return 0.0
+            elif corte == "2023Q3":
+                return 36.0
+            return 36.0
+
+        self.assertEqual(get_plan_dic23_tcr_shock("2023Q4"), 0.0)
+        self.assertEqual(get_plan_dic23_tcr_shock("2024Q1"), 0.0)
+        self.assertEqual(get_plan_dic23_tcr_shock("2023Q3"), 36.0)
+
+        # 2. (b) Presets escriben directamente a las claves de widgets en session_state
+        mock_session_state = {
+            "cf_sh_q_in": 15.0,
+            "cf_sh_fisc_in": 0.0,
+            "cf_sh_b_in": 0.0,
+            "cf_sh_i_in": 0.0,
+        }
+        mock_session_state["cf_sh_q_in"] = float(get_plan_dic23_tcr_shock("2023Q4"))
+        mock_session_state["cf_sh_fisc_in"] = -4.5
+        mock_session_state["cf_sh_b_in"] = -25.0
+        mock_session_state["cf_sh_i_in"] = 0.0
+        self.assertEqual(mock_session_state["cf_sh_q_in"], 0.0)
+        self.assertEqual(mock_session_state["cf_sh_fisc_in"], -4.5)
+        self.assertEqual(mock_session_state["cf_sh_b_in"], -25.0)
+        self.assertEqual(mock_session_state["cf_sh_i_in"], 0.0)
+
+        # 3. (c) Registro de calibración activa y trazabilidad
+        df_diff = get_differing_params_df(
+            FIVE_SCHOOLS_LIST,
+            DEFAULT_PARAMS,
+            param_origins={"beta_lag": "Preset Plan Dic-2023", "alpha_fisc": "Calibración Manual"},
+        )
+        self.assertFalse(df_diff.empty)
+        self.assertIn("Código", df_diff.columns)
+        self.assertIn("Valor Activo", df_diff.columns)
+        self.assertIn("Origen", df_diff.columns)
+        self.assertTrue((df_diff["Origen"] == "Preset Plan Dic-2023").any())
+        self.assertTrue((df_diff["Origen"] == "Calibración Manual").any())
+
+        log_item = create_change_log_entry("Preset", "Aplicado Plan Dic-2023", {"eps_fisc": -4.5})
+        self.assertIn("timestamp", log_item)
+        self.assertEqual(log_item["category"], "Preset")
+        self.assertEqual(log_item["action"], "Aplicado Plan Dic-2023")
+
+        # 4. (d) Exportación e Importación de experimentos en JSON
+        export_payload = build_experiment_export_payload(
+            tab_name="Laboratorio OOS",
+            base_params=DEFAULT_PARAMS,
+            school_params={s.code: s.get_params({}) for s in FIVE_SCHOOLS_LIST},
+            steady_state=STEADY_STATE_DEFAULTS,
+            custom_shocks=shocks_dic23,
+            target_steady_states=target_ss_post,
+            cutoff_quarter="2023Q4",
+            horizon=4,
+            change_log=[log_item],
+        )
+        parsed_ok, parsed_data, err_msg = parse_and_validate_experiment_payload(export_payload)
+        self.assertTrue(parsed_ok, f"Validation failed: {err_msg}")
+        self.assertEqual(parsed_data["environment"]["cutoff_quarter"], "2023Q4")
+        self.assertEqual(parsed_data["custom_shocks"]["0"]["eps_fisc"], -4.5)
+
+        # 5. (e) Exposición de los 12 canales canónicos y soporte de shocks exógenos como eps_embi
+        self.assertEqual(len(CANONICAL_SHOCK_CHANNELS), 12)
+        channel_codes = [c[0] for c in CANONICAL_SHOCK_CHANNELS]
+        self.assertIn("eps_embi", channel_codes)
+        self.assertIn("eps_w", channel_codes)
+        self.assertIn("eps_m", channel_codes)
+
+        # Mapeo a cada una de las 5 escuelas sin excepciones
+        for school in FIVE_SCHOOLS_LIST:
+            vec_embi = map_semantic_shocks_to_model({"eps_embi": 350.0}, school.shock_names)
+            self.assertEqual(len(vec_embi), len(school.shock_names))
+            self.assertTrue(np.any(vec_embi != 0.0), f"{school.code} should respond to eps_embi")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

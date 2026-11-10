@@ -22,10 +22,12 @@ def forecast_fanchart(
     cond_shocks: Optional[np.ndarray] = None,
     P_cov_init: Optional[np.ndarray] = None,
     last_quarter: str = "2026Q3",
+    target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
 ) -> Dict:
     """
     Proyecta estados latentes y variables observables hacia adelante durante `horizon`
     trimestres adaptándose dinámicamente a N = len(model.state_names) y M = len(model.obs_names).
+    Soporta sendero prospectivo de metas de estado estacionario (target_steady_states).
     """
     P: np.ndarray = sol["P"]
     Q: np.ndarray = sol["Q"]
@@ -56,20 +58,31 @@ def forecast_fanchart(
         std_states[h, :] = np.sqrt(np.maximum(np.diag(Cov_curr), 1e-8))
 
     # Transformación exacta a observables nativas Y_{t+h} = D + Z z_{t+h} (M observables)
-    Z_nat, D_nat = model.measurement_matrix(params, steady_state)
-    mean_obs = mean_states @ Z_nat.T + D_nat[None, :]
+    Z_nat_base, D_nat_base = model.measurement_matrix(params, steady_state)
+    Z_all_base, D_all_base, is_native = model.extended_observable_matrix(params, steady_state)
+    n_all = len(NUMERIC_OBS_COLUMNS)
+
+    mean_obs = np.zeros((horizon, m))
+    mean_all_obs = np.zeros((horizon, n_all))
+    for h in range(horizon):
+        if target_steady_states and h in target_steady_states:
+            ss_h = {**steady_state, **target_steady_states[h]}
+            Z_nat_h, D_nat_h = model.measurement_matrix(params, ss_h)
+            Z_all_h, D_all_h, _ = model.extended_observable_matrix(params, ss_h)
+        else:
+            Z_nat_h, D_nat_h = Z_nat_base, D_nat_base
+            Z_all_h, D_all_h = Z_all_base, D_all_base
+        mean_obs[h, :] = mean_states[h, :] @ Z_nat_h.T + D_nat_h
+        mean_all_obs[h, :] = mean_states[h, :] @ Z_all_h.T + D_all_h
+
     std_obs = np.zeros((horizon, m))
     for h in range(horizon):
-        cov_y_h = Z_nat @ cov_states[h] @ Z_nat.T
+        cov_y_h = Z_nat_base @ cov_states[h] @ Z_nat_base.T
         std_obs[h, :] = np.sqrt(np.maximum(np.diag(cov_y_h), 1e-8))
 
-    # Transformación extendida al panel maestro de 14 series numéricas para comparación cruzada
-    Z_all, D_all, is_native = model.extended_observable_matrix(params, steady_state)
-    n_all = len(NUMERIC_OBS_COLUMNS)
-    mean_all_obs = mean_states @ Z_all.T + D_all[None, :]
     std_all_obs = np.zeros((horizon, n_all))
     for h in range(horizon):
-        cov_all_h = Z_all @ cov_states[h] @ Z_all.T
+        cov_all_h = Z_all_base @ cov_states[h] @ Z_all_base.T
         std_all_obs[h, :] = np.sqrt(np.maximum(np.diag(cov_all_h), 1e-8))
 
     future_q = next_quarters(last_quarter, horizon)
@@ -107,6 +120,7 @@ def run_comparative_forecasts(
     custom_adjustments: Optional[Dict[int, Dict[str, float]]] = None,
     model_weights: Optional[Dict[str, float]] = None,
     school_params: Optional[Dict[str, Dict[str, float]]] = None,
+    target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
 ) -> Dict:
     """
     Ejecuta en simultáneo la resolución Klein QZ, el filtrado de Kalman hasta el ancla
@@ -140,6 +154,7 @@ def run_comparative_forecasts(
             cond_shocks=cond_mat,
             P_cov_init=None,
             last_quarter=last_quarter,
+            target_steady_states=target_steady_states,
         )
         school_outputs[model.code] = {
             "model": model,

@@ -182,8 +182,14 @@ def compute_theil_decomposition(
     }
 
 
-def classify_backtest_semaphore(theil_u: float, nrmse: float) -> str:
-    """Clasifica el ajuste histórico en semáforo según U de Theil y RMSE normalizado."""
+def classify_backtest_semaphore(theil_u: float, nrmse: float, theil_u2: Optional[float] = None) -> str:
+    """Clasifica el ajuste histórico en semáforo según U de Theil (U1), RMSE normalizado y U2 (vs paseo aleatorio)."""
+    if theil_u2 is not None and np.isfinite(theil_u2):
+        if theil_u2 < 1.0:
+            return "🟢 Sólido"
+        if theil_u2 <= 1.15:
+            return "🟡 Aceptable"
+        return "🔴 Débil"
     if not np.isfinite(theil_u):
         return "🔴 Débil"
     if (theil_u <= 0.345 and nrmse <= 0.95) or (theil_u <= 0.24) or (nrmse <= 0.74):
@@ -1180,7 +1186,7 @@ class BacktestEngine:
             if not ok or H_eval == 0:
                 continue
 
-            theils, nrmses, hits = [], [], []
+            theils_u1, theils_u2, nrmses, hits = [], [], [], []
             rmses_by_key: Dict[str, float] = {}
             eval_indices = [all_q.index(q) for q in oos_eval_quarters]
 
@@ -1208,13 +1214,15 @@ class BacktestEngine:
                 hits.append(hit_k)
 
                 stats = compute_theil_decomposition(y_obs, y_sim)
-                theils.append(stats["theil_u"])
+                theils_u1.append(stats["theil_u"])
+                theils_u2.append(stats.get("theil_u2", 1.0))
                 nrmses.append(stats["nrmse"])
                 rmses_by_key[k_code] = stats["rmse"]
 
-            mean_theil = float(np.nanmean(theils))
+            mean_theil_u1 = float(np.nanmean(theils_u1))
+            mean_theil_u2 = float(np.nanmean(theils_u2))
             mean_nrmse = float(np.nanmean(nrmses))
-            sem = classify_backtest_semaphore(mean_theil, mean_nrmse)
+            sem = classify_backtest_semaphore(mean_theil_u1, mean_nrmse, theil_u2=mean_theil_u2)
             hit_pct = float(np.nanmean(hits)) * 100.0
             global_rmse = float(np.nanmean(list(rmses_by_key.values())))
 
@@ -1222,7 +1230,9 @@ class BacktestEngine:
                 "model_code": model.code,
                 "Escuela Económica": model.short_name,
                 "Semáforo": sem,
-                "U de Theil OOS": round(mean_theil, 4),
+                "U de Theil OOS": round(mean_theil_u1, 4),
+                "Theil U1 (Calidad Pronóstico)": round(mean_theil_u1, 4),
+                "Theil U2 (vs Random Walk)": round(mean_theil_u2, 4),
                 "RMSE Global OOS": round(global_rmse, 2),
                 "RMSE Normalizado OOS": round(mean_nrmse, 3),
                 "Acierto Dirección (%)": round(hit_pct, 1),

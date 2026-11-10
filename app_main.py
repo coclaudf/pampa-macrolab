@@ -46,6 +46,10 @@ from core import (
     run_school_tournament,
     run_stress_tests,
     run_suite_diagnostics,
+    create_change_log_entry,
+    get_differing_params_df,
+    build_experiment_export_payload,
+    parse_and_validate_experiment_payload,
 )
 from data import (
     MASTER_COLUMNS,
@@ -181,18 +185,162 @@ def sync_models_in_memory() -> None:
     st.session_state["school_params"] = sp_map
 
 
-def apply_global_param_updates(updates: Dict[str, float]) -> None:
-    """Propaga actualizaciones globales tanto a `params` como a cada escuela en memoria."""
+def log_macro_change(source: str, detail: str) -> None:
+    """Registra una modificación en el historial de cambios de la sesión activa con marca temporal."""
+    if "change_log" not in st.session_state:
+        st.session_state["change_log"] = []
+    st.session_state["change_log"].append(create_change_log_entry(source, detail))
+
+
+def apply_global_param_updates(updates: Dict[str, float], source_name: str = "Preset de Parámetros") -> None:
+    """Propaga actualizaciones globales tanto a `params` como a cada escuela en memoria y registra origen."""
+    if "param_origins" not in st.session_state:
+        st.session_state["param_origins"] = {}
+
+    modified_keys = []
     for kp, vp in updates.items():
         if kp in PARAM_SPEC_MAP:
             ps = PARAM_SPEC_MAP[kp]
             val_c = float(np.clip(float(vp), ps.min_val, ps.max_val))
             st.session_state["params"][kp] = val_c
+            st.session_state["param_origins"][kp] = source_name
+            modified_keys.append(f"{kp}={val_c:.2f}")
             for m_code, m_obj in MODEL_REGISTRY_V3.items():
                 st.session_state["school_params"].setdefault(
                     m_code, _sanitize_single_param_dict(st.session_state["params"], m_obj.paradigm)
                 )[kp] = val_c
+                st.session_state["param_origins"][f"{m_code}_{kp}"] = source_name
     sync_models_in_memory()
+    if modified_keys:
+        k_preview = ", ".join(modified_keys[:5]) + ("..." if len(modified_keys) > 5 else "")
+        log_macro_change(source_name, f"Actualizados {len(modified_keys)} parámetros ({k_preview})")
+
+
+def render_active_calibration_panel(
+    tab_name: str,
+    cutoff_quarter: Optional[str] = None,
+    memory_start: Optional[str] = None,
+    horizon: Optional[int] = None,
+    active_shocks: Optional[Dict[int, Dict[str, float]]] = None,
+    active_anchors: Optional[Dict[int, Dict[str, float]]] = None,
+) -> None:
+    """Panel '📋 Calibración y políticas activas' al pie de pestañas (RFC v3.3 §D)."""
+    st.markdown("---")
+    with st.expander(f"📋 Panel de Auditoría y Calibración Activa — {tab_name}", expanded=False):
+        st.caption(
+            "Trazabilidad completa: parámetros que difieren del default canónico, "
+            "matriz de shocks aplicada, anclas de régimen, historial de cambios cronológico "
+            "y exportación/importación reproducible del experimento."
+        )
+
+        c_reg1, c_reg2 = st.columns(2)
+        with c_reg1:
+            st.markdown("##### ⚙️ Parámetros Activos vs. Defaults Canónicos")
+            df_diff = get_differing_params_df(
+                school_params=st.session_state.get("school_params", {}),
+                default_params=DEFAULT_PARAMS,
+                param_spec_map=PARAM_SPEC_MAP,
+                param_origins=st.session_state.get("param_origins", {}),
+            )
+            if not df_diff.empty:
+                st.dataframe(df_diff, use_container_width=True, hide_index=True)
+            else:
+                st.info("Todos los parámetros en memoria coinciden actualmente con los valores DEFAULT_PARAMS.")
+
+        with c_reg2:
+            st.markdown("##### 🔬 Configuración de Simulación")
+            env_items = []
+            if cutoff_quarter:
+                env_items.append(f"**Corte:** `{cutoff_quarter}`")
+            if memory_start:
+                env_items.append(f"**Memoria:** `{memory_start}`")
+            if horizon:
+                env_items.append(f"**Horizonte:** `{horizon} trimestres`")
+            if "active_scenario" in st.session_state:
+                env_items.append(f"**Escenario:** `{st.session_state['active_scenario']}`")
+            if env_items:
+                st.markdown(" · ".join(env_items))
+
+            if active_shocks:
+                sh_rows = []
+                for stp_idx, s_dict in active_shocks.items():
+                    for ch, v_sh in s_dict.items():
+                        if abs(v_sh) > 1e-4:
+                            sh_rows.append({"Paso (t+h)": f"t+{stp_idx+1}", "Canal": ch, "Magnitud": v_sh})
+                if sh_rows:
+                    st.markdown("**Matriz de Shocks Exógenos Aplicada:**")
+                    st.dataframe(pd.DataFrame(sh_rows), use_container_width=True, hide_index=True)
+            else:
+                st.caption("Sin shocks exógenos aplicados (trayectoria baseline pura).")
+
+            if active_anchors:
+                anc_rows = []
+                for stp_idx, a_dict in active_anchors.items():
+                    row_a = {"Paso (t+h)": f"t+{stp_idx+1}"}
+                    row_a.update(a_dict)
+                    anc_rows.append(row_a)
+                if anc_rows:
+                    st.markdown("**Sendero de Metas Anunciadas (Anclas Activas):**")
+                    st.dataframe(pd.DataFrame(anc_rows), use_container_width=True, hide_index=True)
+
+        st.markdown("##### ⏱️ Historial Cronológico de Cambios en la Sesión")
+        log_items = st.session_state.get("change_log", [])
+        if log_items:
+            df_log = pd.DataFrame(log_items[::-1])  # más recientes primero
+            st.dataframe(df_log, use_container_width=True, hide_index=True)
+        else:
+            st.caption("No se han registrado modificaciones manuales ni presets en la sesión actual.")
+
+        st.markdown("##### 💾 Exportación y Carga de Experimento (Reproducibilidad Exacta)")
+        c_exp1, c_exp2 = st.columns(2)
+        with c_exp1:
+            payload = build_experiment_export_payload(
+                tab_name=tab_name,
+                base_params=st.session_state.get("params", DEFAULT_PARAMS),
+                school_params=st.session_state.get("school_params", {}),
+                steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
+                custom_shocks=active_shocks,
+                target_steady_states=active_anchors,
+                cutoff_quarter=cutoff_quarter,
+                memory_start=memory_start,
+                horizon=horizon,
+                active_scenario=st.session_state.get("active_scenario"),
+                param_origins=st.session_state.get("param_origins", {}),
+                change_log=st.session_state.get("change_log", []),
+            )
+            json_bytes = json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
+            st.download_button(
+                label=f"📤 Exportar Experimento ({tab_name}) a JSON",
+                data=json_bytes,
+                file_name=f"experimento_{tab_name.lower().replace(' ', '_')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                mime="application/json",
+                key=f"dl_exp_json_{tab_name.lower().replace(' ', '_')}",
+                use_container_width=True,
+            )
+
+        with c_exp2:
+            up_file = st.file_uploader(
+                f"📥 Cargar Experimento ({tab_name}) desde JSON",
+                type=["json"],
+                key=f"up_exp_json_{tab_name.lower().replace(' ', '_')}",
+            )
+            if up_file is not None:
+                ok, parsed_data, msg = parse_and_validate_experiment_payload(up_file.read())
+                if ok:
+                    st.session_state["params"] = parsed_data["base_params"]
+                    st.session_state["school_params"] = parsed_data["school_params"]
+                    st.session_state["steady_state"] = parsed_data["steady_state"]
+                    if "param_origins" in parsed_data:
+                        st.session_state["param_origins"] = parsed_data["param_origins"]
+                    if "change_log" in parsed_data:
+                        st.session_state["change_log"] = parsed_data["change_log"]
+                    log_macro_change("Importación JSON", f"Cargado experimento exportado de '{parsed_data.get('tab', 'Archivo')}'.")
+                    sync_models_in_memory()
+                    save_v3_state()
+                    st.success(f"Experimento cargado correctamente ({parsed_data.get('created_at', '')}).")
+                    st.rerun()
+                else:
+                    st.error(msg)
 
 
 def _sanitize_params_and_priors(
@@ -513,12 +661,25 @@ def style_backtest_dataframe(df: pd.DataFrame) -> Any:
             return "background-color: #fefce8; color: #854d0e;"
         return "background-color: #fef2f2; color: #991b1b;"
 
+    def _theil_u2_style(val: Any) -> str:
+        try:
+            v = float(val)
+        except (TypeError, ValueError):
+            return ""
+        if v < 1.0:
+            return "background-color: #dcfce7; color: #166534; font-weight: 700;"
+        if v <= 1.15:
+            return "background-color: #fef9c3; color: #854d0e; font-weight: 600;"
+        return "background-color: #fee2e2; color: #991b1b; font-weight: 600;"
+
     styler = df.style
     if "Semáforo" in df.columns:
         styler = styler.map(_sem_style, subset=["Semáforo"])
-    for col_u in ("U de Theil", "U de Theil Medio", "U de Theil OOS"):
+    for col_u in ("U de Theil", "U de Theil Medio", "U de Theil OOS", "Theil U1 (Calidad Pronóstico)"):
         if col_u in df.columns:
             styler = styler.map(_theil_style, subset=[col_u])
+    if "Theil U2 (vs Random Walk)" in df.columns:
+        styler = styler.map(_theil_u2_style, subset=["Theil U2 (vs Random Walk)"])
     for col_r in ("RMSE / σ_obs", "RMSE Normalizado Medio", "RMSE Normalizado OOS"):
         if col_r in df.columns:
             styler = styler.map(_nrmse_style, subset=[col_r])
@@ -531,6 +692,11 @@ if "params" not in st.session_state or "school_params" not in st.session_state:
     init_v3_state()
 else:
     sync_models_in_memory()
+
+if "change_log" not in st.session_state:
+    st.session_state["change_log"] = []
+if "param_origins" not in st.session_state:
+    st.session_state["param_origins"] = {}
 
 
 # ------------------------------------------------------------------------------
@@ -917,34 +1083,60 @@ with tabs[0]:
         n_p1_q = len([q for q in hist_trimestres_all if q >= tab1_mem_start])
         st.caption(f"📌 **Memoria de Proyección:** Desde **{tab1_mem_start}** hasta **2026Q3** ({n_p1_q} trimestres observados).")
 
-    with st.expander("🛠️ Personalizar Impulsos Condicionales Adicionales (2026Q4 – 2027Q3) sobre el Escenario Activo"):
+    with st.expander("🛠️ Personalizar Impulsos Condicionales Adicionales (2026Q4 – 2028Q4) sobre el Escenario Activo", expanded=False):
         st.caption(
-            "Añade deltas personalizados sobre los canales estructurales en los primeros 4 trimestres de proyección "
-            "(`T+1=2026Q4` a `T+4=2027Q3`). Los valores base del escenario seleccionado ya están activos."
+            "Añade deltas personalizados trimestre a trimestre sobre la totalidad de los canales estructurales "
+            "(incluyendo Riesgo País EMBI `eps_embi`, demanda de dinero `eps_m`, salarios `eps_w`, tipo de cambio real `eps_q`, etc.). "
+            "Los valores base del escenario seleccionado ya están activos."
         )
-        adj_cols = st.columns(5)
-        new_custom: Dict[int, Dict[str, float]] = {0: {}, 1: {}}
-        for idx_ch, (ch_code, ch_label) in enumerate(CANONICAL_SHOCK_CHANNELS[:5]):
-            base_q1 = active_scenario_obj.quarterly_shocks.get(0, {}).get(ch_code, 0.0)
-            with adj_cols[idx_ch]:
-                st.markdown(f"**`{ch_code}`** *(Base Q4: {base_q1:+.1f})*")
-                d0 = st.number_input(
-                    f"Δ {fut_quarters[0]}", -12.0, 12.0,
-                    float(custom_shocks_state.get(0, {}).get(ch_code, 0.0)),
-                    0.25, key=f"adj0_{ch_code}_{st.session_state['active_scenario']}",
-                    help=ch_label,
-                )
-                d1 = st.number_input(
-                    f"Δ {fut_quarters[1] if len(fut_quarters)>1 else 'T+2'}", -12.0, 12.0,
-                    float(custom_shocks_state.get(1, {}).get(ch_code, 0.0)),
-                    0.25, key=f"adj1_{ch_code}_{st.session_state['active_scenario']}",
-                )
-                if abs(d0) > 1e-6:
-                    new_custom[0][ch_code] = d0
-                if abs(d1) > 1e-6:
-                    new_custom[1][ch_code] = d1
+
+        c_p1_sh1, c_p1_sh2 = st.columns([1.5, 2.5])
+        with c_p1_sh1:
+            enable_proj_shocks = st.checkbox(
+                "⚡ Inyectar Shocks Condicionales Adicionales",
+                value=bool(custom_shocks_state),
+                key="p1_enable_custom_shocks",
+                help="Si está desactivado o la matriz contiene ceros, las escuelas proyectan según los shocks canónicos del escenario activo.",
+            )
+        with c_p1_sh2:
+            st.caption("💡 Para evaluar una suba exógena del riesgo país en trimestres venideros, ingresa el delta deseado en la fila `eps_embi`.")
+
+        proj_h_cols = fut_quarters[:min(8, len(fut_quarters))]
+        p1_table_key = f"p1_shocks_editor_df_{st.session_state['active_scenario']}"
+        if p1_table_key not in st.session_state or list(st.session_state[p1_table_key].columns[1:]) != proj_h_cols:
+            p1_init_dict = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
+            for h_idx, q_name in enumerate(proj_h_cols):
+                p1_init_dict[q_name] = [
+                    float(custom_shocks_state.get(h_idx, {}).get(c[0], 0.0))
+                    for c in CANONICAL_SHOCK_CHANNELS
+                ]
+            st.session_state[p1_table_key] = pd.DataFrame(p1_init_dict)
+
+        edited_p1_df = st.data_editor(
+            st.session_state[p1_table_key],
+            use_container_width=True,
+            hide_index=True,
+            disabled=["Canal"],
+            key=f"data_editor_p1_shocks_{st.session_state['active_scenario']}",
+        )
+        st.session_state[p1_table_key] = edited_p1_df
+
+        new_custom: Dict[int, Dict[str, float]] = {}
+        if enable_proj_shocks:
+            for h_idx, q_name in enumerate(proj_h_cols):
+                if q_name in edited_p1_df.columns:
+                    col_vals = edited_p1_df[q_name].to_numpy()
+                    step_dict = {}
+                    for ch_idx, (ch_code, _) in enumerate(CANONICAL_SHOCK_CHANNELS):
+                        v_ch = float(col_vals[ch_idx])
+                        if abs(v_ch) > 1e-4:
+                            step_dict[ch_code] = v_ch
+                    if step_dict:
+                        new_custom[h_idx] = step_dict
+
         if new_custom != custom_shocks_state:
             st.session_state["custom_scenario_shocks"] = new_custom
+            log_macro_change("Proyecciones (Shocks)", f"Actualizada matriz de shocks en {len(new_custom)} trimestres.")
             st.rerun()
 
     ctl1, ctl2, ctl3 = st.columns([1.4, 1.2, 1.1])
@@ -1175,6 +1367,13 @@ with tabs[0]:
             file_name=f"proyecciones_pampa_v3_{st.session_state['active_scenario']}_{fut_quarters[0]}_{end_q_horizon}.csv",
             mime="text/csv",
         )
+
+    render_active_calibration_panel(
+        "Proyecciones",
+        memory_start=tab1_mem_start,
+        horizon=horizon_q,
+        active_shocks=st.session_state.get("custom_scenario_shocks"),
+    )
 
 
 # ==============================================================================
@@ -1837,6 +2036,11 @@ with tabs[2]:
             )
             st.plotly_chart(fig_mini, use_container_width=True, key=f"sb_mini_plot_{s_code}")
 
+    render_active_calibration_panel(
+        "Sandbox",
+        memory_start=tab3_mem_ref,
+    )
+
 
 # ==============================================================================
 # PESTAÑA 4: BACKTESTING Y VALIDACIÓN HISTÓRICA RETROSPECTIVA (2020-2026)
@@ -1890,6 +2094,7 @@ with tabs[3]:
             st.session_state["oos_sel_cutoff_val"] = sel_cutoff
 
         idx_full_cut = hist_trimestres_all.index(sel_cutoff)
+        clean_cut = sel_cutoff.split()[0]
         avail_oos_mem = hist_trimestres_all[:idx_full_cut] if idx_full_cut > 0 else [hist_trimestres_all[0]]
         cur_oos_mem = st.session_state.get(
             "oos_sel_mem_start_val",
@@ -1907,6 +2112,7 @@ with tabs[3]:
             )
             st.session_state["oos_sel_mem_start_val"] = sel_mem_start
 
+        clean_mem = sel_mem_start.split()[0]
         n_obs_remaining = max(0, len(hist_trimestres_all) - 1 - idx_full_cut)
         cur_hor = max(1, min(int(st.session_state.get("oos_sel_horizon_val", 4)), 16))
         with c_hor:
@@ -1921,55 +2127,145 @@ with tabs[3]:
             )
             st.session_state["oos_sel_horizon_val"] = sel_horizon
 
-        # 2. Panel de Inyección de Shocks y Políticas Contrafácticas
+        oos_sim_quarters = next_quarters(clean_cut, int(sel_horizon))
+
+        # 2. Panel de Inyección de Shocks y Políticas Contrafácticas (RFC v3.3 §A, §B, §C)
         with st.expander("🎛️ Inyección de Shocks de Política Económica y Eventos Exógenos", expanded=True):
             st.caption(
                 "Personaliza los impulsos aplicados a partir del corte. Puedes usar un preajuste histórico "
-                "o calibrar libremente las magnitudes en cada canal estructural."
+                "o calibrar libremente las magnitudes trimestre a trimestre en la matriz inferior."
             )
             b_pr1, b_pr2, b_pr3, b_pr4, b_pr5 = st.columns(5)
-            if b_pr1.button("🇦🇷 Plan Dic-2023", key="cf_btn_pr1", use_container_width=True, help="Devaluación 118% + Ajuste Fiscal -3.5% + Suba Tasa 15%"):
-                st.session_state["cf_sh_q"] = 118.0
-                st.session_state["cf_sh_fisc"] = -3.5
-                st.session_state["cf_sh_i"] = 15.0
-                st.session_state["cf_sh_tot"] = 0.0
-                st.session_state["cf_sh_b"] = -25.0
-                st.rerun()
-            if b_pr2.button("🌾 Sequía Histórica 2023", key="cf_btn_pr2", use_container_width=True, help="Shock Términos de Intercambio -18% + Tensión Cambiaria"):
-                st.session_state["cf_sh_q"] = 20.0
-                st.session_state["cf_sh_fisc"] = 0.0
-                st.session_state["cf_sh_i"] = 5.0
-                st.session_state["cf_sh_tot"] = -18.0
-                st.session_state["cf_sh_b"] = 30.0
-                st.rerun()
-            if b_pr3.button("😷 Pandemia 2020Q2", key="cf_btn_pr3", use_container_width=True, help="Colapso Términos de Intercambio + Expansión Fiscal"):
-                st.session_state["cf_sh_q"] = 5.0
-                st.session_state["cf_sh_fisc"] = 4.5
-                st.session_state["cf_sh_i"] = -10.0
-                st.session_state["cf_sh_tot"] = -10.0
-                st.session_state["cf_sh_b"] = 35.0
-                st.rerun()
-            if b_pr4.button("🏛️ Ajuste Ortodoxo Puro", key="cf_btn_pr4", use_container_width=True, help="Ajuste Fiscal Fuerte -5.0% + Ancla Monetaria"):
-                st.session_state["cf_sh_q"] = 0.0
-                st.session_state["cf_sh_fisc"] = -5.0
-                st.session_state["cf_sh_i"] = 10.0
-                st.session_state["cf_sh_tot"] = 0.0
-                st.session_state["cf_sh_b"] = -15.0
-                st.rerun()
-            if b_pr5.button("🔄 Sin Shocks (Base)", key="cf_btn_pr5", use_container_width=True, help="Reinicia todos los shocks a 0 (Pronóstico Ciego Puro)"):
-                st.session_state["cf_sh_q"] = 0.0
-                st.session_state["cf_sh_fisc"] = 0.0
-                st.session_state["cf_sh_i"] = 0.0
-                st.session_state["cf_sh_tot"] = 0.0
-                st.session_state["cf_sh_b"] = 0.0
+            if b_pr1.button("🇦🇷 Plan Dic-2023", key="cf_btn_pr1", use_container_width=True, help="Devaluación + Ajuste Fiscal -4.5% + Ancla Brecha -25% + Anclas Observadas"):
+                if clean_cut >= "2023Q4":
+                    t_q, t_fisc, t_b, t_i = 0.0, -4.5, -25.0, 0.0
+                    p_msg = "Corte >= 2023Q4: eps_q=0.0 (devaluación ya capturada en datos), eps_fisc=-4.5, eps_b=-25.0, eps_i=0.0"
+                elif clean_cut == "2023Q3":
+                    t_q, t_fisc, t_b, t_i = 36.0, -4.5, -25.0, 0.0
+                    p_msg = "Corte 2023Q3: eps_q=+36.0 (salto TCR real 92 a 128), eps_fisc=-4.5, eps_b=-25.0, eps_i=0.0"
+                else:
+                    t_q, t_fisc, t_b, t_i = 36.0, -4.5, -25.0, 0.0
+                    p_msg = f"Corte {clean_cut}: eps_q=+36.0, eps_fisc=-4.5, eps_b=-25.0, eps_i=0.0"
+
+                st.session_state["cf_sh_q_in"] = float(t_q)
+                st.session_state["cf_sh_fisc_in"] = float(t_fisc)
+                st.session_state["cf_sh_b_in"] = float(t_b)
+                st.session_state["cf_sh_i_in"] = float(t_i)
+                st.session_state["cf_sh_tot_in"] = 0.0
+                st.session_state["cf_pers_radio"] = "⚡ Impulso Transitorio (Solo en t=1, primer trimestre post-corte)"
+                st.session_state["cf_use_target_ss"] = True
+                st.session_state["cf_enable_shocks"] = True
+
+                sh_matrix_data = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
+                for h_idx, q_name in enumerate(oos_sim_quarters):
+                    c_vals = []
+                    for ch_code, _ in CANONICAL_SHOCK_CHANNELS:
+                        if h_idx == 0:
+                            if ch_code == "eps_q": c_vals.append(t_q)
+                            elif ch_code == "eps_fisc": c_vals.append(t_fisc)
+                            elif ch_code == "eps_b": c_vals.append(t_b)
+                            elif ch_code == "eps_i": c_vals.append(t_i)
+                            else: c_vals.append(0.0)
+                        else:
+                            c_vals.append(0.0)
+                    sh_matrix_data[q_name] = c_vals
+                st.session_state["cf_shocks_editor_df"] = pd.DataFrame(sh_matrix_data)
+
+                anc_specs = [
+                    ("pi_meta", "Meta Inflación Anualizada (%)", [175.0, 72.0, 46.0, 34.0]),
+                    ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [25.0, 26.0, 28.0, 16.0]),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", [112.0, 98.0, 95.0, 94.0]),
+                    ("salario_real_eq", "Salario Real de Equilibrio (%)", [-15.0, -8.0, -1.0, 2.0]),
+                    ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
+                ]
+                anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
+                for h_idx, q_name in enumerate(oos_sim_quarters):
+                    anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
+                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+
+                if "Estabilización de Shock 2024 (Recomendación Auditoría Independiente)" in REGIME_PRESETS:
+                    apply_global_param_updates(
+                        REGIME_PRESETS["Estabilización de Shock 2024 (Recomendación Auditoría Independiente)"],
+                        source_name="Preset Plan Dic-2023",
+                    )
+                log_macro_change("Preset Plan Dic-2023", f"{p_msg} + anclas ex-post observadas 2024")
+                st.session_state["preset_applied_notice"] = f"🇦🇷 Preset Plan Dic-2023 aplicado: {p_msg}."
                 st.rerun()
 
+            if b_pr2.button("🌾 Sequía Histórica 2023", key="cf_btn_pr2", use_container_width=True, help="Shock Términos de Intercambio -18% + Tensión Cambiaria"):
+                st.session_state["cf_sh_q_in"] = 20.0
+                st.session_state["cf_sh_fisc_in"] = 0.0
+                st.session_state["cf_sh_i_in"] = 5.0
+                st.session_state["cf_sh_tot_in"] = -18.0
+                st.session_state["cf_sh_b_in"] = 30.0
+                st.session_state["cf_enable_shocks"] = True
+                log_macro_change("Preset Sequía 2023", "eps_tot=-18.0%, eps_q=20.0%, eps_b=+30.0%")
+                st.session_state["preset_applied_notice"] = "🌾 Preset Sequía 2023 aplicado con éxito."
+                st.session_state.pop("cf_shocks_editor_df", None)
+                st.rerun()
+
+            if b_pr3.button("😷 Pandemia 2020Q2", key="cf_btn_pr3", use_container_width=True, help="Colapso Términos de Intercambio + Expansión Fiscal"):
+                st.session_state["cf_sh_q_in"] = 5.0
+                st.session_state["cf_sh_fisc_in"] = 4.5
+                st.session_state["cf_sh_i_in"] = -10.0
+                st.session_state["cf_sh_tot_in"] = -10.0
+                st.session_state["cf_sh_b_in"] = 35.0
+                st.session_state["cf_enable_shocks"] = True
+                log_macro_change("Preset Pandemia", "eps_fisc=+4.5% PIB, eps_tot=-10.0%, eps_b=+35.0%")
+                st.session_state["preset_applied_notice"] = "😷 Preset Pandemia 2020Q2 aplicado con éxito."
+                st.session_state.pop("cf_shocks_editor_df", None)
+                st.rerun()
+
+            if b_pr4.button("🏛️ Ajuste Ortodoxo Puro", key="cf_btn_pr4", use_container_width=True, help="Ajuste Fiscal Fuerte -5.0% + Ancla Monetaria"):
+                st.session_state["cf_sh_q_in"] = 0.0
+                st.session_state["cf_sh_fisc_in"] = -5.0
+                st.session_state["cf_sh_i_in"] = 10.0
+                st.session_state["cf_sh_tot_in"] = 0.0
+                st.session_state["cf_sh_b_in"] = -15.0
+                st.session_state["cf_enable_shocks"] = True
+                log_macro_change("Preset Ajuste Ortodoxo", "eps_fisc=-5.0% PIB, eps_i=+10.0%, eps_b=-15.0%")
+                st.session_state["preset_applied_notice"] = "🏛️ Preset Ajuste Ortodoxo Puro aplicado con éxito."
+                st.session_state.pop("cf_shocks_editor_df", None)
+                st.rerun()
+
+            if b_pr5.button("🔄 Sin Shocks (Base)", key="cf_btn_pr5", use_container_width=True, help="Reinicia todos los shocks a 0 (Pronóstico Ciego Puro)"):
+                st.session_state["cf_sh_q_in"] = 0.0
+                st.session_state["cf_sh_fisc_in"] = 0.0
+                st.session_state["cf_sh_i_in"] = 0.0
+                st.session_state["cf_sh_tot_in"] = 0.0
+                st.session_state["cf_sh_b_in"] = 0.0
+                st.session_state["cf_enable_shocks"] = False
+                log_macro_change("Reset Sin Shocks", "Shocks reiniciados a 0.0 (pronóstico ciego baseline puro).")
+                st.session_state["preset_applied_notice"] = "🔄 Shocks reiniciados a 0 (pronóstico ciego baseline puro)."
+                st.session_state.pop("cf_shocks_editor_df", None)
+                st.rerun()
+
+            # Ayudante interactivo Salto Nominal % y Pass-Through % (RFC v3.3 §A.2)
+            with st.expander("🧮 Ayudante de Salto Cambiario (Nominal → TCR Real)", expanded=False):
+                c_hlp1, c_hlp2, c_hlp3 = st.columns([1.5, 1.5, 1.2])
+                with c_hlp1:
+                    hlp_nom = st.number_input("Salto Cambiario Nominal Oficial (%):", -50.0, 300.0, 118.0, 1.0, key="hlp_fx_nominal")
+                with c_hlp2:
+                    hlp_pt = st.slider("Pass-Through Estimado a Precios (%):", 0.0, 100.0, 70.0, 5.0, key="hlp_fx_pt")
+                with c_hlp3:
+                    calc_q_val = round(hlp_nom * (1.0 - hlp_pt / 100.0), 2)
+                    st.metric("Shock TCR real (eps_q)", f"{calc_q_val:+.2f} pp")
+                    if st.button("Cargar a eps_q", key="btn_apply_hlp_fx", use_container_width=True):
+                        st.session_state["cf_sh_q_in"] = float(calc_q_val)
+                        if "cf_shocks_editor_df" in st.session_state and oos_sim_quarters[0] in st.session_state["cf_shocks_editor_df"].columns:
+                            st.session_state["cf_shocks_editor_df"].loc[0, oos_sim_quarters[0]] = float(calc_q_val)
+                        log_macro_change("Ayudante Cambiario", f"eps_q={calc_q_val:+.2f} pp calculado desde {hlp_nom}% nominal con {hlp_pt}% pass-through")
+                        st.toast(f"eps_q = {calc_q_val:+.2f} pp inyectado en el primer trimestre.", icon="🧮")
+                        st.rerun()
+                st.caption(f"💡 Fórmula teórica: `eps_q = Nominal × (1 - PassThrough)` $\\Rightarrow$ `{hlp_nom:.1f}% × (1 − {hlp_pt/100:.2f}) = {calc_q_val:.2f}` pp.")
+
+            # Casilleros rápidos de control (RFC v3.3 §A.2 renombra eps_q)
             c_sh1, c_sh2, c_sh3, c_sh4, c_sh5 = st.columns(5)
             with c_sh1:
                 cf_q = st.number_input(
-                    "Salto Cambiario (eps_q %):",
+                    "Shock TCR real (pp) (eps_q):",
                     -50.0, 150.0,
-                    value=float(st.session_state.get("cf_sh_q", 0.0)),
+                    value=float(st.session_state.get("cf_sh_q_in", 0.0)),
                     step=1.0,
                     key="cf_sh_q_in",
                 )
@@ -1977,7 +2273,7 @@ with tabs[3]:
                 cf_i = st.number_input(
                     "Tasa BCRA (eps_i pb/%):",
                     -30.0, 50.0,
-                    value=float(st.session_state.get("cf_sh_i", 0.0)),
+                    value=float(st.session_state.get("cf_sh_i_in", 0.0)),
                     step=0.5,
                     key="cf_sh_i_in",
                 )
@@ -1985,7 +2281,7 @@ with tabs[3]:
                 cf_fisc = st.number_input(
                     "Gasto Fiscal (eps_fisc % PIB):",
                     -15.0, 15.0,
-                    value=float(st.session_state.get("cf_sh_fisc", 0.0)),
+                    value=float(st.session_state.get("cf_sh_fisc_in", 0.0)),
                     step=0.5,
                     key="cf_sh_fisc_in",
                 )
@@ -1993,7 +2289,7 @@ with tabs[3]:
                 cf_tot = st.number_input(
                     "Términos Intercambio (eps_tot %):",
                     -40.0, 40.0,
-                    value=float(st.session_state.get("cf_sh_tot", 0.0)),
+                    value=float(st.session_state.get("cf_sh_tot_in", 0.0)),
                     step=1.0,
                     key="cf_sh_tot_in",
                 )
@@ -2001,7 +2297,7 @@ with tabs[3]:
                 cf_b = st.number_input(
                     "Brecha CCL (eps_b %):",
                     -50.0, 100.0,
-                    value=float(st.session_state.get("cf_sh_b", 0.0)),
+                    value=float(st.session_state.get("cf_sh_b_in", 0.0)),
                     step=2.0,
                     key="cf_sh_b_in",
                 )
@@ -2012,70 +2308,183 @@ with tabs[3]:
             st.session_state["cf_sh_tot"] = cf_tot
             st.session_state["cf_sh_b"] = cf_b
 
-            cf_pers = st.radio(
-                "Persistencia Temporal de la Política / Shocks:",
-                [
+            c_p_rad, c_p_btn = st.columns([2.5, 1.5])
+            with c_p_rad:
+                pers_options = [
                     "⚡ Impulso Transitorio (Solo en t=1, primer trimestre post-corte)",
                     "⏱️ Shock de Corto Plazo (Aplicado en t=1 y t=2)",
                     "🔄 Shock Permanente / Sostenido (Durante todo el horizonte simulado)",
-                ],
-                horizontal=True,
-                key="cf_pers_radio",
+                ]
+                cur_pers = st.session_state.get("cf_pers_radio", pers_options[0])
+                idx_pers = pers_options.index(cur_pers) if cur_pers in pers_options else 0
+                cf_pers = st.radio(
+                    "Persistencia Temporal (Atajo para rellenar tabla):",
+                    pers_options,
+                    index=idx_pers,
+                    horizontal=True,
+                    key="cf_pers_radio",
+                )
+            with c_p_btn:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                if st.button("⚡ Aplicar Atajo a Tabla", key="btn_apply_pers_to_table", use_container_width=True):
+                    sh_matrix_data = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
+                    for h_idx, q_name in enumerate(oos_sim_quarters):
+                        c_vals = []
+                        for ch_code, _ in CANONICAL_SHOCK_CHANNELS:
+                            apply_val = False
+                            if "Transitorio" in cf_pers and h_idx == 0: apply_val = True
+                            elif "Corto Plazo" in cf_pers and h_idx in (0, 1): apply_val = True
+                            elif "Permanente" in cf_pers: apply_val = True
+
+                            if apply_val:
+                                if ch_code == "eps_q": c_vals.append(cf_q)
+                                elif ch_code == "eps_i": c_vals.append(cf_i)
+                                elif ch_code == "eps_fisc": c_vals.append(cf_fisc)
+                                elif ch_code == "eps_tot": c_vals.append(cf_tot)
+                                elif ch_code == "eps_b": c_vals.append(cf_b)
+                                else: c_vals.append(0.0)
+                            else:
+                                c_vals.append(0.0)
+                        sh_matrix_data[q_name] = c_vals
+                    st.session_state["cf_shocks_editor_df"] = pd.DataFrame(sh_matrix_data)
+                    st.toast("Tabla actualizada con el esquema de persistencia seleccionado.", icon="⚡")
+                    st.rerun()
+
+            # Matriz de shocks completa trimestre a trimestre (RFC v3.3 §B.4 & §B.5)
+            st.markdown("##### 📊 Matriz Trimestre a Trimestre de Shocks Exógenos (Editor Detallado)")
+            st.caption(
+                "Edita directamente cualquier celda para inyectar shocks específicos en cualquier trimestre y canal "
+                "(incluyendo Riesgo País EMBI `eps_embi`, demanda interna `eps_y`, reservas `eps_res`, salarios `eps_w`, dinero `eps_m`)."
             )
 
-        active_step_shocks = {}
-        for k_s, v_s in [("eps_q", cf_q), ("eps_i", cf_i), ("eps_fisc", cf_fisc), ("eps_tot", cf_tot), ("eps_b", cf_b)]:
-            if abs(v_s) > 1e-4:
-                active_step_shocks[k_s] = float(v_s)
+            c_tgl1, c_tgl2 = st.columns([1.5, 2.5])
+            with c_tgl1:
+                enable_custom_shocks = st.checkbox(
+                    "⚡ Inyectar Matriz de Shocks a la Simulación",
+                    value=st.session_state.get("cf_enable_shocks", True),
+                    key="cf_enable_shocks_toggle",
+                    help="Si está desactivado o la matriz contiene ceros, las escuelas proyectan según su dinámica estimada pura sin shocks exógenos.",
+                )
+                st.session_state["cf_enable_shocks"] = enable_custom_shocks
+            with c_tgl2:
+                st.caption("💡 Si un valor es 0.0, el modelo sigue su trayectoria estimada natural sin perturbaciones exógenas.")
 
-        has_cf_shocks = len(active_step_shocks) > 0
+            if "cf_shocks_editor_df" not in st.session_state or list(st.session_state["cf_shocks_editor_df"].columns[1:]) != oos_sim_quarters:
+                sh_matrix_data = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
+                for h_idx, q_name in enumerate(oos_sim_quarters):
+                    c_vals = []
+                    for ch_code, _ in CANONICAL_SHOCK_CHANNELS:
+                        apply_val = False
+                        if "Transitorio" in cf_pers and h_idx == 0: apply_val = True
+                        elif "Corto Plazo" in cf_pers and h_idx in (0, 1): apply_val = True
+                        elif "Permanente" in cf_pers: apply_val = True
+
+                        if apply_val:
+                            if ch_code == "eps_q": c_vals.append(cf_q)
+                            elif ch_code == "eps_i": c_vals.append(cf_i)
+                            elif ch_code == "eps_fisc": c_vals.append(cf_fisc)
+                            elif ch_code == "eps_tot": c_vals.append(cf_tot)
+                            elif ch_code == "eps_b": c_vals.append(cf_b)
+                            else: c_vals.append(0.0)
+                        else:
+                            c_vals.append(0.0)
+                    sh_matrix_data[q_name] = c_vals
+                st.session_state["cf_shocks_editor_df"] = pd.DataFrame(sh_matrix_data)
+
+            edited_sh_df = st.data_editor(
+                st.session_state["cf_shocks_editor_df"],
+                use_container_width=True,
+                hide_index=True,
+                disabled=["Canal"],
+                key="cf_shocks_data_editor",
+            )
+            st.session_state["cf_shocks_editor_df"] = edited_sh_df
+
         cf_custom_shocks = None
-        if has_cf_shocks:
-            cf_custom_shocks = {}
-            for stp in range(sel_horizon):
-                if "Transitorio" in cf_pers and stp == 0:
-                    cf_custom_shocks[stp] = dict(active_step_shocks)
-                elif "Corto Plazo" in cf_pers and stp in [0, 1]:
-                    cf_custom_shocks[stp] = dict(active_step_shocks)
-                elif "Permanente" in cf_pers:
-                    cf_custom_shocks[stp] = dict(active_step_shocks)
+        if enable_custom_shocks:
+            active_cf_dict: Dict[int, Dict[str, float]] = {}
+            for h_idx, q_name in enumerate(oos_sim_quarters):
+                if q_name in edited_sh_df.columns:
+                    col_vals = edited_sh_df[q_name].to_numpy()
+                    step_sh = {}
+                    for ch_idx, (ch_code, _) in enumerate(CANONICAL_SHOCK_CHANNELS):
+                        v_sh = float(col_vals[ch_idx])
+                        if abs(v_sh) > 1e-4:
+                            step_sh[ch_code] = v_sh
+                    if step_sh:
+                        active_cf_dict[h_idx] = step_sh
+            if active_cf_dict:
+                cf_custom_shocks = active_cf_dict
+        has_cf_shocks = cf_custom_shocks is not None and len(cf_custom_shocks) > 0
 
-        clean_mem = sel_mem_start.split()[0]
-        clean_cut = sel_cutoff.split()[0]
-
-        # Desacople del ancla nominal / sendero prospectivo de metas (Task 1 Auditoría Independiente)
+        # Desacople del ancla nominal / sendero prospectivo de metas (RFC v3.3 §B.6)
         c_anc1, c_anc2 = st.columns([1.2, 2.0])
         with c_anc1:
             use_prospective_anchor = st.checkbox(
                 "🎯 Activar Sendero de Metas Anunciadas (Desacople de Ancla)",
-                value=(clean_cut == "2023Q4"),
-                help="Permite desacoplar el ancla nominal prospectiva del estado histórico previo al corte, modelando desinflaciones creíbles forward-looking.",
+                value=st.session_state.get("cf_use_target_ss", clean_cut == "2023Q4"),
+                help="Permite desacoplar el ancla nominal y estructural prospectiva del estado histórico previo al corte, modelando desinflaciones y reformas creíbles forward-looking.",
                 key="cf_use_target_ss",
             )
         with c_anc2:
-            target_ss_opt = st.selectbox(
-                "Sendero de Metas de Inflación Anunciadas:",
+            anc_preset_choice = st.selectbox(
+                "Preajustes de Sendero de Anclas Prospectivas:",
                 options=[
-                    "Plan de Desinflación 2024 (120% → 75% → 45% → 20%)",
+                    "🇦🇷 Anclas Ex-Post Observadas (Plan 2024)",
                     "Desinflación Gradual (100% → 80% → 60% → 40%)",
                     "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
+                    "Steady State Base Canónico",
                 ],
                 disabled=not use_prospective_anchor,
-                key="cf_target_ss_opt",
+                key="cf_anc_preset_choice",
             )
 
         target_steady_states = None
         if use_prospective_anchor:
+            anc_specs = [
+                ("pi_meta", "Meta Inflación Anualizada (%)", [175.0, 72.0, 46.0, 34.0]),
+                ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [25.0, 26.0, 28.0, 16.0]),
+                ("tcr_eq", "TCR de Equilibrio (Índice)", [112.0, 98.0, 95.0, 94.0]),
+                ("salario_real_eq", "Salario Real de Equilibrio (%)", [-15.0, -8.0, -1.0, 2.0]),
+                ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
+            ]
+            if "Desinflación Gradual" in anc_preset_choice:
+                anc_specs[0] = ("pi_meta", "Meta Inflación Anualizada (%)", [100.0, 80.0, 60.0, 40.0])
+            elif "Shock Anti-inflacionario" in anc_preset_choice:
+                anc_specs[0] = ("pi_meta", "Meta Inflación Anualizada (%)", [80.0, 50.0, 30.0, 15.0])
+            elif "Steady State Base" in anc_preset_choice:
+                for a_i, (k_anc, lbl, _) in enumerate(anc_specs):
+                    def_val = float(st.session_state.get("steady_state", STEADY_STATE_DEFAULTS).get(k_anc, 10.0))
+                    anc_specs[a_i] = (k_anc, lbl, [def_val] * 4)
+
+            if "cf_anchors_editor_df" not in st.session_state or list(st.session_state["cf_anchors_editor_df"].columns[1:]) != oos_sim_quarters:
+                anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
+                for h_idx, q_name in enumerate(oos_sim_quarters):
+                    anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
+                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+
+            if "Plan 2024" in anc_preset_choice or clean_cut == "2023Q4":
+                st.caption("🏷️ **Ancla ex-post (observada):** Sendero histórico empírico con el que operó la estabilización de 2024.")
+
+            edited_anc_df = st.data_editor(
+                st.session_state["cf_anchors_editor_df"],
+                use_container_width=True,
+                hide_index=True,
+                disabled=["Variable"],
+                key="cf_anchors_data_editor",
+            )
+            st.session_state["cf_anchors_editor_df"] = edited_anc_df
+
             target_steady_states = {}
-            if "Plan de Desinflación 2024" in target_ss_opt:
-                pi_path = [120.0, 75.0, 45.0, 20.0]
-            elif "Desinflación Gradual" in target_ss_opt:
-                pi_path = [100.0, 80.0, 60.0, 40.0]
-            else:
-                pi_path = [80.0, 50.0, 30.0, 15.0]
-            for stp in range(sel_horizon):
-                pi_val = pi_path[min(stp, len(pi_path) - 1)]
-                target_steady_states[stp] = {"pi_meta": float(pi_val)}
+            anc_code_map = {f"{a[0]} — {a[1]}": a[0] for a in anc_specs}
+            for h_idx, q_name in enumerate(oos_sim_quarters):
+                if q_name in edited_anc_df.columns:
+                    col_vals = edited_anc_df[q_name].to_numpy()
+                    step_ss = {}
+                    for r_idx, var_lbl in enumerate(edited_anc_df["Variable"]):
+                        c_code = anc_code_map.get(var_lbl, var_lbl.split()[0])
+                        step_ss[c_code] = float(col_vals[r_idx])
+                    target_steady_states[h_idx] = step_ss
 
         # Simulación contrafáctica con los shocks inyectados y caché reactiva
         oos_res = get_cached_pseudo_oos(
@@ -2387,6 +2796,15 @@ with tabs[3]:
             file_name=dl_name,
             mime="text/csv",
             key="oos_dl_btn",
+        )
+
+        render_active_calibration_panel(
+            "Laboratorio OOS",
+            cutoff_quarter=clean_cut,
+            memory_start=clean_mem,
+            horizon=sel_horizon,
+            active_shocks=cf_custom_shocks,
+            active_anchors=target_steady_states,
         )
 
     # --------------------------------------------------------------------------

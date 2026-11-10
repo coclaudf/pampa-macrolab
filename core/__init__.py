@@ -44,6 +44,12 @@ from .backtest import (
     classify_backtest_semaphore,
     diagnose_theil_error,
 )
+from .experiment_tracker import (
+    create_change_log_entry,
+    get_differing_params_df,
+    build_experiment_export_payload,
+    parse_and_validate_experiment_payload,
+)
 
 __all__ = [
     "ParamSpec",
@@ -83,4 +89,8 @@ __all__ = [
     "compute_theil_decomposition",
     "classify_backtest_semaphore",
     "diagnose_theil_error",
+    "create_change_log_entry",
+    "get_differing_params_df",
+    "build_experiment_export_payload",
+    "parse_and_validate_experiment_payload",
 ]

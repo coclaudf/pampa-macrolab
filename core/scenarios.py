@@ -106,16 +106,18 @@ SCENARIOS_2026Q4_2028Q4: Dict[str, MacroScenario] = {
 }
 
 CANONICAL_SHOCK_CHANNELS: List[tuple] = [
-    ("eps_q", "Shock Cambiario Oficial (TCR / UIP)"),
-    ("eps_b", "Shock Brecha Financiera CCL"),
-    ("eps_tot", "Shock Términos de Intercambio"),
-    ("eps_agro", "Shock Oferta Agro/Energía/Minería"),
-    ("eps_i", "Shock Tasa Política Monetaria BCRA"),
-    ("eps_fisc", "Shock Impulso Fiscal Primario"),
-    ("eps_embi", "Shock Prima Riesgo Soberano EMBI"),
-    ("eps_pi", "Shock Costos / Puja Inflacionaria"),
-    ("eps_res", "Shock Cuenta Financiera / Reservas"),
-    ("eps_y", "Shock Demanda Interna Autónoma"),
+    ("eps_q", "Shock TCR real (pp)"),
+    ("eps_b", "Shock Brecha Financiera CCL (pp)"),
+    ("eps_tot", "Shock Términos de Intercambio (%)"),
+    ("eps_agro", "Shock Oferta Agro/Energía/Minería (%)"),
+    ("eps_i", "Shock Tasa Política Monetaria BCRA (pp)"),
+    ("eps_fisc", "Shock Impulso Fiscal Primario (% PIB)"),
+    ("eps_embi", "Shock Prima Riesgo Soberano EMBI (100 pb)"),
+    ("eps_pi", "Shock Costos / Puja Inflacionaria (pp)"),
+    ("eps_res", "Shock Cuenta Financiera / Reservas (USD MM)"),
+    ("eps_y", "Shock Demanda Interna Autónoma (%)"),
+    ("eps_w", "Shock Salarial Paritario / Costo Laboral (%)"),
+    ("eps_m", "Shock Oferta Monetaria / Leliqs (%)"),
 ]
 
 
@@ -145,6 +147,10 @@ def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List
                 eps[s_map["eps_g"]] += val_f
             elif s_code == "eps_g" and "eps_fisc" in s_map:
                 eps[s_map["eps_fisc"]] += val_f
+            elif s_code == "eps_w" and "eps_pi" in s_map:
+                eps[s_map["eps_pi"]] += 0.35 * val_f
+            elif s_code == "eps_m" and "eps_i" in s_map:
+                eps[s_map["eps_i"]] += -0.50 * val_f
 
     return eps
 
