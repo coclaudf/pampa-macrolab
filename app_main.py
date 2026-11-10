@@ -966,7 +966,9 @@ with tabs[0]:
             ),
         )
     with ctl3:
-        hist_tail = st.slider("Trimestres Históricos Visibles:", 6, len(st.session_state["df_hist"]), 12, 1)
+        max_tail = max(7, len(st.session_state["df_hist"]))
+        val_tail = min(12, max_tail)
+        hist_tail = st.slider("Trimestres Históricos Visibles:", 6, max_tail, val_tail, 1)
 
     df_h_sub = st.session_state["df_hist"].iloc[-hist_tail:]
     q_hist_list = [str(q) for q in df_h_sub["trimestre"].tolist()]
@@ -1872,9 +1874,9 @@ with tabs[3]:
         )
 
         # 1. Barra de control: Selección flexible de Corte, Memoria y Horizonte
-        avail_cutoffs = hist_trimestres_all[2:-1] if len(hist_trimestres_all) > 3 else hist_trimestres_all
-        cur_cutoff = st.session_state.get("oos_sel_cutoff_val", "2024Q4" if "2024Q4" in avail_cutoffs else avail_cutoffs[-2])
-        idx_cut_def = avail_cutoffs.index(cur_cutoff) if cur_cutoff in avail_cutoffs else len(avail_cutoffs) - 2
+        avail_cutoffs = hist_trimestres_all[2:] if len(hist_trimestres_all) > 2 else hist_trimestres_all
+        cur_cutoff = st.session_state.get("oos_sel_cutoff_val", "2024Q4" if "2024Q4" in avail_cutoffs else avail_cutoffs[-1])
+        idx_cut_def = avail_cutoffs.index(cur_cutoff) if cur_cutoff in avail_cutoffs else len(avail_cutoffs) - 1
 
         c_cut, c_mem, c_hor = st.columns([1.4, 1.3, 1.3])
         with c_cut:
@@ -1905,18 +1907,17 @@ with tabs[3]:
             )
             st.session_state["oos_sel_mem_start_val"] = sel_mem_start
 
-        max_hor = min(12, len(hist_trimestres_all) - 1 - idx_full_cut)
-        if max_hor < 1:
-            max_hor = 1
-        cur_hor = min(st.session_state.get("oos_sel_horizon_val", 4), max_hor)
+        n_obs_remaining = max(0, len(hist_trimestres_all) - 1 - idx_full_cut)
+        cur_hor = max(1, min(int(st.session_state.get("oos_sel_horizon_val", 4)), 16))
         with c_hor:
             sel_horizon = st.slider(
-                "🔭 Horizonte Ciego a Evaluar (Trimestres):",
+                "🔭 Horizonte a Simular (Trimestres):",
                 min_value=1,
-                max_value=max_hor,
+                max_value=16,
                 value=cur_hor,
+                step=1,
                 key="oos_sel_horizon",
-                help=f"Trimestres ciegos a proyectar y contrastar contra datos reales (máximo disponible: {max_hor} trimestres).",
+                help=f"Trimestres proyectados a partir del corte (1 a 16). Observaciones reales disponibles en el dataset para contrastar: {n_obs_remaining} trimestres.",
             )
             st.session_state["oos_sel_horizon_val"] = sel_horizon
 
@@ -2161,8 +2162,18 @@ with tabs[3]:
         sel_oos_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_oos_key)
         quarters_win = list(df_obs_win.index)
         q_left = [q for q in quarters_win if q <= clean_cut]
-        q_right = [clean_cut] + [q for q in quarters_win if q > clean_cut]
-        oos_blind_quarters = [q for q in q_right if q != clean_cut]
+
+        # Trimestres completos proyectados por los modelos (pueden proyectar prospectivamente al futuro)
+        sim_sample_m = next(iter(sim_paths_oos.values()))
+        oos_sim_quarters = list(sim_sample_m.index)
+        q_sim_right = [clean_cut] + oos_sim_quarters
+
+        # Trimestres observados estrictamente posteriores al corte (para contrastar contra la realidad)
+        q_obs_after = [q for q in quarters_win if q > clean_cut]
+        q_obs_right = [clean_cut] + q_obs_after
+
+        # Eje temporal completo consolidado para Plotly
+        all_plot_quarters = q_left + [q for q in oos_sim_quarters if q not in q_left]
 
         fig_oos = go.Figure()
 
@@ -2181,11 +2192,11 @@ with tabs[3]:
                 )
 
             # Realidad observada (a la derecha del corte: línea negra gruesa)
-            if len(q_right) > 1:
+            if len(q_obs_right) > 1:
                 fig_oos.add_trace(
                     go.Scatter(
-                        x=q_right,
-                        y=df_obs_win.loc[q_right, sel_oos_key].to_numpy(dtype=float),
+                        x=q_obs_right,
+                        y=df_obs_win.loc[q_obs_right, sel_oos_key].to_numpy(dtype=float),
                         mode="lines+markers",
                         name="Realidad Observada INDEC/BCRA (Ventana Ciega)",
                         line=dict(color="#000000", width=4.0),
@@ -2201,12 +2212,12 @@ with tabs[3]:
                     sim_df_m = sim_paths_oos[m_obj.code]
                     y_proj = [val_cutoff] + [
                         float(sim_df_m.loc[q, sel_oos_key]) if q in sim_df_m.index else np.nan
-                        for q in oos_blind_quarters
+                        for q in oos_sim_quarters
                     ]
                     lbl = f"{m_obj.short_name} (Contrafáctico)" if has_cf_shocks else f"{m_obj.short_name} (Proyección Ciega)"
                     fig_oos.add_trace(
                         go.Scatter(
-                            x=q_right,
+                            x=q_sim_right,
                             y=y_proj,
                             mode="lines+markers",
                             name=lbl,
@@ -2219,11 +2230,11 @@ with tabs[3]:
                         sim_base_m = sim_paths_base[m_obj.code]
                         y_base = [val_cutoff] + [
                             float(sim_base_m.loc[q, sel_oos_key]) if q in sim_base_m.index else np.nan
-                            for q in oos_blind_quarters
+                            for q in oos_sim_quarters
                         ]
                         fig_oos.add_trace(
                             go.Scatter(
-                                x=q_right,
+                                x=q_sim_right,
                                 y=y_base,
                                 mode="lines",
                                 name=f"{m_obj.short_name} (Base sin shocks)",
@@ -2244,11 +2255,11 @@ with tabs[3]:
                         float(sim_df_m.loc[q, sel_oos_key] - base_df_m.loc[q, sel_oos_key])
                         if (q in sim_df_m.index and q in base_df_m.index)
                         else 0.0
-                        for q in oos_blind_quarters
+                        for q in oos_sim_quarters
                     ]
                     fig_oos.add_trace(
                         go.Scatter(
-                            x=q_right,
+                            x=q_sim_right,
                             y=y_diff,
                             mode="lines+markers",
                             name=f"{m_obj.short_name} (Δ Shock)",
@@ -2288,7 +2299,7 @@ with tabs[3]:
             title=title_chart,
             yaxis_title=y_title_lbl,
             template="plotly_white",
-            xaxis=dict(categoryorder="array", categoryarray=quarters_win),
+            xaxis=dict(categoryorder="array", categoryarray=all_plot_quarters),
             legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
             margin=dict(l=30, r=25, t=80, b=30),
         )
@@ -2324,13 +2335,20 @@ with tabs[3]:
             )
 
         # Tabla de ranking estilizada de precisión fuera de muestra
-        st.markdown("#### 🏆 Ranking de Precisión y Ajuste Contrafáctico (Out-of-Sample)")
-        df_oos_disp = df_metrics_oos.drop(columns=["model_code"], errors="ignore")
-        st.dataframe(
-            style_backtest_dataframe(df_oos_disp),
-            use_container_width=True,
-            hide_index=True,
-        )
+        if not df_metrics_oos.empty:
+            st.markdown("#### 🏆 Ranking de Precisión y Ajuste Contrafáctico (Out-of-Sample)")
+            df_oos_disp = df_metrics_oos.drop(columns=["model_code"], errors="ignore")
+            st.dataframe(
+                style_backtest_dataframe(df_oos_disp),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info(
+                f"🔭 **Proyección Prospectiva Pura ({clean_cut} → {oos_sim_quarters[-1]}):** "
+                f"El origen del experimento se sitúa al final de las observaciones disponibles. "
+                f"Todas las escuelas proyectan autónomamente hacia el futuro; no existen observaciones en el dataset posteriores al corte para computar Theil o RMSE."
+            )
 
         # Asistente Explicativo Pedagógico de Transmisión del Shock
         if has_cf_shocks:
@@ -2348,10 +2366,25 @@ with tabs[3]:
                     "  * **5. Estructuralista Post-Keynesiano SFC (`PK_SFC`):** Modela la inflación por conflicto distributivo de mark-up (Kalecki/Frenkel) y puja salarial con paritarias escalonadas; el equilibrio externo depende de la elasticidad importadora ($\\varepsilon_{M,Y} \\ge 1.90$) y el cierre contable de Balanza de Pagos."
                 )
 
+        if not df_metrics_oos.empty:
+            dl_data = df_metrics_oos.to_csv(index=False).encode("utf-8")
+            dl_name = f"metricas_contrafactico_{clean_cut}_{clean_mem}.csv"
+        else:
+            df_dl_list = []
+            for m_code, s_df in sim_paths_oos.items():
+                if m_code in [m.code for m in FIVE_SCHOOLS_LIST]:
+                    sub = s_df.copy()
+                    sub["escuela"] = m_code
+                    sub["trimestre"] = sub.index
+                    df_dl_list.append(sub)
+            df_dl = pd.concat(df_dl_list, ignore_index=True) if df_dl_list else pd.DataFrame()
+            dl_data = df_dl.to_csv(index=False).encode("utf-8")
+            dl_name = f"proyecciones_contrafactico_{clean_cut}.csv"
+
         st.download_button(
             label="📥 Descargar Trayectorias y Métricas de la Simulación (CSV)",
-            data=df_metrics_oos.to_csv(index=False).encode("utf-8"),
-            file_name=f"simulacion_contrafactica_{clean_cut}_{clean_mem}.csv",
+            data=dl_data,
+            file_name=dl_name,
             mime="text/csv",
             key="oos_dl_btn",
         )
