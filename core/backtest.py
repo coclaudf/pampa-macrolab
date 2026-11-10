@@ -1269,3 +1269,62 @@ class BacktestEngine:
         """
         return diagnose_theil_error(school_code, variable_code, theil_stats)
 
+
+def compute_kalman_anchor_path(
+    df_hist: pd.DataFrame,
+    steady_state: Dict[str, float],
+    cutoff_quarter: str,
+    horizon: int,
+    params: Optional[Dict[str, float]] = None,
+    school_code: str = "QPM_AR",
+) -> pd.DataFrame:
+    r"""
+    Estima el sendero econométrico de anclas adaptativas (Time-Varying Equilibrium)
+    utilizando el Filtro Causal Adaptativo de Nivel Local de Kalman.
+    Si el horizonte abarca trimestres observados en `df_hist`, extrae la trayectoria latente real.
+    Si se proyecta hacia adelante (futuro), extrapola la convergencia estocástica suave hacia
+    el estado estacionario estructural de largo plazo.
+    """
+    bt = BacktestEngine(
+        df_hist=df_hist,
+        steady_state=steady_state,
+        start_quarter=str(df_hist["trimestre"].iloc[0]),
+        end_quarter=str(df_hist["trimestre"].iloc[-1]),
+    )
+    quarters_hist = [str(q) for q in df_hist["trimestre"].tolist()]
+    c_idx = quarters_hist.index(cutoff_quarter) if cutoff_quarter in quarters_hist else len(quarters_hist) - 1
+
+    full_anchors = bt._build_adaptive_anchors(params=params, school_code=school_code, s_idx=0, e_idx=len(df_hist) - 1)
+    sim_quarters = next_quarters(cutoff_quarter, horizon)
+
+    anc_keys = [
+        ("pi_meta", "Meta Inflación Anualizada (%)", float(steady_state.get("pi_meta", 12.0))),
+        ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(steady_state.get("brecha_eq", 5.0))),
+        ("tcr_eq", "TCR de Equilibrio (Índice)", float(steady_state.get("tcr_eq", 100.0))),
+        ("salario_real_eq", "Salario Real de Equilibrio (%)", float(steady_state.get("salario_real_eq", 2.0))),
+        ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(steady_state.get("reservas_var_eq", 1.2))),
+    ]
+
+    data_dict = {"Variable": [f"{k[0]} — {k[1]}" for k in anc_keys]}
+    last_known = full_anchors[min(c_idx, len(full_anchors) - 1)]
+
+    for h_idx, q_name in enumerate(sim_quarters):
+        step_vals = []
+        if q_name in quarters_hist:
+            q_idx = quarters_hist.index(q_name)
+            ss_q = full_anchors[min(q_idx, len(full_anchors) - 1)]
+            for k_code, _, def_val in anc_keys:
+                step_vals.append(round(float(ss_q.get(k_code, def_val)), 1))
+            last_known = ss_q
+        else:
+            decay = 0.82 ** (h_idx + 1)
+            for k_code, _, def_val in anc_keys:
+                start_val = float(last_known.get(k_code, def_val))
+                target_val = float(steady_state.get(k_code, def_val))
+                proj_val = target_val + decay * (start_val - target_val)
+                step_vals.append(round(proj_val, 1))
+        data_dict[q_name] = step_vals
+
+    return pd.DataFrame(data_dict)
+
+

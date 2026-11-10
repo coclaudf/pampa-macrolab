@@ -1106,9 +1106,74 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertEqual(len(vec_embi), len(school.shock_names))
             self.assertTrue(np.any(vec_embi != 0.0), f"{school.code} should respond to eps_embi")
 
+    def test_21_automated_kalman_anchor_calibration_and_projection(self):
+        """
+        Prueba unitaria para la auto-calibración econométrica de anclas adaptativas
+        vía Filtro Causal de Kalman (compute_kalman_anchor_path) y su integración
+        en proyecciones prospectivas comparadas.
+        """
+        from core import compute_kalman_anchor_path, run_comparative_forecasts, SCENARIOS_2026Q4_2028Q4
+
+        # 1. Calibración en corte histórico 2024Q4 (Horizonte 4 trimestres -> 2025Q1-2025Q4)
+        df_anc_2024 = compute_kalman_anchor_path(
+            df_hist=self.df_master,
+            steady_state=STEADY_STATE_DEFAULTS,
+            cutoff_quarter="2024Q4",
+            horizon=4,
+        )
+        self.assertIsInstance(df_anc_2024, pd.DataFrame)
+        self.assertEqual(list(df_anc_2024.columns), ["Variable", "2025Q1", "2025Q2", "2025Q3", "2025Q4"])
+        self.assertEqual(len(df_anc_2024), 5)
+
+        # Verificar variables de anclas presentes
+        var_names = [v.split()[0] for v in df_anc_2024["Variable"].tolist()]
+        for expected_key in ("pi_meta", "brecha_eq", "tcr_eq", "salario_real_eq", "reservas_var_eq"):
+            self.assertIn(expected_key, var_names)
+
+        # Verificar que la meta de inflación disminuye a lo largo de 2025 (desinflación causal observada)
+        pi_row = df_anc_2024[df_anc_2024["Variable"].str.startswith("pi_meta")].iloc[0]
+        pi_q1 = float(pi_row["2025Q1"])
+        pi_q4 = float(pi_row["2025Q4"])
+        self.assertGreater(pi_q1, pi_q4)
+        self.assertLess(pi_q4, 25.0)
+
+        # 2. Calibración en base de proyección 2026Q3 (Horizonte 4 trimestres futuros)
+        df_anc_proj = compute_kalman_anchor_path(
+            df_hist=self.df_master,
+            steady_state=STEADY_STATE_DEFAULTS,
+            cutoff_quarter="2026Q3",
+            horizon=4,
+        )
+        self.assertEqual(list(df_anc_proj.columns), ["Variable", "2026Q4", "2027Q1", "2027Q2", "2027Q3"])
+
+        # 3. Integración en run_comparative_forecasts con target_steady_states
+        target_ss_proj = {}
+        for h_idx, col_name in enumerate(["2026Q4", "2027Q1", "2027Q2", "2027Q3"]):
+            col_vals = df_anc_proj[col_name].to_numpy()
+            step_ss = {}
+            for r_idx, var_lbl in enumerate(df_anc_proj["Variable"]):
+                c_code = var_lbl.split()[0]
+                step_ss[c_code] = float(col_vals[r_idx])
+            target_ss_proj[h_idx] = step_ss
+
+        base_scen = SCENARIOS_2026Q4_2028Q4["salida_cepo"]
+        fc_res = run_comparative_forecasts(
+            models=FIVE_SCHOOLS_LIST,
+            df_hist=self.df_master,
+            base_params=DEFAULT_PARAMS,
+            steady_state=STEADY_STATE_DEFAULTS,
+            scenario=base_scen,
+            horizon=4,
+            target_steady_states=target_ss_proj,
+        )
+        self.assertIn("consensus_mean", fc_res)
+        self.assertEqual(len(fc_res["future_quarters"]), 4)
+        self.assertEqual(len(fc_res["schools"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
 
 

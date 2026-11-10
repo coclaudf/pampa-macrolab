@@ -43,6 +43,7 @@ from .backtest import (
     compute_theil_decomposition,
     classify_backtest_semaphore,
     diagnose_theil_error,
+    compute_kalman_anchor_path,
 )
 from .experiment_tracker import (
     create_change_log_entry,
@@ -89,6 +90,7 @@ __all__ = [
     "compute_theil_decomposition",
     "classify_backtest_semaphore",
     "diagnose_theil_error",
+    "compute_kalman_anchor_path",
     "create_change_log_entry",
     "get_differing_params_df",
     "build_experiment_export_payload",

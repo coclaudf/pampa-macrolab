@@ -37,6 +37,7 @@ from core import (
     compute_irf,
     compute_composite_irf,
     compute_prior_curve_grid,
+    compute_kalman_anchor_path,
     diagnose_theil_error,
     diagnose_stress_failure,
     map_semantic_shocks_to_model,
@@ -844,6 +845,7 @@ def get_cached_comparative_forecasts(
     custom_adjustments: Dict[int, Dict[str, float]],
     model_weights: Dict[str, float],
     school_params: Dict[str, Dict[str, float]],
+    target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
 ) -> Dict[str, Any]:
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
     scenario_obj = SCENARIOS_2026Q4_2028Q4[scenario_key]
@@ -857,6 +859,7 @@ def get_cached_comparative_forecasts(
         custom_adjustments=custom_adjustments,
         model_weights=model_weights,
         school_params=school_params,
+        target_steady_states=target_steady_states,
     )
 
 
@@ -934,6 +937,25 @@ df_hist_mem = st.session_state["df_hist"][
 if df_hist_mem.empty or len(df_hist_mem) < 4:
     df_hist_mem = st.session_state["df_hist"]
 
+tab1_target_steady_states: Optional[Dict[int, Dict[str, float]]] = None
+if st.session_state.get("tab1_use_custom_anchors", False) and "tab1_anchors_editor_df" in st.session_state:
+    anc_df_p1 = st.session_state["tab1_anchors_editor_df"]
+    fut_cols_p1 = [c for c in anc_df_p1.columns if c != "Variable"]
+    t_ss_dict_p1: Dict[int, Dict[str, float]] = {}
+    for h_idx, q_name in enumerate(fut_cols_p1):
+        col_vals = anc_df_p1[q_name].to_numpy()
+        step_ss: Dict[str, float] = {}
+        for r_idx, var_lbl in enumerate(anc_df_p1["Variable"]):
+            c_code = var_lbl.split()[0]
+            try:
+                step_ss[c_code] = float(col_vals[r_idx])
+            except (ValueError, TypeError):
+                pass
+        if step_ss:
+            t_ss_dict_p1[h_idx] = step_ss
+    if t_ss_dict_p1:
+        tab1_target_steady_states = t_ss_dict_p1
+
 comp_forecast = get_cached_comparative_forecasts(
     model_codes=active_codes,
     df_hist=df_hist_mem,
@@ -944,6 +966,7 @@ comp_forecast = get_cached_comparative_forecasts(
     custom_adjustments=custom_shocks_state,
     model_weights=bma_weights_active,
     school_params=st.session_state["school_params"],
+    target_steady_states=tab1_target_steady_states,
 )
 
 suite_diag = get_cached_suite_diagnostics(
@@ -1138,6 +1161,73 @@ with tabs[0]:
         if new_custom != custom_shocks_state:
             st.session_state["custom_scenario_shocks"] = new_custom
             log_macro_change("Proyecciones (Shocks)", f"Actualizada matriz de shocks en {len(new_custom)} trimestres.")
+            st.rerun()
+
+    with st.expander("🎯 Personalizar Anclas y Metas Prospectivas (2026Q4 – 2028Q4)", expanded=False):
+        st.caption(
+            "Permite fijar senderos prospectivos de metas o anclas macroeconómicas de equilibrio "
+            "(inflación meta, brecha cambiaria, TCR, salario real y reservas netas) para las proyecciones futuras, "
+            "o auto-calibrarlas automáticamente mediante el Filtro Causal de Kalman."
+        )
+        c_p1_anc1, c_p1_anc2, c_p1_anc3 = st.columns([1.5, 1.2, 1.3])
+        with c_p1_anc1:
+            tab1_use_custom_anc = st.checkbox(
+                "🎯 Activar Anclas Prospectivas Personalizadas",
+                value=st.session_state.get("tab1_use_custom_anchors", False),
+                key="tab1_chk_use_custom_anc",
+                help="Si está desactivado, el modelo utiliza el estado estacionario base por defecto.",
+            )
+            if tab1_use_custom_anc != st.session_state.get("tab1_use_custom_anchors", False):
+                st.session_state["tab1_use_custom_anchors"] = tab1_use_custom_anc
+                st.rerun()
+
+        with c_p1_anc2:
+            if st.button("🤖 Auto-Calibrar (Kalman)", key="tab1_btn_auto_kalman", use_container_width=True, help="Estima las anclas prospectivas proyectadas mediante el Filtro Causal de Kalman."):
+                kf_p1_df = compute_kalman_anchor_path(
+                    df_hist=st.session_state["df_hist"],
+                    steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
+                    cutoff_quarter=str(st.session_state["df_hist"]["trimestre"].iloc[-1]),
+                    horizon=len(fut_quarters),
+                    params=st.session_state.get("params"),
+                )
+                st.session_state["tab1_anchors_editor_df"] = kf_p1_df
+                st.session_state["tab1_use_custom_anchors"] = True
+                log_macro_change("Proyecciones (Anclas)", "Auto-calibración de anclas vía Filtro de Kalman")
+                st.session_state["preset_applied_notice"] = "🤖 Anclas de proyección auto-calibradas con éxito mediante Filtro Causal de Kalman."
+                st.rerun()
+
+        with c_p1_anc3:
+            if st.button("🔄 Restablecer a Defaults", key="tab1_btn_reset_anc", use_container_width=True, help="Blanquea y restablece las anclas al estado estacionario canónico."):
+                st.session_state["tab1_use_custom_anchors"] = False
+                st.session_state.pop("tab1_anchors_editor_df", None)
+                log_macro_change("Proyecciones (Anclas)", "Restablecimiento de anclas a defaults")
+                st.session_state["preset_applied_notice"] = "🔄 Anclas de proyección restablecidas a defaults estructurales."
+                st.rerun()
+
+        if "tab1_anchors_editor_df" not in st.session_state or list(st.session_state["tab1_anchors_editor_df"].columns[1:]) != fut_quarters:
+            def_ss_p1 = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
+            anc_specs_p1 = [
+                ("pi_meta", "Meta Inflación Anualizada (%)", float(def_ss_p1.get("pi_meta", 12.0))),
+                ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(def_ss_p1.get("brecha_eq", 5.0))),
+                ("tcr_eq", "TCR de Equilibrio (Índice)", float(def_ss_p1.get("tcr_eq", 100.0))),
+                ("salario_real_eq", "Salario Real de Equilibrio (%)", float(def_ss_p1.get("salario_real_eq", 2.0))),
+                ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(def_ss_p1.get("reservas_var_eq", 1.2))),
+            ]
+            init_p1_anc = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs_p1]}
+            for q_n in fut_quarters:
+                init_p1_anc[q_n] = [a[2] for a in anc_specs_p1]
+            st.session_state["tab1_anchors_editor_df"] = pd.DataFrame(init_p1_anc)
+
+        edited_tab1_anc = st.data_editor(
+            st.session_state["tab1_anchors_editor_df"],
+            use_container_width=True,
+            hide_index=True,
+            disabled=["Variable"],
+            key="tab1_data_editor_anchors",
+        )
+        if not edited_tab1_anc.equals(st.session_state["tab1_anchors_editor_df"]):
+            st.session_state["tab1_anchors_editor_df"] = edited_tab1_anc
+            log_macro_change("Proyecciones (Anclas)", "Modificación manual de anclas prospectivas")
             st.rerun()
 
     ctl1, ctl2, ctl3 = st.columns([1.4, 1.2, 1.1])
@@ -2466,6 +2556,7 @@ with tabs[3]:
             anc_options = [
                 "🇦🇷 Anclas Ex-Post Observadas (Plan 2024)",
                 "🇦🇷 Anclas Ex-Post Observadas (Consolidación 2025)",
+                "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)",
                 "✏️ Calibración Manual Libre (Personalizar tabla)",
                 "Desinflación Gradual (100% → 80% → 60% → 40%)",
                 "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
@@ -2483,10 +2574,46 @@ with tabs[3]:
                 disabled=not use_prospective_anchor,
                 key="cf_anc_preset_choice",
             )
+            c_b_kf, c_b_rst = st.columns(2)
+            with c_b_kf:
+                if st.button("🤖 Auto-Calibrar (Kalman)", key="btn_kalman_auto_oos", use_container_width=True, help="Estima el sendero de anclas óptimo mediante el Filtro Causal Adaptativo de Kalman."):
+                    st.session_state["cf_anchors_editor_df"] = compute_kalman_anchor_path(
+                        df_hist=st.session_state["df_hist"],
+                        steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
+                        cutoff_quarter=clean_cut,
+                        horizon=int(sel_horizon),
+                        params=st.session_state.get("params"),
+                    )
+                    st.session_state["cf_anc_preset_choice"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
+                    st.session_state["prev_oos_anc_preset"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
+                    st.session_state["cf_use_target_ss"] = True
+                    log_macro_change("Calibración Anclas", f"Auto-calibración Kalman para corte {clean_cut} (H={sel_horizon})")
+                    st.session_state["preset_applied_notice"] = f"🤖 Anclas auto-calibradas con éxito mediante Filtro Causal de Kalman para corte {clean_cut}."
+                    st.rerun()
+
+            with c_b_rst:
+                if st.button("🔄 Blanquear / Defaults", key="btn_kalman_reset_oos", use_container_width=True, help="Blanquea la tabla y restablece las anclas a valores de steady-state canónicos."):
+                    def_ss = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
+                    blank_specs = [
+                        ("pi_meta", "Meta Inflación Anualizada (%)", float(def_ss.get("pi_meta", 12.0))),
+                        ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(def_ss.get("brecha_eq", 5.0))),
+                        ("tcr_eq", "TCR de Equilibrio (Índice)", float(def_ss.get("tcr_eq", 100.0))),
+                        ("salario_real_eq", "Salario Real de Equilibrio (%)", float(def_ss.get("salario_real_eq", 2.0))),
+                        ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(def_ss.get("reservas_var_eq", 1.2))),
+                    ]
+                    anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in blank_specs]}
+                    for q_name in oos_sim_quarters:
+                        anc_data[q_name] = [a[2] for a in blank_specs]
+                    st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+                    st.session_state["cf_anc_preset_choice"] = "Steady State Base Canónico"
+                    st.session_state["prev_oos_anc_preset"] = "Steady State Base Canónico"
+                    log_macro_change("Calibración Anclas", f"Restablecimiento de anclas a defaults base para {clean_cut}")
+                    st.session_state["preset_applied_notice"] = "🔄 Tabla de anclas blanqueada y restablecida a defaults."
+                    st.rerun()
 
         target_steady_states = None
         if use_prospective_anchor:
-            if "Consolidación 2025" in anc_preset_choice or (clean_cut == "2024Q4" and "Plan 2024" not in anc_preset_choice and "Manual" not in anc_preset_choice):
+            if "Consolidación 2025" in anc_preset_choice or (clean_cut == "2024Q4" and "Plan 2024" not in anc_preset_choice and "Manual" not in anc_preset_choice and "Kalman" not in anc_preset_choice):
                 anc_specs = [
                     ("pi_meta", "Meta Inflación Anualizada (%)", [28.0, 24.0, 21.0, 19.5]),
                     ("brecha_eq", "Brecha CCL de Equilibrio (pp)", [14.0, 12.5, 11.0, 9.8]),
@@ -2539,18 +2666,40 @@ with tabs[3]:
                     ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", [4.5, 3.0, -1.0, 2.5]),
                 ]
 
-            if ("cf_anchors_editor_df" not in st.session_state or list(st.session_state["cf_anchors_editor_df"].columns[1:]) != oos_sim_quarters) and "Calibración Manual" not in anc_preset_choice:
-                anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
-                for h_idx, q_name in enumerate(oos_sim_quarters):
-                    anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
-                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
-            elif "cf_anchors_editor_df" not in st.session_state:
-                anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
-                for h_idx, q_name in enumerate(oos_sim_quarters):
-                    anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
-                st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+            if anc_preset_choice != st.session_state.get("prev_oos_anc_preset"):
+                st.session_state["prev_oos_anc_preset"] = anc_preset_choice
+                if "Kalman" in anc_preset_choice:
+                    st.session_state["cf_anchors_editor_df"] = compute_kalman_anchor_path(
+                        df_hist=st.session_state["df_hist"],
+                        steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
+                        cutoff_quarter=clean_cut,
+                        horizon=int(sel_horizon),
+                        params=st.session_state.get("params"),
+                    )
+                elif "Manual" not in anc_preset_choice:
+                    anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
+                    for h_idx, q_name in enumerate(oos_sim_quarters):
+                        anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
+                    st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
 
-            if "Calibración Manual" in anc_preset_choice:
+            if "cf_anchors_editor_df" not in st.session_state or list(st.session_state["cf_anchors_editor_df"].columns[1:]) != oos_sim_quarters:
+                if "Kalman" in anc_preset_choice:
+                    st.session_state["cf_anchors_editor_df"] = compute_kalman_anchor_path(
+                        df_hist=st.session_state["df_hist"],
+                        steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
+                        cutoff_quarter=clean_cut,
+                        horizon=int(sel_horizon),
+                        params=st.session_state.get("params"),
+                    )
+                else:
+                    anc_data = {"Variable": [f"{a[0]} — {a[1]}" for a in anc_specs]}
+                    for h_idx, q_name in enumerate(oos_sim_quarters):
+                        anc_data[q_name] = [a[2][min(h_idx, len(a[2]) - 1)] for a in anc_specs]
+                    st.session_state["cf_anchors_editor_df"] = pd.DataFrame(anc_data)
+
+            if "Kalman" in anc_preset_choice:
+                st.caption("🤖 **Auto-Calibración Kalman Activa:** Trayectoria empírica latente estimada causalmente por el Filtro Adaptativo de Nivel Local (óptimo de frontera econométrica).")
+            elif "Calibración Manual" in anc_preset_choice:
                 st.caption("✏️ **Calibración Manual Libre:** Edita libremente los valores en la tabla inferior según tus supuestos.")
             elif "Consolidación 2025" in anc_preset_choice or clean_cut == "2024Q4":
                 st.caption("🏷️ **Ancla ex-post (observada 2025):** Sendero empírico de consolidación de 2025 (desinflación al 19.5%, rebote del PIB y recomposición salarial).")
