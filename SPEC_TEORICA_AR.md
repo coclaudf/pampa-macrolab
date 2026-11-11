@@ -1,7 +1,7 @@
-# ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA: PAMPA-MACROLAB v3.0 (ARGENTINA)
+# ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA: PAMPA-MACROLAB v3.3 (ARGENTINA)
 
 ## 1. Contrato de Matrices, Variables Clave Unificadas y Solucionador
-Todos los modelos DSGE/NK (M1, M2, M3, M4) y el modelo Poskeynesiano SFC (M5) deben heredar de `BaseDSGEModel` y devolver matrices compatibles con la forma canónica de espacio de estados de Klein (2000):
+Todos los modelos DSGE/NK (M1, M2, M3, M4) y el modelo Poskeynesiano SFC (M5) heredan de `BaseDSGEModel` y devuelven matrices compatibles con la forma canónica de espacio de estados de Klein (2000):
 $$F \mathbb{E}_t[z_{t+1}] + G z_t + H z_{t-1} + M \varepsilon_t = 0 \quad \Longrightarrow \quad z_t = P z_{t-1} + Q \varepsilon_t$$
 - Cada modelo define sus propios atributos dinámicos:
   - `state_names`: Lista de $N$ variables de estado.
@@ -9,7 +9,7 @@ $$F \mathbb{E}_t[z_{t+1}] + G z_t + H z_{t-1} + M \varepsilon_t = 0 \quad \Longr
   - `shock_names`: Lista de $K$ shocks estructurales.
   - `paradigm`: `"DSGE"` (expectativas racionales con punto de silla Blanchard-Kahn) o `"PK_SFC"` (expectativas adaptativas/estructuralistas con estabilidad espectral de Lyapunov).
   - `measurement_matrix(p, steady_state)`: Devuelve matriz $Z \in \mathbb{R}^{M \times N}$ y vector de constantes $D \in \mathbb{R}^M$ tales que $Y_t = D + Z z_t + v_t$.
-- PROHIBIDO hardcodear $N=8$ o $M=7$ en el filtro de Kalman, en los diagnósticos o en el Fan Chart. El motor debe adaptarse dinámicamente a `len(model.state_names)` y `len(model.obs_names)`.
+- Adaptabilidad dinámica: El filtro de Kalman, diagnósticos clínicos y fan charts se adaptan dinámicamente a `len(model.state_names)` y `len(model.obs_names)`.
 
 ### 1.1 Unificación de las 6 Variables Macroeconómicas Clave de Salida
 Para garantizar comparabilidad analítica estricta en proyecciones, funciones impulso-respuesta (IRFs) y pruebas de estrés, las **5 escuelas económicas** exponen obligatoriamente el vector estandarizado de 6 salidas clave $Y_t^{\text{key}} = D_{\text{key}} + Z_{\text{key}} z_t \in \mathbb{R}^6$ mediante `key_output_matrix(p, steady_state)` y `project_key_outputs(...)`:
@@ -21,7 +21,7 @@ Para garantizar comparabilidad analítica estricta en proyecciones, funciones im
 6. **Variación de Reservas Internacionales Netas (`delta_nfa` / `reservas_usd` $\leftrightarrow$ `reservas_netas_var`):** Flujo trimestral de activos externos netos del BCRA ($\Delta \text{NFA}_t$, en miles de millones de USD).
 
 ### 1.2 Identidades Contables Duras y Restricciones Macroeconómicas Argentinas
-Todos los modelos del laboratorio respetan dos cierres contables explícitos y dos cotas empíricas estructurales:
+Todos los modelos del laboratorio respetan cierres contables explícitos y cotas empíricas estructurales:
 
 1. **Cierre Estricto de Balanza de Pagos (BoP) y Acumulación de Reservas:**
    El flujo trimestral de Reservas Internacionales Netas ($\Delta \text{NFA}_t$) está atado contablemente al saldo comercial y a la cuenta financiera:
@@ -38,61 +38,107 @@ Todos los modelos del laboratorio respetan dos cierres contables explícitos y d
    - **Pass-through cambiario ponderado:** El traspaso a precios combina la depreciación del tipo de cambio oficial ($\Delta \hat{q}_t$) y la variación de la brecha cambiaria paralela/financiera ($\Delta \hat{b}_t$):
      $$\mathcal{PT}_t = (1 - \omega_b^{\text{eff}})\kappa_q (\hat{q}_t - \delta_q \hat{q}_{t-1}) + \omega_b^{\text{eff}} \kappa_b \Delta \hat{b}_t$$
 
+### 1.3 Identidad de Devaluación Nominal Oficial ($\Delta e_t$) y Dinámica del Tipo de Cambio Real
+Para contrastar de forma directa y transparente propuestas de corrección cambiaria discreta (por ejemplo, saltos del $+15\%$ o $+18\%$ en el tipo de cambio oficial nominal), el sistema formaliza el canal canónico de devaluación nominal $\varepsilon_t^e \equiv \Delta \ln E_t$:
+$$\Delta q_t = \Delta e_t + \pi_t^* - \pi_t$$
+Bajo la aproximación de economía pequeña con inflación externa normalizada $\pi_t^* \approx 0$, la devaluación nominal se distribuye estructuralmente en tres componentes simultáneos:
+1. **Salto Inicial en el Tipo de Cambio Real:** $\varepsilon_t^q = \Delta e_t \cdot (1 - \text{PT}_{\text{inmediato}})$.
+2. **Presión de Costos Importados en la Curva de Phillips:** $\varepsilon_t^\pi = \Delta e_t \cdot \kappa_q$.
+3. **Licuación Inicial Transitoria del Salario Real:** $\varepsilon_t^w = - \Delta e_t \cdot 0.38$, reflejando la erosión del poder adquisitivo antes de la apertura de negociaciones colectivas.
+
+### 1.4 Espirales de Segunda Vuelta: Recomposición Paritaria en la Curva de Phillips
+A diferencia de los modelos de economías avanzadas donde los salarios reales se ajustan de manera suave o pasiva, en Argentina las paritarias escalonadas generan una fuerte persistencia inflacionaria de segunda vuelta (*second-round wage-price spiral*).
+En los modelos M1 (QPM), M3 (TANK) y M4 (HANK-Lite), la curva de Phillips incorpora formalmente el término de aceleración por recuperación salarial rezagada:
+$$\pi_t = \beta_{\text{lag}} \pi_{t-1} + \beta_{\text{lead}} \mathbb{E}_t[\pi_{t+1}] + \kappa_y \hat{y}_t + \mathcal{PT}_t + \underbrace{\kappa_w (\hat{w}_{t-1} - \hat{w}_{t-2}^*)}_{\text{Empuje de Costos Paritarios}} + \varepsilon_t^\pi$$
+donde $\kappa_w > 0$ transmite la recomposición salarial a precios cuando el salario real fue licuado en trimestres previos, impidiendo que la inflación se extinga de manera artificialmente rápida tras una devaluación.
+
+### 1.5 Mecanismo de Aprendizaje Adaptativo Endógeno y Credibilidad de Metas (Crítica de Lucas)
+En regímenes de desinflación o shocks de política en economías con alta memoria inflacionaria, la hipótesis de expectativas racionales con metas perfectamente creíbles ($\omega = 1$) subestima sistemáticamente la persistencia.
+Siguiendo la literatura de aprendizaje adaptativo bayesiano (Evans & Honkapohja 2001; Sargent 1999), el motor de backtest fuera de muestra (`core/backtest.py`) implementa la actualización endógena del ancla nominal cuando la credibilidad es imperfecta ($\omega < 1$):
+$$\pi_{t+1}^{\text{meta}} = \pi_t^{\text{meta}} + K_t \cdot \max\left(0, \; \pi_t^{\text{efectiva}} - \pi_t^{\text{meta}}\right)$$
+$$K_t = 0.35 \cdot (1 - \omega)$$
+- Si $\omega = 1.0$ (Credibilidad Plena / Hipótesis Cohan): $K_t = 0$, los agentes descuentan que el desvío es transitorio y el ancla permanece inalterada en la meta anunciada.
+- Si $\omega < 1.0$ (Credibilidad Imperfecta / Estándar Histórico Argentino): Las sorpresas inflacionarias devalutorias desanclan las expectativas futuras, generando una persistencia de entre $5$ y $13$ puntos porcentuales adicionales de inflación en el horizonte prospectivo.
+
+---
+
 ## 2. Diccionario de Datos Maestro (`dataset_maestro_ar.csv`)
-El generador sintético calibrado con historia real argentina (2020Q1-2026Q3) y el cargador CSV deben soportar las siguientes 15 series trimestrales:
-1. `trimestre`: String (ej. 2024Q1)
-2. `pib_total`: Crecimiento PIB Anual (%)
-3. `pib_agro_min`: Crecimiento PIB Primario Exportador Agro/Energía/Minería (%)
-4. `pib_no_transable`: Crecimiento PIB Mercado Interno Industria/Comercio/Construcción (%)
-5. `ipc_total`: Inflación Trimestral Anualizada (%)
-6. `ipc_nucleo`: Inflación Núcleo Anualizada (%)
-7. `ipc_regulados`: Inflación Tarifas y Regulados Anualizada (%)
-8. `tcr`: Índice Tipo de Cambio Real Multilateral (Equilibrio=100)
-9. `brecha_ccl`: Brecha Cambiaria Financiera CCL vs Oficial (%)
-10. `tasa_bcra`: Tasa de Política Monetaria (% TNA)
-11. `embi`: Prima de Riesgo Soberano EMBI (pb)
-12. `fisc_primario`: Resultado Fiscal Primario (% PIB, +=Superávit)
-13. `tot`: Índice de Términos de Intercambio (Base=100)
-14. `salario_real`: Variación Interanual Salario Real Promedio RIPTE/INDEC (%)
-15. `reservas_netas_var`: Variación Trimestral de Reservas Internacionales Netas (miles de millones USD)
+El generador sintético calibrado con historia real argentina (2020Q1-2026Q3) y el cargador CSV soportan las siguientes 15 series trimestrales:
+1. `trimestre`: Identificador temporal (ej. 2024Q1).
+2. `pib_total`: Crecimiento PIB Anual (%).
+3. `pib_agro_min`: Crecimiento PIB Primario Exportador Agro/Energía/Minería (%).
+4. `pib_no_transable`: Crecimiento PIB Mercado Interno Industria/Comercio/Construcción (%).
+5. `ipc_total`: Inflación Trimestral Anualizada (%).
+6. `ipc_nucleo`: Inflación Núcleo Anualizada (%).
+7. `ipc_regulados`: Inflación Tarifas y Regulados Anualizada (%).
+8. `tcr`: Índice Tipo de Cambio Real Multilateral (Equilibrio = 100).
+9. `brecha_ccl`: Brecha Cambiaria Financiera CCL vs Oficial (%).
+10. `tasa_bcra`: Tasa de Política Monetaria (% TNA).
+11. `embi`: Prima de Riesgo Soberano EMBI (pb).
+12. `fisc_primario`: Resultado Fiscal Primario (% PIB, +=Superávit).
+13. `tot`: Índice de Términos de Intercambio (Base = 100).
+14. `salario_real`: Variación Interanual Salario Real Promedio RIPTE/INDEC (%).
+15. `reservas_netas_var`: Variación Trimestral de Reservas Internacionales Netas (miles de millones USD).
+
+---
 
 ## 3. Especificación de las Escuelas Macroeconómicas
 
-### Modelo 1: QPM-AR / CRAWL-CEPO / FTPL (Línea Base Validada)
-Mantiene la arquitectura compacta ($N=8, M=7$) de `app_dsge_bayesiano_ar.py`, incorporando inercia $\beta_{\text{lag}} \ge 0.45$, pass-through ponderado oficial/financiero, retroalimentación cuasifiscal $\theta_{\text{qf}} \hat{r}_{t-1}$ y proyección contable exacta de BoP ($\varepsilon_{M,Y} > 1.8$) sobre las 6 variables clave.
+### Modelo 1: QPM-AR (Semi-Estructural Estándar BCRA / FMI)
+- **Bloque de Demanda (Curva IS Abierta):**
+  $$\hat{y}_t = \alpha_{\text{lag}} \hat{y}_{t-1} + \alpha_{\text{lead}} \mathbb{E}_t[\hat{y}_{t+1}] - \alpha_r (\hat{r}_t - \bar{r}) + \alpha_q \hat{q}_t + \alpha_f \hat{fisc}_t + \varepsilon_t^y$$
+- **Bloque de Precios (Curva de Phillips Híbrida con Segunda Vuelta):**
+  $$\pi_t = \beta_{\text{lag}} \pi_{t-1} + \beta_{\text{lead}} \mathbb{E}_t[\pi_{t+1}] + \kappa_y \hat{y}_t + \kappa_q \Delta \hat{q}_t + \kappa_w (\hat{w}_{t-1} - \hat{w}_{t-2}) + \varepsilon_t^\pi$$
+- **Regla de Política Monetaria (Taylor con Suavización):**
+  $$i_t = \rho_i i_{t-1} + (1 - \rho_i) \left[ \bar{r} + \pi_t^{\text{meta}} + \phi_\pi (\pi_t - \pi_t^{\text{meta}}) + \phi_y \hat{y}_t + \phi_q \hat{q}_t \right] + \varepsilon_t^i$$
+  *Requisito de Estabilidad:* Principio de Taylor $\phi_\pi > 1.0$ para unicidad de Blanchard-Kahn.
 
-### Modelo 2: SOE-MULTI-AR (Economía Pequeña y Abierta de 3 Sectores)
+### Modelo 2: SOE-MULTI-AR (Economía Pequeña y Abierta Multisectorial)
 Desagrega el producto total $\hat{y}_t = \omega_{\text{prim}} \hat{y}_t^{\text{prim}} + (1 - \omega_{\text{prim}}) \hat{y}_t^{\text{dom}}$ con $\omega_{\text{prim}} = 0.22$:
-- Sector Primario Exportador ($\hat{y}_t^{\text{prim}}$): Impulsado por Términos de Intercambio ($\hat{tot}_t$), competitividad cambiaria rezagada ($\hat{q}_{t-1}$, rezago biológico/extractivo) y shocks climáticos/Vaca Muerta ($\varepsilon_t^{\text{agro}}$), insensible a la tasa de interés en pesos y al salario local.
-- Sector Doméstico/No Transable ($\hat{y}_t^{\text{dom}}$): Sensible a la tasa real ($-\alpha_r \hat{r}_t$), al impulso fiscal ($\alpha_f \hat{fisc}_t$) y contractivo en el corto plazo ante saltos cambiarios (licuación de ingreso disponible urbano).
-- Acumulación de Reservas ($\hat{res}_t = \Delta \text{NFA}_t$): Cierre explícito de Balanza de Pagos con elasticidad ingreso de importaciones $\varepsilon_{M,Y} > 1.8$ sobre la absorción doméstica, reduciendo endógenamente el EMBI cuando acumula RIN.
+- **Sector Primario Exportador ($\hat{y}_t^{\text{prim}}$):** Impulsado por Términos de Intercambio ($\hat{tot}_t$), competitividad cambiaria rezagada ($\hat{q}_{t-1}$, rezago biológico/extractivo) y shocks climáticos/Vaca Muerta ($\varepsilon_t^{\text{agro}}$), insensible a la tasa de interés local.
+- **Sector Doméstico/No Transable ($\hat{y}_t^{\text{dom}}$):** Sensible a la tasa real ($-\alpha_r \hat{r}_t$), al impulso fiscal ($\alpha_f \hat{fisc}_t$) y contractivo en el corto plazo ante saltos cambiarios (licuación de ingreso disponible urbano).
+- **Cierre Externo:** Balanza de pagos con elasticidad importadora $\varepsilon_{M,Y} > 1.8$, transmitiendo reservas a prima de riesgo soberano.
 
-### Modelo 3: TANK-AR (Two-Agent New Keynesian con Hoja de Balance y Trabajadores Informales)
-- Agentes Hand-to-Mouth ($\lambda \in [0.35, 0.55]$): Consumen exactamente su ingreso laboral corriente ($\hat{c}_t^H = \hat{w}_t + \hat{y}_t$).
-- Agentes Ricardianos ($1-\lambda$): Suavizan consumo vía ecuación de Euler intertemporal y arbitran entre pesos y activos dolarizados según la brecha cambiaria ($\hat{b}_t$).
-- Canal de Devaluación Contractiva (Díaz-Alejandro / Krugman-Taylor): Una aceleración del crawl o salto devaluatorio ($\Delta \hat{q}_t > 0$) licúa el salario real de corto plazo ($\hat{w}_t = \rho_w \hat{w}_{t-1} - \theta_w \Delta \hat{q}_t + \gamma_w \hat{y}_t - \theta_\pi \Delta \hat{\pi}_t + \varepsilon_t^w$), deprimiendo el consumo de los agentes Hand-to-Mouth con elasticidad proporcional a $\lambda$ y sumando efecto hoja de balance.
+### Modelo 3: TANK-AR (Two-Agent New Keynesian con Fricciones Financieras)
+- **Hogares Hand-to-Mouth ($\lambda \in [0.35, 0.55]$):** Consumen íntegramente su ingreso laboral corriente ($\hat{c}_t^H = \hat{w}_t + \hat{y}_t$).
+- **Hogares Ricardianos ($1-\lambda$):** Suavizan consumo intertemporalmente mediante ecuación de Euler y arbitran portafolios en pesos y dólares.
+- **Canal Díaz-Alejandro:** La devaluación nominal/real licúa el salario real inmediato, provocando una contracción transitoria del consumo agregado proporcional a $\lambda$.
+- **Phillips TANK:** Rigideces Calvo con costo marginal dependiente de salarios e insumos importados.
 
-### Modelo 4: HANK-LITE-AR (Heterogeneidad de Liquidez y Portafolio Bimonetario en Espacio de Estados)
-Aproximación lineal en espacio de estados inspirada en Auclert et al. (2021):
-- Añade la variable de estado de Liquidez Real en Pesos ($\hat{m}_t$) y Dolarización de Portafolio / Brecha ($\hat{b}_t$).
-- Propensión Marginal a Consumir (MPC) elevada sobre transferencias fiscales y saldos reales; un salto cambiario licúa saldos reales en pesos ($\hat{m}_t$) y contrae el gasto privado.
-- Pass-through cambiario dependiente del régimen de brecha: la inflación núcleo responde tanto al crawl oficial como a la variación de la brecha cambiaria ($\kappa_b \Delta \hat{b}_t$) con inercia $\beta_{\text{lag}} \ge 0.45$.
+### Modelo 4: HANK-LITE-AR (Heterogeneidad de Liquidez y Bimonetarismo)
+- Espacio de estados extendido que incorpora Saldos Reales en Pesos ($\hat{m}_t$) y Dolarización de Portafolios / Brecha ($\hat{b}_t$).
+- Propensión Marginal a Consumir (MPC) asimétrica según liquidez; la devaluación licúa los activos líquidos nominales domésticos.
+- Pass-through dual: la inflación responde tanto al tipo de cambio oficial como a la brecha financiera ($\kappa_b \Delta \hat{b}_t$).
 
-### Modelo 5: PK-SFC-AR (Poskeynesiano / Estructuralista Latinoamericano de Puja Distributiva)
-- Inflación por Conflicto Distributivo y Costos (Kalecki / Pazos / Frenkel):
-  $$\pi_t = \beta_{\text{lead}}^{\text{pk}} \mathbb{E}_t[\pi_{t+1}] + \psi_1 \pi_{t-1} + \psi_2 \Delta e_t^{\text{pond}} + \psi_3 \pi_t^{\text{reg}} + \psi_4 (\hat{w}_t^{\text{target}} - \nu_w \hat{w}_{t-1}) + \varepsilon_t^\pi$$
-  con inercia indexatoria $\psi_1 \ge 0.45$ y expectativas forward-looking acotadas ($\beta_{\text{lead}}^{\text{pk}} \le 0.15$).
-- Curva de Puja Salarial Estabilizada (Stock-Flow Consistent): Paritarias escalonadas con recomposición parcial hacia la meta sindical $\hat{w}_t^{\text{target}} = \gamma_w \hat{y}_t$ ($\hat{w}_t = (1-\chi_w)\hat{w}_{t-1} + \gamma_w \hat{y}_t - \theta_w \Delta \hat{q}_t - \theta_\pi \Delta \hat{\pi}_t + \varepsilon_t^w$, $\chi_w \in (0, 1)$), evitando raíces unitarias o espirales explosivas.
-- Demanda Wage-Led vs. Cierre Externo Stop-and-Go (Braun-Joy / Canitrot): La expansión interna y salarial impulsa el PIB pero drena reservas con elasticidad importadora $\varepsilon_{M,Y} > 1.8$, induciendo depreciación real correctiva estabilizadora ($\hat{q}_t$) que recompone el balance externo con estabilidad espectral de Lyapunov ($\rho(P) < 1, \Sigma_z \succeq 0$).
+### Modelo 5: PK-SFC-AR (Poskeynesiano / Conflicto Distributivo Kaleckiano)
+*(Actualmente congelado por decisión metodológica para priorizar la triada estándar mainstream)*.
+- Precios determinados por mark-up sobre costos laborales unitarios e insumos transables.
+- Puja distributiva explícita entre meta sindical y margen empresarial.
+- Criterio de estabilidad: Lyapunov espectral ($\rho(P) < 1$).
 
-## 4. Módulo de Torneo de Modelos y Combinación Óptima (Pestaña 6)
-Ejecuta simultáneamente el Backtesting Fuera de Muestra (ej. corte en 2024Q1) sobre los 5 modelos seleccionados y calcula:
-1. Tabla comparativa de RMSE, MAE, U de Theil y Log-Marginal Likelihood (Laplace/Harmonic Mean) por variable para cada escuela económica.
-2. Gráfico superpuesto ("Consenso vs. Escuelas"): muestra el dato real, las trayectorias proyectadas por cada escuela y el "Pronóstico Combinado BMA" ponderado por la inversa del MSE de backtesting.
+---
 
-## 5. Diagnóstico Espectral y Stress-Testing Estandarizado (`core/diagnostics.py`)
-1. **`check_stability(model)`:** Verifica formalmente autovalores del lápiz generalizado QZ y de la matriz de transición $P$: condición de punto de silla de **Blanchard-Kahn** para modelos DSGE (M1–M4) y **estabilidad espectral de Lyapunov** ($\rho(P) < 1$ y covarianza estacionaria definida positiva $\Sigma_z$) para el modelo Poskeynesiano SFC (M5), auditando además el cumplimiento de las cotas empíricas argentinas ($\beta_{\text{lag}}, \psi_1 \ge 0.45$; $\varepsilon_{M,Y} > 1.8$).
-2. **`run_stress_tests(model)`:** Ejecuta 3 shocks estructurales estandarizados a 8 trimestres y evalúa la consistencia teórica (`PASS` / `FAIL`):
-   - **Shock 1 — Salto cambiario / crawl (`+10%`):** Verifica caída inicial del salario real (`w_real`) y contracción/estancamiento transitorio de la actividad (`y_growth`), capturando el canal Díaz-Alejandro / Krugman-Taylor.
-   - **Shock 2 — Suba de tasa de política monetaria (`+500 pb`):** Verifica transmisión gradual y costo contractivo sobre el nivel de actividad.
-   - **Shock 3 — Expansión de gasto público primario (`+1.5% PIB`):** Verifica impulso de demanda interna acompañado de deterioro en cuenta corriente y caída de reservas internacionales netas (`delta_nfa` / `reservas_usd`).
+## 4. Diagnóstico Clínico de Estabilidad y Frontera Econométrica (`core/diagnostics.py`)
+
+### 4.1 Auditoría de Blanchard-Kahn y Principio de Taylor
+El sistema audita formalmente la matriz de transición del sistema $z_t = P z_{t-1} + Q \varepsilon_t$:
+1. **Condición de Punto de Silla (Blanchard-Kahn 1980):** El número de autovalores fuera del círculo unitario $|\lambda_i| > 1$ en la descomposición QZ debe coincidir exactamente con el número de variables de expectativas racionales (*forward-looking*).
+2. **Principio de Taylor:** En modelos DSGE, una respuesta pasiva a la inflación ($\phi_\pi < 1.0$) induce **indeterminación**, generando equilibrios múltiples y volatilidad autocumplida. La tarjeta interactiva alerta la violación y recomienda calibrar $\phi_\pi \ge 1.20$.
+3. **Radio Espectral $\rho(P)$:** Debe ser estrictamente menor a $1.0$ para evitar explosividad dinámica.
+
+### 4.2 Descomposición y Diagnóstico de Theil Fuera de Muestra (OOS)
+El laboratorio evalúa los pronósticos mediante dos métricas complementarias:
+1. **Theil $U_1$ (Coeficiente de Calidad de Escala):**
+   $$U_1 = \frac{\sqrt{\frac{1}{T}\sum (y_t - \hat{y}_t)^2}}{\sqrt{\frac{1}{T}\sum y_t^2} + \sqrt{\frac{1}{T}\sum \hat{y}_t^2}} \in [0, 1]$$
+   Valores $U_1 < 0.35$ señalan un ajuste macroeconómico satisfactorio.
+2. **Theil $U_2$ (Calidad Relativa vs. Caminata Aleatoria / Random Walk):**
+   $$U_2 = \frac{\sqrt{\frac{1}{T}\sum (y_t - \hat{y}_t)^2}}{\sqrt{\frac{1}{T}\sum (y_t - y_{t-1})^2}}$$
+   - **$U_2 < 1.0$:** El modelo es científicamente informativo y supera al pronóstico ingenuo de persistencia inercial.
+   - **$U_2 \ge 1.0$:** El pronóstico tiene mayor error que asumir que la variable se mantendrá en su último nivel observado. Indica habitualmente desfasaje de nivel (*mean bias*) por anclas descalibradas o shocks sobre-dimensionados.
+
+---
+
+## 5. Delimitación Epistemológica y Criterios de Consistencia
+1. **Autonomía Paradigmática:** Los modelos mainstream (QPM, SOE, TANK, HANK-Lite) respetan microfundamentos de optimización intertemporal, expectativas racionales y restricciones de solvencia.
+2. **Flexibilidad Explícita:** La relajación de supuestos (aprendizaje adaptativo $\omega < 1$, paritarias $\kappa_w > 0$, agentes hand-to-mouth $\lambda > 0$) debe ser **transparente y parametrizable en pantalla**, nunca forzada mediante alteraciones no documentadas en el código del solver.
+3. **Reproducibilidad:** Cada corrida produce las matrices exactas de Klein ($F, G, H, M$) y permite replicar idénticamente las trayectorias de simulación mediante exportación estandarizada en JSON.

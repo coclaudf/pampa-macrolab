@@ -1,29 +1,30 @@
-# 🏛️ PAMPA-MacroLab v3.0
+# 🏛️ PAMPA-MacroLab v3.3
 ### Plataforma Cuantitativa de Simulación, Proyección y Experimentación Macroeconómica Comparada para la República Argentina
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/frontend-Streamlit%20v1.30+-FF4B4B.svg)](https://streamlit.io/)
 [![Klein QZ Solvers](https://img.shields.io/badge/solver-Klein%20(2000)%20QZ-success.svg)]()
-[![Tests](https://img.shields.io/badge/unit%20tests-19%2F19%20passing-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/unit%20tests-23%2F23%20passing-brightgreen.svg)]()
 
 ---
 
-## 📖 MANUAL DE USUARIO COMPLETO
+## 📚 DOCUMENTACIÓN MAESTRA DEL PROYECTO
 > [!IMPORTANT]
-> Para consultar la guía exhaustiva y pedagógica con explicación de todas las funciones, utilidades, parámetros económicos y tutoriales paso a paso, consulta el archivo:
-> 👉 **[MANUAL_DE_USUARIO.md](MANUAL_DE_USUARIO.md)**
+> - 🤖 **Para Agentes de IA y Desarrolladores:** 👉 **[AGENT_HANDOFF.md](AGENT_HANDOFF.md)** (Manual exhaustivo de continuidad técnica, historia del sistema, protocolo operativo y hoja de ruta).
+> - 📐 **Especificación Matemática y Epistemológica:** 👉 **[SPEC_TEORICA_AR.md](SPEC_TEORICA_AR.md)** (Matrices en espacio de estados, identidad de devaluación nominal, espiral de paritarias y aprendizaje adaptativo).
+> - 📖 **Manual de Usuario Completo para Economistas:** 👉 **[MANUAL_DE_USUARIO.md](MANUAL_DE_USUARIO.md)** (Guía interactiva de interfaz, tutoriales y uso del laboratorio en Streamlit).
 
 ---
 
 ## 🎯 ¿Qué es PAMPA-MacroLab?
-**PAMPA-MacroLab v3.0** es un entorno interactivo y cuantitativo diseñado para contrastar, proyectar y experimentar con las principales corrientes de la teoría macroeconómica aplicadas a la estructura específica de la República Argentina (inflación crónica, bimonetarismo, restricciones de balance de pagos, pasivos del BCRA e histéresis salarial).
+**PAMPA-MacroLab v3.3** es un entorno interactivo y cuantitativo de vanguardia diseñado para contrastar, proyectar y experimentar con las principales corrientes de la teoría macroeconómica aplicadas a la estructura específica de la República Argentina (inflación crónica, bimonetarismo, restricciones de balance de pagos, pasivos del BCRA e histéresis salarial).
 
-En lugar de imponer un único dogma, la plataforma formaliza **5 escuelas macroeconómicas rivales** bajo un contrato estricto de medición común sobre las 6 variables macroeconómicas clave de la economía argentina:
-1. **`PK_SFC` (Estructuralista / Post-Keynesiana):** Conflicto distributivo, devaluación contractiva (Díaz-Alejandro 1963) e inercia salarial (Frenkel 1983).
-2. **`NC_RBC` (Neoclásica de Ciclos Reales):** Precios flexibles, shocks de productividad total de los factores y equivalencia ricardiana.
-3. **`NK_DSGE` (Nuevo Keynesiana TANK):** Rigideces de precios con 42% de hogares *Hand-to-Mouth* sin acceso al crédito (Galí et al. 2007).
-4. **`MON_VAR` (Ortodoxa Monetarista):** Enfoque cuantitativo del dinero con balance de pasivos remunerados del BCRA (LEFI/pases).
-5. **`SE_QPM` (Semi-Estructural QPM):** Modelo de proyección trimestral estándar de bancos centrales (gap del producto, curva de Phillips y regla de Taylor).
+En lugar de imponer un único dogma, la plataforma formaliza **las escuelas macroeconómicas** bajo un contrato estricto de medición común sobre las 6 variables macroeconómicas clave de la economía argentina:
+1. **`QPM_AR` (Semi-Estructural QPM Estándar BCRA/FMI):** Proyección con IS abierta, Phillips con segunda vuelta paritaria, regla de Taylor e UIP ajustada por riesgo.
+2. **`SOE_MULTI` (Economía Pequeña Abierta 3 Sectores):** Dualidad sector primario exportador (Agro/Vaca Muerta) vs. sector doméstico no transable.
+3. **`TANK_AR` (Two-Agent New Keynesian):** Microfundamentado con 45% de hogares *Hand-to-Mouth* sin acceso al crédito (canal Díaz-Alejandro de devaluación contractiva).
+4. **`HANK_LITE` (Heterogeneidad de Liquidez y Bimonetarismo):** Dinámica de saldos reales en pesos y dolarización de portafolios / brecha financiera.
+5. **`PK_SFC` (Estructuralista Post-Keynesiano):** Puja distributiva y conflicto de costos (mantenido temporalmente congelado por metodología).
 
 ---
 
@@ -68,12 +69,12 @@ pampa-macrolab/
 │   ├── bayesian.py             # Estimación MAP y algoritmo Metropolis-Hastings
 │   └── catalog.py              # Catálogo de parámetros, priors y steady-states
 │
-├── models/                     # Las 5 escuelas macroeconómicas
-│   ├── m1_qpm.py               # Semi-Estructural QPM
-│   ├── m2_rbc.py               # Neoclásico de Ciclos Reales
-│   ├── m3_tank.py              # Nuevo Keynesiano con Hogares TANK
-│   ├── m4_monetarista.py       # Monetarista con Pasivos Remunerados del BCRA
-│   └── m5_pk_sfc.py            # Estructuralista Post-Keynesiano Stock-Flujo
+├── models/                     # Las escuelas macroeconómicas
+│   ├── m1_qpm.py               # Semi-Estructural QPM (Estándar BCRA/FMI)
+│   ├── m2_soe_multisector.py   # Economía Pequeña Abierta 3 Sectores
+│   ├── m3_tank.py              # Nuevo Keynesiano TANK (Hogares Hand-to-Mouth)
+│   ├── m4_hank_lite.py         # Heterogeneidad de Liquidez y Bimonetarismo
+│   └── m5_pk_sfc_kalecki.py    # Post-Keynesiano Kaleckiano (Congelado)
 │
 ├── data/                       # Series estadísticas y datasets
 │   ├── dataset_maestro_ar.csv  # 15 series macroeconómicas oficiales (2020Q1–2026Q3)
@@ -81,6 +82,7 @@ pampa-macrolab/
 │
 ├── docs/                       # Documentación teórica y reportes
 │   ├── theory/                 # Microfundamentos y notas de calibración
+│   ├── INFORME_AUDITORIA_INDEPENDIENTE.md # Dictamen integral Red Team
 │   └── calibration_report.md   # Reporte de calibración supervisada 2024-2026
 │
 ├── scripts/                    # Scripts de calibración y exportación
@@ -88,7 +90,7 @@ pampa-macrolab/
 │   └── export_audit_pack.py    # Generador de auditoría integral en Excel
 │
 └── tests/                      # Suite de tests unitarios
-    └── test_macrolab_v3.py     # 19 pruebas de consistencia matemática y empírica
+    └── test_macrolab_v3.py     # 23 pruebas de consistencia matemática y empírica
 ```
 
 ---
@@ -96,9 +98,9 @@ pampa-macrolab/
 ## 🧪 Ejecución de Tests Unitarios
 Para auditar la consistencia matemática, el cumplimiento del contrato Klein y la robustez de las proyecciones:
 ```bash
-python -m unittest discover -s tests -v
+pytest tests/test_macrolab_v3.py -v
 ```
-Todos los 19 tests deben reportar `OK`.
+Todos los 23 tests deben reportar `PASSED`.
 
 ---
 
