@@ -279,13 +279,13 @@ def generate_scenario_executive_report(
             f"- **Mayor Sensibilidad Inflacionaria:** `{max_pi_m}` con **{school_pi_diff[max_pi_m]:+.2f} pp** de salto en inflación en `{q1}`, debido a su mayor velocidad de propagación de costos.",
             f"- **Menor Sensibilidad Inflacionaria:** `{min_pi_m}` con **{school_pi_diff[min_pi_m]:+.2f} pp**, anclada por expectativas racionales y credibilidad de regla monetaria.",
             f"- **Mayor Impacto Contractivo en PIB:** `{min_y_m}` con **{school_y_diff[min_y_m]:+.2f} pp** en `{q1}`, reflejando la vulnerabilidad del consumo bajo agentes con restricción de liquidez (*Hand-to-Mouth* en `TANK_AR`).",
-            f"- **Mayor Resiliencia de Actividad:** `{max_y_m}` con **{school_y_diff[max_y_m]:+.2f} pp**, impulsada por la respuesta exportadora transable (`SOE_MULTI`).",
+            f"- **Mayor Resiliencia de Actividad:** `{max_y_m}` con **{school_y_diff[max_y_m]:+.2f} pp**, exhibiendo menor sensibilidad contractiva inmediata.",
         ])
 
     lines.extend([
         "",
         "#### 3. Dictamen y Conclusión para el Tomador de Decisiones",
-        f"La simulación confirma que una intervención discrecional de estas características genera un trade-off clásico: una ganancia de competitividad real inicial ({drer_q1:+.1f} puntos en TCR) y alivio en reservas (+{dnfa_q1:.2f} USD bn) a costa de un costo nominal transitorio (+{dpi_q1:+.1f} pp en inflación) y una merma en la demanda doméstica ({dy_q1:+.1f} pp en PIB). "
+        f"La simulación confirma que una intervención discrecional de estas características genera un trade-off clásico: una ganancia de competitividad real inicial ({drer_q1:+.1f} puntos en TCR) y alivio en reservas (+{dnfa_q1:.2f} USD bn) a costa de un costo nominal transitorio ({dpi_q1:+.1f} pp en inflación) y una merma en la demanda doméstica ({dy_q1:+.1f} pp en PIB). "
         "Para contener los efectos de segunda ronda sobre salarios y márgenes, el realineamiento cambiario requiere estar coordinado con disciplina fiscal estricta y anclaje de expectativas.",
     ])
 
