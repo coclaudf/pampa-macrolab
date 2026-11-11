@@ -2418,6 +2418,11 @@ with tabs[3]:
                     key="cf_sh_e_in",
                     help="Salto Cambiario Nominal Oficial (ej. +18% propuesto por consultoras). El modelo deduce endógenamente el pass-through y el TCR residual.",
                 )
+                if abs(cf_e) > 1e-4:
+                    _mag_e = abs(cf_e)
+                    _pt_e = 0.35 if _mag_e <= 20.0 else min(0.72, 0.35 + 0.004 * (_mag_e - 20.0))
+                    _q_res = (1.0 - _pt_e) * cf_e
+                    st.caption(f"ℹ️ **Pass-Through:** `{_pt_e*100:.1f}%` $\\rightarrow$ **ΔTCR:** `{_q_res:+.1f} pp` (*Calvo & Reinhart 2002*).")
             with c_sh1:
                 cf_q = st.number_input(
                     "Shock TCR real (pp) (eps_q):",

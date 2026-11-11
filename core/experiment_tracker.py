@@ -242,9 +242,32 @@ def generate_scenario_executive_report(
         f"- **Actividad Económica (`y_growth`):** La variación interanual del PIB en `{q1}` exhibe un desvío de **{dy_q1:+.2f} pp** (crecimiento proyectado: **{y_q1:+.1f}%**), con una contracción máxima de **{min_dy:+.2f} pp**. Este efecto contractivo de corto plazo valida el canal Díaz-Alejandro de absorción salarial en economías bimonetarias.",
         f"- **Salario Real (`w_real`):** Registra una variación de **{dw_q1:+.2f} pp** en `{q1}` (nivel proyectado: **{w_q1:+.1f}%**), evidenciando la licuación inicial por sorpresa de precios antes de la reapertura de paritarias e indexación.",
         f"- **Sector Externo y Competitividad:** El Tipo de Cambio Real Bilateral (`rer`) se desplaza **{drer_q1:+.2f} puntos** (índice en **{rer_q1:.1f}**), mientras que el flujo de Reservas Internacionales Netas (`delta_nfa`) responde con un desvío de **{dnfa_q1:+.2f} USD bn** (flujo proyectado: **+{nfa_q1:.2f} USD bn**) y la brecha financiera (`brecha`) varía en **{dbrecha_q1:+.2f} pp** (brecha resultante: **{brecha_q1:.1f} pp**).",
+    ]
+
+    # Blanqueo explícito y transparente de descomposición cambiaria nominal si eps_e está activo
+    fx_nominal_notes = []
+    if custom_shocks:
+        for stp, sh_dict in sorted(custom_shocks.items()):
+            if "eps_e" in sh_dict and abs(sh_dict["eps_e"]) > 1e-4:
+                val_e = float(sh_dict["eps_e"])
+                mag_e = abs(val_e)
+                pt_e = 0.35 if mag_e <= 20.0 else min(0.72, 0.35 + 0.004 * (mag_e - 20.0))
+                q_e = (1.0 - pt_e) * val_e
+                pi_e = pt_e * 0.45 * val_e
+                q_lbl = quarters[stp] if stp < len(quarters) else f"T+{stp+1}"
+                fx_nominal_notes.append(
+                    f"  - **{q_lbl}:** Salto nominal $\\Delta e = {val_e:+.1f}\\%$ $\\rightarrow$ Pass-Through implícito aplicado: **{pt_e*100:.1f}%** "
+                    f"(Fundamentación: *Calvo & Reinhart 2002; Burstein, Eichenbaum & Rebelo 2005* para saltos discretos). "
+                    f"Descompone en shock de competitividad real $\\Delta q = {q_e:+.1f}\\text{{ pp}}$ e impulso directo en curva de costos $\\Delta \\pi_{{costos}} = {pi_e:+.1f}\\text{{ pp}}$."
+                )
+    if fx_nominal_notes:
+        lines.append("- **Mecanismo de Descomposición de Devaluación Oficial (`eps_e`):**")
+        lines.extend(fx_nominal_notes)
+
+    lines.extend([
         "",
         "#### 2. Dispersión Estructural entre las 5 Escuelas Macroeconómicas",
-    ]
+    ])
 
     if school_pi_diff:
         max_pi_m = max(school_pi_diff, key=school_pi_diff.get)
