@@ -4,7 +4,7 @@ para PAMPA-MacroLab v3.0 (2020Q1 - 2026Q3), compatible con planillas legacy v2.1
 """
 
 import os
-from typing import Dict, List
+from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
@@ -109,12 +109,21 @@ def next_quarters(last_quarter: str, horizon: int) -> List[str]:
     return out
 
 
-def generate_master_dataset_ar() -> pd.DataFrame:
+def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
     """
-    Genera el dataset maestro de 15 series trimestrales calibrado con la historia
+    Genera o carga el dataset maestro de 15 series trimestrales calibrado con la historia
     macroeconómica argentina 2020Q1 - 2026Q3 (27 trimestres), anclado en 2026Q3.
     Mantiene consistencia contable multisectorial (omega_prim = 0.22) y de IPC (0.80 núcleo + 0.20 regulados).
     """
+    default_csv = csv_path or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "dataset_maestro_ar.csv")
+    if os.path.exists(default_csv):
+        try:
+            df = pd.read_csv(default_csv)
+            if list(df.columns) == MASTER_COLUMNS and len(df) >= 20:
+                return df
+        except Exception:
+            pass
+
     quarters = [
         f"{y}Q{q}"
         for y in range(2020, 2027)
