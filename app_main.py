@@ -2429,19 +2429,21 @@ with tabs[3]:
                 )
             with c_sh2:
                 cf_i = st.number_input(
-                    "Tasa BCRA (eps_i pb/%):",
-                    -30.0, 50.0,
+                    "Tasa BCRA (eps_i pp):",
+                    -100.0, 100.0,
                     value=float(st.session_state.get("cf_sh_i_in", 0.0)),
                     step=0.5,
                     key="cf_sh_i_in",
+                    help="Variación en puntos porcentuales de la Tasa de Política Monetaria. Ej: -33.0 representa una baja de 33 puntos (3.300 pb).",
                 )
             with c_sh3:
                 cf_fisc = st.number_input(
-                    "Gasto Fiscal (eps_fisc % PIB):",
-                    -15.0, 15.0,
+                    "Impulso Fiscal (+Gasto / -Ajuste % PIB):",
+                    -25.0, 25.0,
                     value=float(st.session_state.get("cf_sh_fisc_in", 0.0)),
                     step=0.5,
                     key="cf_sh_fisc_in",
+                    help="Impulso de gasto primario. Positivo (+) = mayor déficit/gasto; Negativo (-) = ajuste fiscal / superávit.",
                 )
             with c_sh4:
                 cf_tot = st.number_input(
