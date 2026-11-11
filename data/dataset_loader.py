@@ -337,7 +337,7 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame) -> pd.DataFrame:
             ]
 
     for col in NUMERIC_OBS_COLUMNS:
-        df[col] = pd.to_numeric(df[col], errors="coerce").interpolate().bfill().ffill()
+        df[col] = pd.to_numeric(df[col], errors="coerce")
 
     return df[MASTER_COLUMNS]
 

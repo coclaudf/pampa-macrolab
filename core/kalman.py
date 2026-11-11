@@ -57,8 +57,13 @@ def run_kalman_filter(
     T_obs = Y_obs.shape[0]
     Q_state = Q @ Sigma_eps @ Q.T
 
-    # Inicialización de estado latente por pseudoinversa mínima norma sobre t=0
-    z_init = np.linalg.pinv(Z) @ (Y_obs[0, :] - D)
+    # Inicialización de estado latente por pseudoinversa mínima norma sobre t=0 con observables válidas
+    valid_0 = np.isfinite(Y_obs[0, :]) if T_obs > 0 else np.zeros(m, dtype=bool)
+    if np.any(valid_0):
+        z_init = np.linalg.pinv(Z[valid_0, :]) @ (Y_obs[0, valid_0] - D[valid_0])
+    else:
+        z_init = np.zeros(n)
+
     if "r_real" in model.state_names and "i_nom" in model.state_names and "pi" in model.state_names:
         idx_r = model.state_index("r_real")
         idx_i = model.state_index("i_nom")
@@ -78,32 +83,47 @@ def run_kalman_filter(
     log_lik = 0.0
     obs_log_lik = np.zeros(m)
     burn_t = min(2, max(0, T_obs - 4))
-    const_2pi = m * np.log(2.0 * np.pi)
 
     for t in range(T_obs):
         z_pred = z_init if t == 0 else P @ z_filt[t - 1, :]
         P_pred = P @ P_cov @ P.T + Q_state
+        P_pred = 0.5 * (P_pred + P_pred.T)
 
         y_hat_t = D + Z @ z_pred
         y_pred_hist[t, :] = y_hat_t
-        innov = Y_obs[t, :] - y_hat_t
-        S_cov = Z @ P_pred @ Z.T + R_meas + 1e-5 * np.eye(m)
 
-        sign, logdet = np.linalg.slogdet(S_cov)
-        if sign <= 0 or not np.isfinite(logdet):
-            return {"valid": False, "log_lik": -1e10}
+        valid_t = np.isfinite(Y_obs[t, :])
+        m_t = int(np.sum(valid_t))
 
-        S_inv = np.linalg.pinv(S_cov)
-        if t >= burn_t:
-            quad_form = float(innov.T @ S_inv @ innov)
-            log_lik += -0.5 * (const_2pi + float(logdet) + quad_form)
-            s_diag = np.maximum(np.diag(S_cov), 1e-6)
-            obs_log_lik += -0.5 * (np.log(2.0 * np.pi) + np.log(s_diag) + (innov ** 2) / s_diag)
+        if m_t > 0:
+            Z_t = Z[valid_t, :]
+            D_t = D[valid_t]
+            R_t = R_meas[np.ix_(valid_t, valid_t)]
+            innov_t = Y_obs[t, valid_t] - (D_t + Z_t @ z_pred)
+            S_t = Z_t @ P_pred @ Z_t.T + R_t + 1e-5 * np.eye(m_t)
 
-        K_gain = P_pred @ Z.T @ S_inv
-        z_curr = z_pred + K_gain @ innov
-        P_cov = (np.eye(n) - K_gain @ Z) @ P_pred
-        P_cov = 0.5 * (P_cov + P_cov.T)
+            sign, logdet = np.linalg.slogdet(S_t)
+            if sign <= 0 or not np.isfinite(logdet):
+                return {"valid": False, "log_lik": -1e10}
+
+            S_inv = np.linalg.pinv(S_t)
+            if t >= burn_t:
+                quad_form = float(innov_t.T @ S_inv @ innov_t)
+                const_2pi_t = m_t * np.log(2.0 * np.pi)
+                log_lik += -0.5 * (const_2pi_t + float(logdet) + quad_form)
+                s_diag = np.maximum(np.diag(S_t), 1e-6)
+                valid_idx = np.where(valid_t)[0]
+                obs_log_lik[valid_idx] += -0.5 * (np.log(2.0 * np.pi) + np.log(s_diag) + (innov_t ** 2) / s_diag)
+
+            K_gain = P_pred @ Z_t.T @ S_inv
+            z_curr = z_pred + K_gain @ innov_t
+            I_KZ = np.eye(n) - K_gain @ Z_t
+            P_cov = I_KZ @ P_pred @ I_KZ.T + K_gain @ R_t @ K_gain.T
+            P_cov = 0.5 * (P_cov + P_cov.T)
+        else:
+            # Sin observables en t: pura proyección del modelo
+            z_curr = z_pred
+            P_cov = P_pred
 
         z_filt[t, :] = z_curr
         P_filt[t, :, :] = P_cov

@@ -113,6 +113,7 @@ def compute_theil_decomposition(
             "rmse": np.nan,
             "nrmse": np.nan,
             "theil_u": np.nan,
+            "theil_u2": np.nan,
             "bias_prop": np.nan,
             "var_prop": np.nan,
             "cov_prop": np.nan,
@@ -695,6 +696,11 @@ class BacktestEngine:
             ss_t["reservas_var_eq"] = float(res_tr[idx])
             anchors_window.append(ss_t)
 
+        target_len = eff_e - eff_s + 2
+        while len(anchors_window) < target_len:
+            last_ss = anchors_window[-1].copy() if anchors_window else ss_base.copy()
+            anchors_window.append(last_ss)
+
         return anchors_window
 
     def build_observed_key_dataframe(self) -> pd.DataFrame:
@@ -749,7 +755,9 @@ class BacktestEngine:
         nat_present = np.array([nat for nat, keep in zip(is_nat_ref, present_mask) if keep], dtype=bool)
         Y_all = self.df_window[ext_cols_present].to_numpy(dtype=float)
 
-        obs_stds = np.maximum(np.nanstd(Y_all, axis=0), 0.5)
+        stds_raw = np.nanstd(Y_all, axis=0)
+        stds_raw = np.where(np.isfinite(stds_raw), stds_raw, 1.0)
+        obs_stds = np.maximum(stds_raw, 0.5)
         if model.code == "TANK_AR":
             d_om = float(p_m.get("omega_index", 0.55)) - 0.55
             d_pt = float(p_m.get("kappa_q", 0.26)) - 0.26
@@ -823,7 +831,7 @@ class BacktestEngine:
                     Rc = np.diag(R_diag_cond[cond_indices][valid_c])
                     v_c = y_c[valid_c] - (Dc + Zc @ z_pred)
                     F_c = Zc @ P_pred @ Zc.T + Rc + np.eye(Zc.shape[0]) * 1e-6
-                    K_c = P_pred @ Zc.T @ np.linalg.inv(F_c)
+                    K_c = P_pred @ Zc.T @ np.linalg.pinv(F_c)
                     z_cond = z_pred + K_c @ v_c
 
             # Proyección limpia y causal de las 6 variables macro clave en t
@@ -844,7 +852,7 @@ class BacktestEngine:
                 v_a = y_t[valid_all] - (Da + Za @ z_prior_next)
                 Ra = np.diag(R_diag_post[valid_all])
                 F_a = Za @ P_prior_next @ Za.T + Ra + np.eye(Za.shape[0]) * 1e-6
-                K_a = P_prior_next @ Za.T @ np.linalg.inv(F_a)
+                K_a = P_prior_next @ Za.T @ np.linalg.pinv(F_a)
                 z_post = z_prior_next + K_a @ v_a
                 I_KZ = np.eye(n) - K_a @ Za
                 P_post = I_KZ @ P_prior_next @ I_KZ.T + K_a @ Ra @ K_a.T
@@ -920,12 +928,17 @@ class BacktestEngine:
                     "std_sim": round(m_stats["std_sim"], 3),
                 })
 
-            mean_u = float(np.nanmean(u_vals))
-            mean_nrmse = float(np.nanmean(nrmse_vals))
-            mean_um = float(np.nanmean(um_vals))
-            mean_us = float(np.nanmean(us_vals))
+            finite_u = [v for v in u_vals if np.isfinite(v)]
+            mean_u = float(np.mean(finite_u)) if finite_u else 1.0
+            finite_nrmse = [v for v in nrmse_vals if np.isfinite(v)]
+            mean_nrmse = float(np.mean(finite_nrmse)) if finite_nrmse else 1.0
+            finite_um = [v for v in um_vals if np.isfinite(v)]
+            mean_um = float(np.mean(finite_um)) if finite_um else 0.0
+            finite_us = [v for v in us_vals if np.isfinite(v)]
+            mean_us = float(np.mean(finite_us)) if finite_us else 0.0
             mean_uc = float(max(0.0, 1.0 - mean_um - mean_us))
-            mean_corr = float(np.nanmean(corr_vals))
+            finite_corr = [v for v in corr_vals if np.isfinite(v)]
+            mean_corr = float(np.mean(finite_corr)) if finite_corr else 0.0
             sem_global = classify_backtest_semaphore(mean_u, mean_nrmse)
 
             # Índice sintético de precisión empírica [0, 100]: menor U de Theil y mayor correlación
@@ -1043,7 +1056,9 @@ class BacktestEngine:
         Y_all = self.df_full[ext_cols_present].to_numpy(dtype=float)
 
         # Cero sesgo de anticipación: las desviaciones típicas de observación se computan estrictamente hasta el corte
-        obs_stds = np.maximum(np.nanstd(Y_all[: c_idx + 1], axis=0), 0.5)
+        stds_raw = np.nanstd(Y_all[: c_idx + 1], axis=0)
+        stds_raw = np.where(np.isfinite(stds_raw), stds_raw, 1.0)
+        obs_stds = np.maximum(stds_raw, 0.5)
         nat_mult_post = np.where(nat_present, 0.06, 0.14)
         R_diag_post = (nat_mult_post * obs_stds) ** 2
 
@@ -1089,7 +1104,7 @@ class BacktestEngine:
                 v_a = y_t[valid_all] - (Da + Za @ z_prior_next)
                 Ra = np.diag(R_diag_post[valid_all])
                 F_a = Za @ P_prior_next @ Za.T + Ra + np.eye(Za.shape[0]) * 1e-6
-                K_a = P_prior_next @ Za.T @ np.linalg.inv(F_a)
+                K_a = P_prior_next @ Za.T @ np.linalg.pinv(F_a)
                 z_post = z_prior_next + K_a @ v_a
                 I_KZ = np.eye(n) - K_a @ Za
                 P_post = I_KZ @ P_prior_next @ I_KZ.T + K_a @ Ra @ K_a.T
@@ -1213,22 +1228,27 @@ class BacktestEngine:
                 obs_col = spec["obs_col"]
                 y_obs = self.df_full.loc[eval_indices, obs_col].to_numpy(dtype=float)
                 y_sim = sim_oos.loc[oos_eval_quarters, k_code].to_numpy(dtype=float)
-                y_cutoff = float(self.df_full.loc[c_idx, obs_col])
+                y_cutoff_raw = self.df_full.loc[c_idx, obs_col]
+                y_cutoff = float(y_cutoff_raw) if pd.notna(y_cutoff_raw) else np.nan
 
                 d_obs = np.empty(H_eval)
                 d_sim = np.empty(H_eval)
-                d_obs[0] = y_obs[0] - y_cutoff
-                d_sim[0] = y_sim[0] - y_cutoff
+                d_obs[0] = (y_obs[0] - y_cutoff) if np.isfinite(y_cutoff) else np.nan
+                d_sim[0] = (y_sim[0] - y_cutoff) if np.isfinite(y_cutoff) else 0.0
                 if H_eval > 1:
                     d_obs[1:] = np.diff(y_obs)
                     d_sim[1:] = np.diff(y_sim)
 
-                hit_k = float(
-                    np.mean(
-                        (d_obs * d_sim > 0)
-                        | ((np.abs(d_obs) < 1e-4) & (np.abs(d_sim) < 1e-4))
+                valid_diff = np.isfinite(d_obs) & np.isfinite(d_sim)
+                if np.any(valid_diff):
+                    hit_k = float(
+                        np.mean(
+                            (d_obs[valid_diff] * d_sim[valid_diff] > 0)
+                            | ((np.abs(d_obs[valid_diff]) < 1e-4) & (np.abs(d_sim[valid_diff]) < 1e-4))
+                        )
                     )
-                )
+                else:
+                    hit_k = 0.5
                 hits.append(hit_k)
 
                 stats = compute_theil_decomposition(y_obs, y_sim)
@@ -1237,12 +1257,17 @@ class BacktestEngine:
                 nrmses.append(stats["nrmse"])
                 rmses_by_key[k_code] = stats["rmse"]
 
-            mean_theil_u1 = float(np.nanmean(theils_u1))
-            mean_theil_u2 = float(np.nanmean(theils_u2))
-            mean_nrmse = float(np.nanmean(nrmses))
+            finite_u1 = [v for v in theils_u1 if np.isfinite(v)]
+            mean_theil_u1 = float(np.mean(finite_u1)) if finite_u1 else 1.0
+            finite_u2 = [v for v in theils_u2 if np.isfinite(v)]
+            mean_theil_u2 = float(np.mean(finite_u2)) if finite_u2 else 1.0
+            finite_nrm = [v for v in nrmses if np.isfinite(v)]
+            mean_nrmse = float(np.mean(finite_nrm)) if finite_nrm else 1.0
             sem = classify_backtest_semaphore(mean_theil_u1, mean_nrmse, theil_u2=mean_theil_u2)
-            hit_pct = float(np.nanmean(hits)) * 100.0
-            global_rmse = float(np.nanmean(list(rmses_by_key.values())))
+            finite_hits = [v for v in hits if np.isfinite(v)]
+            hit_pct = float(np.mean(finite_hits)) * 100.0 if finite_hits else 50.0
+            finite_rmses = [v for v in rmses_by_key.values() if np.isfinite(v)]
+            global_rmse = float(np.mean(finite_rmses)) if finite_rmses else np.nan
 
             ranking_rows.append({
                 "model_code": model.code,

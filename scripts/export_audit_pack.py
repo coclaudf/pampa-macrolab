@@ -294,7 +294,8 @@ def build_audit_dataframes(
         k_code = sp["key"]
         v_meta = VAR_SHORT_AUDIT[k_code]
         obs_col = v_meta["obs_col"]
-        anchor_val = float(last_anchor_row[obs_col])
+        valid_series = df_h[obs_col].dropna()
+        anchor_val = float(valid_series.iloc[-1]) if not valid_series.empty else float(ss.get(obs_col, 0.0))
 
         for fq in fut_quarters:
             vals_fq = [

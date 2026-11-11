@@ -164,18 +164,28 @@ def run_school_tournament(
             actual_v = df_test[var_col].to_numpy(dtype=float)
             pred_v = fc_bt["df_mean_all"][var_col].to_numpy(dtype=float)
             pred_std = np.maximum(fc_bt["df_std_all"][var_col].to_numpy(dtype=float), 0.25)
-            rw_val = float(df_train[var_col].iloc[-1])
+            train_valid = df_train[var_col].dropna()
+            rw_val = float(train_valid.iloc[-1]) if not train_valid.empty else float(steady_state.get(var_col, 0.0))
 
-            mse_val = float(np.mean((actual_v - pred_v) ** 2))
-            rmse_val = float(np.sqrt(mse_val))
-            mae_val = float(np.mean(np.abs(actual_v - pred_v)))
-            rmse_rw = float(np.sqrt(np.mean((actual_v - rw_val) ** 2)))
-            u_theil = rmse_val / rmse_rw if rmse_rw > 1e-6 else 1.0
+            mask_v = np.isfinite(actual_v) & np.isfinite(pred_v)
+            if np.any(mask_v):
+                mse_val = float(np.mean((actual_v[mask_v] - pred_v[mask_v]) ** 2))
+                rmse_val = float(np.sqrt(mse_val))
+                mae_val = float(np.mean(np.abs(actual_v[mask_v] - pred_v[mask_v])))
+                mask_rw = np.isfinite(actual_v) & np.isfinite(rw_val)
+                rmse_rw = float(np.sqrt(np.mean((actual_v[mask_rw] - rw_val) ** 2))) if np.any(mask_rw) else 1.0
+                u_theil = rmse_val / rmse_rw if rmse_rw > 1e-6 else 1.0
+                mask_ls = mask_v & np.isfinite(pred_std)
+                oos_log_score = float(
+                    np.sum(-0.5 * (np.log(2.0 * np.pi) + 2.0 * np.log(pred_std[mask_ls]) + ((actual_v[mask_ls] - pred_v[mask_ls]) / pred_std[mask_ls]) ** 2))
+                ) if np.any(mask_ls) else 0.0
+            else:
+                mse_val = 1.0
+                rmse_val = 1.0
+                mae_val = 1.0
+                u_theil = 1.0
+                oos_log_score = 0.0
 
-            # Log-Score predictivo fuera de muestra de la variable
-            oos_log_score = float(
-                np.sum(-0.5 * (np.log(2.0 * np.pi) + 2.0 * np.log(pred_std) + ((actual_v - pred_v) / pred_std) ** 2))
-            )
             in_sample_ll = mdd_info["obs_scores"].get(var_col, oos_log_score)
 
             if var_col in COMMON_CORE_OBS:
@@ -236,7 +246,8 @@ def run_school_tournament(
         preds = []
         for c in valid_codes:
             p_v = school_bt[c]["forecast"]["df_mean_all"][col_name].to_numpy(dtype=float)
-            mse_c = float(np.mean((actual_v - p_v) ** 2))
+            mask_c = np.isfinite(actual_v) & np.isfinite(p_v)
+            mse_c = float(np.mean((actual_v[mask_c] - p_v[mask_c]) ** 2)) if np.any(mask_c) else 1.0
             inv_mses.append(1.0 / max(mse_c, 1e-4))
             preds.append(p_v)
         if inv_mses:
@@ -251,12 +262,21 @@ def run_school_tournament(
     for var_col in eval_variables:
         actual_v = df_test[var_col].to_numpy(dtype=float)
         pred_bma = df_bma_bt[var_col].to_numpy(dtype=float)
-        rw_val = float(df_train[var_col].iloc[-1])
-        mse_bma = float(np.mean((actual_v - pred_bma) ** 2))
-        rmse_bma = float(np.sqrt(mse_bma))
-        mae_bma = float(np.mean(np.abs(actual_v - pred_bma)))
-        rmse_rw = float(np.sqrt(np.mean((actual_v - rw_val) ** 2)))
-        u_bma = rmse_bma / rmse_rw if rmse_rw > 1e-6 else 1.0
+        train_valid = df_train[var_col].dropna()
+        rw_val = float(train_valid.iloc[-1]) if not train_valid.empty else float(steady_state.get(var_col, 0.0))
+        mask_bma = np.isfinite(actual_v) & np.isfinite(pred_bma)
+        if np.any(mask_bma):
+            mse_bma = float(np.mean((actual_v[mask_bma] - pred_bma[mask_bma]) ** 2))
+            rmse_bma = float(np.sqrt(mse_bma))
+            mae_bma = float(np.mean(np.abs(actual_v[mask_bma] - pred_bma[mask_bma])))
+            mask_rw = np.isfinite(actual_v) & np.isfinite(rw_val)
+            rmse_rw = float(np.sqrt(np.mean((actual_v[mask_rw] - rw_val) ** 2))) if np.any(mask_rw) else 1.0
+            u_bma = rmse_bma / rmse_rw if rmse_rw > 1e-6 else 1.0
+        else:
+            mse_bma = 1.0
+            rmse_bma = 1.0
+            mae_bma = 1.0
+            u_bma = 1.0
         bma_metric_rows.append({
             "model_code": "BMA_COMBINED",
             "Escuela Económica": "⭐ Pronóstico Combinado BMA (Inv-MSE)",

@@ -36,6 +36,7 @@ from core import (
 )
 from data import (
     MASTER_COLUMNS,
+    NUMERIC_OBS_COLUMNS,
     load_or_create_master_dataset,
     next_quarters,
     normalize_uploaded_dataset,
@@ -53,7 +54,8 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(len(MASTER_COLUMNS), 15)
         self.assertEqual(str(self.df_master["trimestre"].iloc[0]), "2020Q1")
         self.assertEqual(str(self.df_master["trimestre"].iloc[-1]), "2026Q3")
-        self.assertFalse(self.df_master.isna().any().any())
+        self.assertGreaterEqual(len(self.df_master), 20)
+        self.assertFalse(self.df_master["trimestre"].isna().any())
 
         fut = next_quarters(str(self.df_master["trimestre"].iloc[-1]), 9)
         self.assertEqual(fut[0], "2026Q4")
@@ -410,10 +412,10 @@ class TestPampaMacroLabV3(unittest.TestCase):
             for col_req in ("U_Theil_Global", "RMSE_PIB", "U_Theil_Inflacion", "RMSE_Reservas"):
                 self.assertIn(col_req, df_s1.columns)
 
-            # Hoja 2: Series_Backtest_Historico (27 trimestres 2020Q1-2026Q3 x 6 variables = 162 filas)
+            # Hoja 2: Series_Backtest_Historico (longitud flexible x 6 variables)
             df_s2 = pd.read_excel(xls, sheet_name="Series_Backtest_Historico")
-            self.assertEqual(len(df_s2), 27 * 6)
-            self.assertFalse(df_s2.isna().any().any())
+            self.assertEqual(len(df_s2), len(self.df_master) * 6)
+            self.assertFalse(df_s2[school_cols + ["Consenso_Equiponderado"]].isna().any().any())
             for c_req in ["Fecha", "Variable", "Valor_Observado_Real"] + school_cols:
                 self.assertIn(c_req, df_s2.columns)
 
@@ -545,11 +547,15 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertLessEqual(float(np.max(key_fx["w_real"])), 0.0)
             self.assertGreaterEqual(float(np.min(key_fx["pi_anual"])), 0.0)
 
-            # Verificar reducción real de RMSE frente a calibración base en 2024Q1-2026Q3
+            # Verificar reducción real de RMSE frente a calibración base en 2024Q1-2026Q3 sobre datos observados válidos
             sim_base, _ = bt_2426.simulate_school(school, DEFAULT_PARAMS)
             sim_cal, _ = bt_2426.simulate_school(school, p_cal)
-            rmse_base = float(np.mean([np.sqrt(np.mean((obs_df[c] - sim_base[c]) ** 2)) for c in obs_df.columns]))
-            rmse_cal = float(np.mean([np.sqrt(np.mean((obs_df[c] - sim_cal[c]) ** 2)) for c in obs_df.columns]))
+            def _calc_finite_rmse(y_o: np.ndarray, y_s: np.ndarray) -> float:
+                mask = np.isfinite(y_o) & np.isfinite(y_s)
+                return float(np.sqrt(np.mean((y_o[mask] - y_s[mask]) ** 2))) if np.any(mask) else 0.0
+
+            rmse_base = float(np.mean([_calc_finite_rmse(obs_df[c].to_numpy(dtype=float), sim_base[c].to_numpy(dtype=float)) for c in obs_df.columns]))
+            rmse_cal = float(np.mean([_calc_finite_rmse(obs_df[c].to_numpy(dtype=float), sim_cal[c].to_numpy(dtype=float)) for c in obs_df.columns]))
             self.assertLess(rmse_cal, rmse_base, f"Sin mejora de RMSE en {code}: {rmse_cal:.4f} vs {rmse_base:.4f}")
             self.assertGreater(float(s_info["rmse_reduction_pct"]), 0.0)
 
@@ -749,7 +755,8 @@ class TestPampaMacroLabV3(unittest.TestCase):
             end_quarter="2026Q3",
         )
         self.assertEqual(engine_2020.start_quarter, "2020Q1")
-        self.assertEqual(len(engine_2020.quarters), 27)
+        self.assertEqual(len(engine_2020.quarters), len(self.df_master))
+        self.assertGreaterEqual(len(engine_2020.quarters), 20)
 
         # 5. Verificación de Inclusión de Momentos (mean_obs, mean_sim, std_obs, std_sim)
         df_metrics_2024 = res_2024["df_metrics"]
@@ -1225,6 +1232,74 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertIn(th_fail["status"], ["FAIL", "WARN"])
         self.assertIn("Random Walk", th_fail["headline"])
         self.assertIn("Auto-Calibrar (Kalman)", th_fail["suggested_actions"][0])
+
+    def test_24_nan_handling_and_flexible_sample(self):
+        """
+        Audita el soporte nativo de datos faltantes (NaN) y longitud de muestra flexible:
+        1. Filtro de Kalman exacto con actualización sobre observables finitas y proyección pura cuando hay NaNs.
+        2. Preservación del estado estacionario y anclas adaptativas sin broadcasting errors.
+        3. Cálculo de métricas Theil U, RMSE y acierto direccional sin división por cero.
+        4. Simulación pseudo fuera de muestra sobre series con trimestres incompletos.
+        """
+        from core.backtest import BacktestEngine, compute_theil_decomposition
+
+        # 1. Dataset sintético con NaNs agresivos en los últimos 3 trimestres
+        df_nan = self.df_master.copy()
+        n_rows = len(df_nan)
+        # Últimos 3 trimestres con NaNs en múltiples variables
+        df_nan.loc[df_nan.index[-3:], ["pib_total", "ipc_total", "tcr", "salario_real", "brecha_ccl"]] = np.nan
+        # Último trimestre completamente nulo en todas las variables numéricas
+        df_nan.loc[df_nan.index[-1], NUMERIC_OBS_COLUMNS] = np.nan
+
+        # 2. Kalman Filter con NaNs en observables
+        for school in FIVE_SCHOOLS_LIST:
+            sol = school.solve(DEFAULT_PARAMS)
+            kf = run_kalman_filter(school, sol, df_nan, DEFAULT_PARAMS, STEADY_STATE_DEFAULTS)
+            self.assertTrue(kf["valid"], f"Kalman falló ante NaNs en {school.code}")
+            self.assertTrue(np.isfinite(kf["log_lik"]))
+            self.assertEqual(kf["z_filt"].shape, (n_rows, school.n_states))
+            self.assertTrue(np.all(np.isfinite(kf["z_filt"])), f"z_filt contiene NaNs en {school.code}")
+            self.assertTrue(np.all(np.isfinite(kf["shocks_est"])), f"shocks_est contiene NaNs en {school.code}")
+
+        # 3. BacktestEngine sobre dataset con NaNs
+        engine_nan = BacktestEngine(df_nan, STEADY_STATE_DEFAULTS, "2020Q1", str(df_nan["trimestre"].iloc[-1]))
+        self.assertEqual(len(engine_nan.adaptive_anchors), n_rows + 1)
+        for anc in engine_nan.adaptive_anchors:
+            for k, val in anc.items():
+                self.assertTrue(np.isfinite(val), f"Ancla adaptativa no finita en {k}: {val}")
+
+        bt_res = engine_nan.run(FIVE_SCHOOLS_LIST)
+        self.assertEqual(len(bt_res["df_ranking"]), 5)
+        self.assertEqual(len(bt_res["df_metrics"]), 30)
+        for school_code, sim_df in bt_res["simulated_by_school"].items():
+            self.assertFalse(sim_df.isna().any().any(), f"Simulación contiene NaNs en {school_code}")
+
+        for _, r_rk in bt_res["df_ranking"].iterrows():
+            self.assertTrue(np.isfinite(float(r_rk["U de Theil Medio"])))
+            self.assertTrue(np.isfinite(float(r_rk["RMSE Normalizado Medio"])))
+            self.assertIn(r_rk["Semáforo"], ["🟢 Sólido", "🟡 Aceptable", "🔴 Débil"])
+
+        # 4. Pseudo Out-of-Sample con corte en zona con datos y horizonte en zona con NaNs
+        oos_nan = engine_nan.run_pseudo_out_of_sample(
+            models_list=FIVE_SCHOOLS_LIST,
+            memory_start="2024Q1",
+            cutoff_quarter="2025Q3",
+            horizon=4,
+        )
+        self.assertEqual(len(oos_nan.df_metrics_oos), 5)
+        for _, r_oos in oos_nan.df_metrics_oos.iterrows():
+            self.assertTrue(np.isfinite(float(r_oos["U de Theil OOS"])))
+            self.assertTrue(np.isfinite(float(r_oos["Acierto Dirección (%)"])))
+
+        # 5. Robustez matemática de compute_theil_decomposition
+        res_all_nan = compute_theil_decomposition(np.array([np.nan, np.nan]), np.array([1.0, 2.0]))
+        self.assertTrue(np.isnan(res_all_nan["rmse"]))
+        self.assertTrue(np.isnan(res_all_nan["theil_u"]))
+        self.assertTrue(np.isnan(res_all_nan["theil_u2"]))
+
+        res_single = compute_theil_decomposition(np.array([10.0, np.nan]), np.array([12.0, 15.0]))
+        self.assertEqual(res_single["theil_u2"], 1.0)
+        self.assertAlmostEqual(res_single["rmse"], 2.0)
 
 
 if __name__ == "__main__":
