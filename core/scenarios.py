@@ -136,15 +136,29 @@ def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List
         val_f = float(val)
         if s_code == "eps_e":
             # Devaluación Nominal Oficial: distribuye el impulso entre TCR, costos de reposición y erosión salarial
+            # Aplica regularidad empírica de pass-through cambiario (Calvo & Reinhart 2002; Burstein et al. 2005)
+            # Para saltos moderados (<=20%), pass-through moderado (~35%).
+            # Para megadevaluaciones (>20%), el pass-through se acelera no-linealmente hasta ~72%,
+            # evitando una sobredepreciación real artificial del TCR que distorsione salarios y PIB.
             if "eps_e" in s_map:
                 eps[s_map["eps_e"]] += val_f
             else:
+                mag = abs(val_f)
+                if mag <= 20.0:
+                    pt = 0.35
+                else:
+                    pt = min(0.72, 0.35 + 0.004 * (mag - 20.0))
+
+                q_gain = (1.0 - pt) * val_f
+                pi_cost = pt * 0.45 * val_f
+                w_erosion = -0.25 * (1.0 - pt) * val_f
+
                 if "eps_q" in s_map:
-                    eps[s_map["eps_q"]] += 0.82 * val_f
+                    eps[s_map["eps_q"]] += q_gain
                 if "eps_pi" in s_map:
-                    eps[s_map["eps_pi"]] += 0.22 * val_f
+                    eps[s_map["eps_pi"]] += pi_cost
                 if "eps_w" in s_map:
-                    eps[s_map["eps_w"]] += -0.35 * val_f
+                    eps[s_map["eps_w"]] += w_erosion
         elif s_code in s_map:
             eps[s_map[s_code]] += val_f
         else:
