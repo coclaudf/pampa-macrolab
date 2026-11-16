@@ -57,14 +57,23 @@ from core import (
 )
 from data import (
     MASTER_COLUMNS,
+    MONTHLY_VAR_SPECS,
     NUMERIC_OBS_COLUMNS,
     OBS_LABELS,
     OBS_SHORT_LABELS,
     OBS_UNITS,
+    aggregate_monthly_to_quarterly,
+    disaggregate_quarterly_forecasts_to_monthly,
+    fill_trailing_nans_with_kalman,
     generate_master_dataset_ar,
+    is_monthly_schema,
+    load_extended_quarterly_from_monthly,
+    load_monthly_dataset,
     load_or_create_master_dataset,
     next_quarters,
     normalize_uploaded_dataset,
+    read_raw_monthly_csv,
+    sync_master_from_monthly,
 )
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
 from scripts.calibrate_models import calibrate_all_schools
@@ -82,6 +91,7 @@ st.set_page_config(
 
 WORKSPACE_DIR = "workspace_dsge_ar"
 DATA_MASTER_PATH = os.path.join("data", "dataset_maestro_ar.csv")
+DATA_MONTHLY_PATH = os.path.join("data", "Base_de_datos.csv")
 AUDIT_EXCEL_PATH = os.path.join("data", "audit_macro_pampa.xlsx")
 STATE_V3_FILE = os.path.join(WORKSPACE_DIR, "estado_v3_macrolab.json")
 BAYES_V3_FILE = os.path.join(WORKSPACE_DIR, "estimacion_bayesiana_v3.json")
@@ -465,7 +475,8 @@ def init_v3_state() -> None:
         st.session_state["df_priors"] = default_priors
 
     sync_models_in_memory()
-    st.session_state["df_hist"] = load_or_create_master_dataset(DATA_MASTER_PATH)
+    st.session_state["df_hist"] = load_or_create_master_dataset(DATA_MASTER_PATH, monthly_path=DATA_MONTHLY_PATH)
+    _refresh_monthly_session_state()
 
     if os.path.exists(BAYES_V3_FILE):
         try:
@@ -475,6 +486,28 @@ def init_v3_state() -> None:
             st.session_state["bayes_results_v3"] = None
     else:
         st.session_state["bayes_results_v3"] = None
+
+
+def _refresh_monthly_session_state() -> None:
+    """Carga `data/Base_de_datos.csv` en sesión junto a sus metadatos y trazabilidad contable."""
+    if os.path.exists(DATA_MONTHLY_PATH):
+        try:
+            df_m, meta_m = load_monthly_dataset(DATA_MONTHLY_PATH)
+            start_q = st.session_state.get("history_start_quarter", "2020Q1")
+            _, prov_m, audit_m = aggregate_monthly_to_quarterly(
+                df_m, meta=meta_m, start_quarter=start_q, include_partial_quarter=False
+            )
+            st.session_state["df_monthly"] = df_m
+            st.session_state["monthly_meta"] = meta_m
+            st.session_state["monthly_provenance"] = prov_m
+            st.session_state["monthly_audit"] = audit_m
+            return
+        except Exception:
+            pass
+    st.session_state["df_monthly"] = None
+    st.session_state["monthly_meta"] = {}
+    st.session_state["monthly_provenance"] = None
+    st.session_state["monthly_audit"] = {}
 
 
 def build_calibration_json_bytes() -> bytes:
@@ -754,7 +787,7 @@ with st.sidebar:
         max_value=16,
         value=9,
         step=1,
-        help="9 trimestres desde 2026Q3 cubre exactamente el período 2026Q4–2028Q4.",
+        help="9 trimestres desde el último trimestre completo cubren el horizonte prospectivo de dos años y cuarto (p. ej. 2026Q4–2028Q4).",
     )
 
     consensus_mode = st.radio(
@@ -787,7 +820,7 @@ with st.sidebar:
         use_container_width=True,
         type="primary",
         key="btn_dl_audit_pack_sidebar",
-        help="Exporta las 6 hojas maestras: Backtest, Series Históricas (2020Q1-2026Q3), IRFs a 16T (FX, Tasa, Gasto) y Proyecciones Base (2026Q4-2028Q4).",
+        help="Exporta las 6 hojas maestras: Backtest, Series Históricas, IRFs a 16T (FX, Tasa, Gasto) y Proyecciones Base.",
     )
 
     st.divider()
@@ -803,7 +836,14 @@ with st.sidebar:
             for m_obj in MODEL_REGISTRY_V3.values():
                 m_obj.reset_params()
             st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
-            st.session_state["df_hist"] = generate_master_dataset_ar()
+            st.session_state["history_start_quarter"] = "2020Q1"
+            if os.path.exists(DATA_MONTHLY_PATH):
+                st.session_state["df_hist"], _ = sync_master_from_monthly(
+                    monthly_path=DATA_MONTHLY_PATH, master_csv_path=DATA_MASTER_PATH, start_quarter="2020Q1"
+                )
+            else:
+                st.session_state["df_hist"] = generate_master_dataset_ar()
+            _refresh_monthly_session_state()
             st.session_state["_df_hist_dirty"] = True
             st.session_state["df_priors"] = generate_default_priors_df()
             st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
@@ -1009,7 +1049,16 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-last_hist_row = st.session_state["df_hist"].iloc[-1]
+df_hist_disp, df_hist_est_mask = fill_trailing_nans_with_kalman(
+    st.session_state["df_hist"], comp_forecast
+)
+monthly_audit_info = st.session_state.get("monthly_audit", {})
+emae_filled_qs = set(monthly_audit_info.get("emae_filled_quarters", []))
+
+last_hist_row = df_hist_disp.iloc[-1]
+pib_anchor_est = bool(df_hist_est_mask["pib_total"].iloc[-1]) or (last_q_anchor in emae_filled_qs)
+ipc_anchor_est = bool(df_hist_est_mask["ipc_total"].iloc[-1])
+anchor_badge_est = " (Est.)" if (pib_anchor_est or ipc_anchor_est) else ""
 cons_df = comp_forecast["consensus_mean"]
 
 kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
@@ -1017,8 +1066,8 @@ if cons_df is not None and len(cons_df) >= 1:
     q_end_27 = "2027Q4" if "2027Q4" in cons_df.index else cons_df.index[min(4, len(cons_df) - 1)]
     q_end_28 = "2028Q4" if "2028Q4" in cons_df.index else cons_df.index[-1]
     kpi1.metric(
-        f"Ancla Observada ({last_q_anchor})",
-        f"PIB {last_hist_row['pib_total']:.1f}% | IPC {last_hist_row['ipc_total']:.1f}%",
+        f"Ancla ({last_q_anchor}{anchor_badge_est})",
+        f"PIB {last_hist_row['pib_total']:.1f}%{'*' if pib_anchor_est else ''} | IPC {last_hist_row['ipc_total']:.1f}%",
         delta=f"TCR {last_hist_row['tcr']:.1f} | Brecha {last_hist_row['brecha_ccl']:.1f}%",
         delta_color="off",
     )
@@ -1049,21 +1098,23 @@ if cons_df is not None and len(cons_df) >= 1:
 # ------------------------------------------------------------------------------
 # 6. NAVEGACIÓN PRINCIPAL MODULAR
 # ------------------------------------------------------------------------------
+first_q_hist_tab = str(st.session_state["df_hist"]["trimestre"].iloc[0])
+last_q_hist_tab = str(st.session_state["df_hist"]["trimestre"].iloc[-1])
 tabs = st.tabs([
     f"🔭 Proyecciones ({fut_quarters[0]}–{end_q_horizon})",
     "⚡ Impulso-Respuesta (IRFs)",
     "🎛️ Sandbox de Calibración Paramétrica",
-    "📊 Backtesting y Validación Histórica (2020-2026)",
+    f"📊 Backtesting y Validación Histórica ({first_q_hist_tab[:4]}–{last_q_hist_tab[:4]})",
     "🛡️ Diagnóstico y Confiabilidad Teórica",
     "🏆 Torneo BMA Fuera de Muestra",
     "🔍 Filtro de Kalman Adaptativo",
     "🧬 Estimación Bayesiana (MAP & MCMC)",
     "📂 Dataset Maestro (15 Series)",
-    "📘 Especificación Matemática v3.0",
+    "📘 Especificación Matemática v3.4",
 ])
 
 # ==============================================================================
-# PESTAÑA 1: TABLERO DE PROYECCIONES FUTURAS COMPARADAS (2026Q4 - 2028Q4)
+# PESTAÑA 1: TABLERO DE PROYECCIONES FUTURAS COMPARADAS
 # ==============================================================================
 with tabs[0]:
     st.markdown(
@@ -1105,16 +1156,16 @@ with tabs[0]:
             options=valid_p1_mem,
             index=idx_p1,
             key="tab1_mem_start_sel",
-            help="Define la ventana histórica utilizada por el filtro causal para acondicionar el estado latente z_0 en 2026Q3.",
+            help=f"Define la ventana histórica utilizada por el filtro causal para acondicionar el estado latente z_0 en {last_q_anchor}.",
         )
         if tab1_mem_start != st.session_state.get("tab1_mem_start"):
             st.session_state["tab1_mem_start"] = tab1_mem_start
             st.rerun()
     with c_p1_mem2:
         n_p1_q = len([q for q in hist_trimestres_all if q >= tab1_mem_start])
-        st.caption(f"📌 **Memoria de Proyección:** Desde **{tab1_mem_start}** hasta **2026Q3** ({n_p1_q} trimestres observados).")
+        st.caption(f"📌 **Memoria de Proyección:** Desde **{tab1_mem_start}** hasta **{last_q_anchor}** ({n_p1_q} trimestres).")
 
-    with st.expander("🛠️ Personalizar Impulsos Condicionales Adicionales (2026Q4 – 2028Q4) sobre el Escenario Activo", expanded=False):
+    with st.expander(f"🛠️ Personalizar Impulsos Condicionales Adicionales ({fut_quarters[0]} – {end_q_horizon}) sobre el Escenario Activo", expanded=False):
         st.caption(
             "Añade deltas personalizados trimestre a trimestre sobre la totalidad de los canales estructurales "
             "(incluyendo Riesgo País EMBI `eps_embi`, demanda de dinero `eps_m`, salarios `eps_w`, tipo de cambio real `eps_q`, etc.). "
@@ -1260,12 +1311,18 @@ with tabs[0]:
         val_tail = min(12, max_tail)
         hist_tail = st.slider("Trimestres Históricos Visibles:", 6, max_tail, val_tail, 1)
 
-    df_h_sub = st.session_state["df_hist"].iloc[-hist_tail:]
+    df_h_sub = df_hist_disp.iloc[-hist_tail:]
     q_hist_list = [str(q) for q in df_h_sub["trimestre"].tolist()]
     y_hist_vals = df_h_sub[focus_var].to_numpy(dtype=float)
     q_full_axis = q_hist_list + fut_quarters
     q_conn = [q_hist_list[-1]] + fut_quarters
     last_val = float(y_hist_vals[-1])
+    is_anchor_est = bool(df_hist_est_mask[focus_var].iloc[-1]) or (
+        focus_var in ("pib_total", "pib_agro_min", "pib_no_transable") and last_q_anchor in emae_filled_qs
+    ) or (
+        focus_var == "fisc_primario" and last_q_anchor in set(monthly_audit_info.get("pib_corr_est_quarters", []))
+    )
+    anchor_col_lbl = f"Ancla {last_q_anchor}{' (Est.)' if is_anchor_est else ''}"
 
     fig_comp = go.Figure()
     fig_comp.add_trace(
@@ -1273,7 +1330,7 @@ with tabs[0]:
             x=q_hist_list,
             y=y_hist_vals,
             mode="lines+markers",
-            name="Historia Observada (hasta 2026Q3)",
+            name=f"Historia / Nowcast (hasta {last_q_anchor})",
             line=dict(color="#0f172a", width=3.2),
             marker=dict(size=6),
         )
@@ -1361,13 +1418,13 @@ with tabs[0]:
         vertical_spacing=0.14,
         horizontal_spacing=0.06,
     )
-    q_short_hist = [str(q) for q in st.session_state["df_hist"]["trimestre"].iloc[-6:].tolist()]
+    q_short_hist = [str(q) for q in df_hist_disp["trimestre"].iloc[-6:].tolist()]
     q_grid_axis = q_short_hist + fut_quarters
     q_grid_conn = [q_short_hist[-1]] + fut_quarters
 
     for idx_pv, pv_col in enumerate(panel_vars):
         r_i, c_i = (idx_pv // 3) + 1, (idx_pv % 3) + 1
-        h_vals = st.session_state["df_hist"][pv_col].iloc[-6:].to_numpy(dtype=float)
+        h_vals = df_hist_disp[pv_col].iloc[-6:].to_numpy(dtype=float)
         fig_grid.add_trace(
             go.Scatter(
                 x=q_short_hist, y=h_vals, mode="lines", name="Historia",
@@ -1412,7 +1469,7 @@ with tabs[0]:
         row_d = {
             "Escuela / Modelo": mdl.short_name,
             "Peso BMA (%)": round(100.0 * comp_forecast["weights"].get(s_code, 0.0), 1),
-            f"Ancla {last_q_anchor}": round(last_val, 2),
+            anchor_col_lbl: round(last_val, 2),
         }
         for fq in fut_quarters:
             row_d[fq] = round(float(df_m.loc[fq, focus_var]), 2)
@@ -1428,7 +1485,7 @@ with tabs[0]:
         cons_row = {
             "Escuela / Modelo": "⭐ Consenso Combinado BMA",
             "Peso BMA (%)": 100.0,
-            f"Ancla {last_q_anchor}": round(last_val, 2),
+            anchor_col_lbl: round(last_val, 2),
         }
         for fq in fut_quarters:
             cons_row[fq] = round(float(cons_df.loc[fq, focus_var]), 2)
@@ -1465,6 +1522,159 @@ with tabs[0]:
             file_name=f"proyecciones_pampa_v3_{st.session_state['active_scenario']}_{fut_quarters[0]}_{end_q_horizon}.csv",
             mime="text/csv",
         )
+
+    # --------------------------------------------------------------------------
+    # VISTA MENSUAL DE COYUNTURA, DESAGREGACIÓN DE PRONÓSTICOS Y CONTROL REM
+    # --------------------------------------------------------------------------
+    df_monthly_hist = st.session_state.get("df_monthly")
+    monthly_meta = st.session_state.get("monthly_meta", {})
+    if df_monthly_hist is not None and not df_monthly_hist.empty and cons_df is not None:
+        st.markdown("---")
+        with st.expander("📅 Vista Mensual de Coyuntura, Estimaciones Mensualizadas y Control REM BCRA", expanded=True):
+            st.caption(
+                f"Base mensual activa: **`{monthly_meta.get('first_month', '2004-01')}` → `{monthly_meta.get('last_month', '')}`** "
+                f"({monthly_meta.get('n_months', len(df_monthly_hist))} meses). "
+                "Los modelos resuelven en frecuencia trimestral y se desagregan de forma consistente a meses "
+                "(conservando compuesto inflacionario exacto y medias trimestrales), preservando los datos mensuales ya observados "
+                "en trimestres parciales y mostrando el **REM BCRA** como referencia observacional."
+            )
+            mc1, mc2, mc3 = st.columns([1.4, 1.2, 1.0])
+            monthly_var_keys = list(MONTHLY_VAR_SPECS.keys())
+            with mc1:
+                m_var = st.selectbox(
+                    "Indicador Mensual:",
+                    options=monthly_var_keys,
+                    index=0,
+                    format_func=lambda k: MONTHLY_VAR_SPECS[k]["label"],
+                    key="p1_monthly_var_sel",
+                )
+            with mc2:
+                m_source_opts = ["CONSENSO_BMA"] + list(comp_forecast["schools"].keys())
+                m_source = st.selectbox(
+                    "Trayectoria Mensualizada:",
+                    options=m_source_opts,
+                    format_func=lambda k: (
+                        "⭐ Consenso Ponderado BMA" if k == "CONSENSO_BMA" else comp_forecast["schools"][k]["model"].short_name
+                    ),
+                    key="p1_monthly_src_sel",
+                )
+            with mc3:
+                m_hist_tail = st.slider("Meses Históricos Visibles:", 12, 60, 24, 3, key="p1_monthly_tail")
+
+            df_q_target = (
+                cons_df
+                if m_source == "CONSENSO_BMA"
+                else comp_forecast["schools"][m_source]["forecast"]["df_mean_all"]
+            )
+            df_m_fc = disaggregate_quarterly_forecasts_to_monthly(
+                df_fc_quarterly=df_q_target,
+                df_monthly_hist=df_monthly_hist,
+                last_complete_quarter=last_q_anchor,
+                bridge_meta=monthly_meta,
+            )
+
+            df_m_recent = df_monthly_hist[df_monthly_hist["trimestre"] <= last_q_anchor].tail(m_hist_tail).copy()
+            df_m_recent["origen"] = "Observado"
+
+            fig_m = go.Figure()
+            fig_m.add_trace(
+                go.Scatter(
+                    x=df_m_recent["fecha"].tolist(),
+                    y=df_m_recent[m_var].to_numpy(dtype=float),
+                    mode="lines+markers",
+                    name="Historia Mensual Observada",
+                    line=dict(color="#0f172a", width=2.8),
+                    marker=dict(size=5),
+                )
+            )
+
+            if not df_m_fc.empty and m_var in df_m_fc.columns:
+                # Unir último mes observado completo con la trayectoria mensual proyectada
+                conn_x = [str(df_m_recent["fecha"].iloc[-1])] + df_m_fc["fecha"].tolist()
+                conn_y = [float(df_m_recent[m_var].iloc[-1])] + df_m_fc[m_var].to_numpy(dtype=float).tolist()
+                src_color = "#1d4ed8" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].color
+                src_lbl = "Consenso BMA" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].short_name
+
+                fig_m.add_trace(
+                    go.Scatter(
+                        x=conn_x,
+                        y=conn_y,
+                        mode="lines+markers",
+                        name=f"Estimación Mensual ({src_lbl})",
+                        line=dict(color=src_color, width=2.8, dash="dash"),
+                        marker=dict(size=5),
+                    )
+                )
+
+                partial_sub = df_m_fc[df_m_fc["origen"] == "Observado (Trim. Parcial)"]
+                if not partial_sub.empty and partial_sub[m_var].notna().any():
+                    fig_m.add_trace(
+                        go.Scatter(
+                            x=partial_sub["fecha"].tolist(),
+                            y=partial_sub[m_var].to_numpy(dtype=float),
+                            mode="markers",
+                            name="Dato Real Trim. Parcial",
+                            marker=dict(color="#16a34a", size=10, symbol="star"),
+                        )
+                    )
+
+            if m_var == "ipc_m":
+                rem_df_comb = pd.concat(
+                    [
+                        df_m_recent[["fecha", "rem_ipc_exp"]],
+                        df_m_fc[["fecha", "rem_ipc_exp"]] if not df_m_fc.empty else pd.DataFrame(columns=["fecha", "rem_ipc_exp"]),
+                    ],
+                    ignore_index=True,
+                ).drop_duplicates(subset=["fecha"])
+                rem_valid = rem_df_comb.dropna(subset=["rem_ipc_exp"])
+                if not rem_valid.empty:
+                    fig_m.add_trace(
+                        go.Scatter(
+                            x=rem_valid["fecha"].tolist(),
+                            y=rem_valid["rem_ipc_exp"].to_numpy(dtype=float),
+                            mode="lines+markers",
+                            name="REM BCRA (Control Observacional)",
+                            line=dict(color="#f59e0b", width=2.0, dash="dot"),
+                            marker=dict(size=6, symbol="diamond-open"),
+                        )
+                    )
+
+            fig_m.update_layout(
+                height=390,
+                title=f"Trayectoria Mensual: {MONTHLY_VAR_SPECS[m_var]['label']} ({df_m_recent['fecha'].iloc[0]} → {df_m_fc['fecha'].iloc[-1] if not df_m_fc.empty else ''})",
+                template="plotly_white",
+                legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
+                margin=dict(l=25, r=25, t=70, b=25),
+            )
+            st.plotly_chart(fig_m, use_container_width=True, key="p1_monthly_chart")
+
+            # Tabla mensual consolidada (últimos 6 meses observados + proyección mensual)
+            cols_m_table = [
+                "fecha", "trimestre", "origen", "ipc_m", "rem_ipc_exp", "dif_vs_rem_pp",
+                "ipc_yoy", "ipc_nucleo_m", "ipc_regulados_m", "salario_real_yoy",
+                "emae_yoy", "pib_nowcast_m", "tcr", "brecha_ccl", "tasa_badlar", "embi", "reservas_usd_bn",
+            ]
+            df_m_hist_tail = df_m_recent.tail(6).copy()
+            df_m_hist_tail["dif_vs_rem_pp"] = np.where(
+                df_m_hist_tail["rem_ipc_exp"].notna(),
+                df_m_hist_tail["ipc_m"] - df_m_hist_tail["rem_ipc_exp"],
+                np.nan,
+            )
+            df_m_comb = pd.concat(
+                [
+                    df_m_hist_tail[[c for c in cols_m_table if c in df_m_hist_tail.columns]],
+                    df_m_fc[[c for c in cols_m_table if c in df_m_fc.columns]],
+                ],
+                ignore_index=True,
+            ).round(2)
+            st.dataframe(df_m_comb, use_container_width=True, hide_index=True, height=320)
+            st.download_button(
+                label=f"📥 Descargar Trayectoria Mensualizada ({df_m_comb['fecha'].iloc[0]}–{df_m_comb['fecha'].iloc[-1]}) en CSV",
+                data=df_m_comb.to_csv(index=False).encode("utf-8"),
+                file_name=f"proyecciones_mensuales_pampa_{st.session_state['active_scenario']}.csv",
+                mime="text/csv",
+                key="dl_monthly_fc_csv",
+            )
 
     render_active_calibration_panel(
         "Proyecciones",
@@ -3220,13 +3430,14 @@ with tabs[3]:
                 st.session_state["tab4_bt_mem_start"] = tab4_bt_mem_start
                 st.rerun()
         with c_bth_m2:
+            end_q_hist = hist_trimestres_all[-1] if hist_trimestres_all else last_q_anchor
             n_eval_trim = len([q for q in hist_trimestres_all if q >= tab4_bt_mem_start])
-            st.caption(f"📌 **Ventana Retrospectiva:** Desde **{tab4_bt_mem_start}** hasta **2026Q3** ({n_eval_trim} trimestres observados).")
+            st.caption(f"📌 **Ventana Retrospectiva:** Desde **{tab4_bt_mem_start}** hasta **{end_q_hist}** ({n_eval_trim} trimestres).")
 
-        st.subheader(f"📊 Backtesting y Validación Histórica Condicionada ({tab4_bt_mem_start} – 2026Q3)")
+        st.subheader(f"📊 Backtesting y Validación Histórica Condicionada ({tab4_bt_mem_start} – {end_q_hist})")
         st.caption(
             f"Evalúa retrospectivamente la precisión empírica de las 5 escuelas macroeconómicas sobre el período "
-            f"{tab4_bt_mem_start}–2026Q3 condicionando en factores externos y de política exógena, desglosando RMSE, "
+            f"{tab4_bt_mem_start}–{end_q_hist} condicionando en factores externos y de política exógena, desglosando RMSE, "
             f"Coeficiente U de Theil (Sesgo UM + Varianza US + Covarianza UC = 1) y correlación dinámica contemporánea."
         )
 
@@ -3234,7 +3445,7 @@ with tabs[3]:
             df_hist=st.session_state["df_hist"],
             steady_state=st.session_state["steady_state"],
             start_quarter=tab4_bt_mem_start,
-            end_quarter="2026Q3",
+            end_quarter=end_q_hist,
         )
 
         bt_res = bt_engine_hist.run(
@@ -3259,7 +3470,7 @@ with tabs[3]:
                 delta_color="off",
             )
             bk2.metric(
-                "Menor U de Theil Medio (2020–2026)",
+                f"Menor U de Theil Medio ({bt_res['start_quarter']}–{bt_res['end_quarter']})",
                 f"{top_r['U de Theil Medio']:.4f}",
                 delta=f"RMSE/σ medio: {top_r['RMSE Normalizado Medio']:.3f}",
                 delta_color="off",
@@ -3305,7 +3516,7 @@ with tabs[3]:
                 x=bt_quarters,
                 y=obs_key_df[sel_bt_key].to_numpy(dtype=float),
                 mode="lines+markers",
-                name="Serie Histórica Observada (2020Q1–2026Q3)",
+                name=f"Serie Histórica Observada ({bt_res['start_quarter']}–{bt_res['end_quarter']})",
                 line=dict(color="#0f172a", width=3.5),
                 marker=dict(size=6),
             )
@@ -3332,7 +3543,7 @@ with tabs[3]:
         )
         st.plotly_chart(fig_bt_main, use_container_width=True, key="hist_plotly_main")
 
-        with st.expander("🔎 Ver Mosaico Multipantalla de las 6 Variables Clave (2020Q1–2026Q3)", expanded=False):
+        with st.expander(f"🔎 Ver Mosaico Multipantalla de las 6 Variables Clave ({bt_res['start_quarter']}–{bt_res['end_quarter']})", expanded=False):
             fig_bt_grid = make_subplots(
                 rows=2,
                 cols=3,
@@ -3381,7 +3592,7 @@ with tabs[3]:
         st.divider()
 
         # 2) Ranking Global de Precisión Empírica con Semáforo de Colores
-        st.markdown("#### 🥇 Ranking Global de Precisión Empírica por Escuela (2020Q1 – 2026Q3)")
+        st.markdown(f"#### 🥇 Ranking Global de Precisión Empírica por Escuela ({bt_res['start_quarter']} – {bt_res['end_quarter']})")
         df_rank_disp = df_bt_rank.drop(columns=["model_code"], errors="ignore")
         st.dataframe(
             style_backtest_dataframe(df_rank_disp),
@@ -3946,7 +4157,8 @@ with tabs[5]:
     )
 
     q_bt_conn = [tn_out["cutoff_quarter"]] + tn_out["test_quarters"]
-    last_train_v = float(tn_out["df_train"][bt_var_sel].iloc[-1])
+    _s_train = tn_out["df_train"][bt_var_sel].dropna()
+    last_train_v = float(_s_train.iloc[-1]) if not _s_train.empty else 0.0
 
     fig_tn = go.Figure()
     fig_tn.add_trace(
@@ -4250,10 +4462,10 @@ with tabs[7]:
 
 
 # ==============================================================================
-# PESTAÑA 9: DATASET MAESTRO (15 VARIABLES, 2026Q3) Y ANCLAS DE LARGO PLAZO
+# PESTAÑA 9: DATASET MAESTRO (15 VARIABLES) Y BASE MENSUAL (`Base_de_datos.csv`)
 # ==============================================================================
 with tabs[8]:
-    st.subheader("📂 Diccionario de Datos Maestro (`dataset_maestro_ar.csv`) y Anclas de Largo Plazo")
+    st.subheader("📂 Diccionario Maestro (`dataset_maestro_ar.csv`), Base Mensual (`Base_de_datos.csv`) y Anclas")
     cal_c1, cal_c2 = st.columns([1.2, 1])
 
     with cal_c1:
@@ -4288,35 +4500,140 @@ with tabs[8]:
             st.rerun()
 
     with cal_c2:
-        st.markdown("#### 📊 Importar / Exportar Dataset Maestro (15 Series)")
+        st.markdown("#### 📊 Importar / Exportar Dataset Maestro y Base Mensual")
+        first_q_cur = str(st.session_state["df_hist"]["trimestre"].iloc[0])
+        last_q_cur = str(st.session_state["df_hist"]["trimestre"].iloc[-1])
         st.info(
-            f"Dataset activo: **`{len(st.session_state['df_hist'])}` trimestres** "
-            f"(`{st.session_state['df_hist']['trimestre'].iloc[0]}` a `{st.session_state['df_hist']['trimestre'].iloc[-1]}`) "
-            f"con **{len(MASTER_COLUMNS)} columnas** (`SPEC_TEORICA_AR.md`)."
+            f"Dataset trimestral activo: **`{len(st.session_state['df_hist'])}` trimestres** "
+            f"(`{first_q_cur}` a `{last_q_cur}`) con **{len(MASTER_COLUMNS)} columnas** (`SPEC_TEORICA_AR.md`)."
         )
+
+        # Selector de profundidad histórica desde Base_de_datos.csv (2005Q1+ vs 2016Q1+ vs 2020Q1+)
+        if os.path.exists(DATA_MONTHLY_PATH):
+            hist_depth_opts = ["2020Q1", "2016Q1", "2005Q1"]
+            cur_depth = st.session_state.get("history_start_quarter", "2020Q1")
+            if cur_depth not in hist_depth_opts:
+                cur_depth = "2020Q1"
+            sel_depth = st.selectbox(
+                "🕰️ Ventana Histórica desde Base Mensual (`Base_de_datos.csv`):",
+                options=hist_depth_opts,
+                index=hist_depth_opts.index(cur_depth),
+                format_func=lambda q: {
+                    "2020Q1": "2020Q1 – actual (Estándar 27+ trimestres)",
+                    "2016Q1": "2016Q1 – actual (Serie Media 43+ trimestres)",
+                    "2005Q1": "2005Q1 – actual (Serie Larga Completa 87+ trimestres)",
+                }[q],
+                key="tab9_hist_depth_sel",
+            )
+            if sel_depth != cur_depth:
+                st.session_state["history_start_quarter"] = sel_depth
+                st.session_state["df_hist"] = load_extended_quarterly_from_monthly(
+                    start_quarter=sel_depth, monthly_path=DATA_MONTHLY_PATH
+                )
+                _refresh_monthly_session_state()
+                st.session_state["_df_hist_dirty"] = True
+                save_v3_state()
+                st.rerun()
+
         x_bytes, x_name, x_mime = build_master_excel_bytes()
         st.download_button(
             "📥 Descargar Planilla Maestra v3.0 (.xlsx / .csv)",
             data=x_bytes, file_name=x_name, mime=x_mime, use_container_width=True,
         )
-        up_file = st.file_uploader("Subir Dataset Maestro o Planilla Legacy (.csv / .xlsx):", type=["csv", "xlsx"])
+        up_file = st.file_uploader(
+            "Subir Base Mensual (`Base_de_datos.csv`), Dataset Maestro o Planilla Legacy (.csv / .xlsx):",
+            type=["csv", "xlsx"],
+        )
         if up_file is not None:
             try:
+                cur_start_q = st.session_state.get("history_start_quarter", "2020Q1")
                 if up_file.name.endswith(".xlsx"):
                     xls = pd.ExcelFile(up_file)
                     sheet_h = "Dataset_Maestro_15Var" if "Dataset_Maestro_15Var" in xls.sheet_names else xls.sheet_names[0]
-                    st.session_state["df_hist"] = normalize_uploaded_dataset(pd.read_excel(xls, sheet_h))
+                    raw_df_up = pd.read_excel(xls, sheet_h)
+                    st.session_state["df_hist"] = normalize_uploaded_dataset(raw_df_up, start_quarter=cur_start_q)
                 else:
-                    st.session_state["df_hist"] = normalize_uploaded_dataset(pd.read_csv(up_file))
+                    raw_bytes = up_file.getvalue()
+                    raw_df_up = read_raw_monthly_csv(raw_bytes)
+                    if is_monthly_schema(raw_df_up):
+                        with open(DATA_MONTHLY_PATH, "wb") as f_m_out:
+                            f_m_out.write(raw_bytes)
+                        st.session_state["df_hist"], _ = sync_master_from_monthly(
+                            monthly_path=DATA_MONTHLY_PATH,
+                            master_csv_path=DATA_MASTER_PATH,
+                            start_quarter=cur_start_q,
+                        )
+                        _refresh_monthly_session_state()
+                    else:
+                        st.session_state["df_hist"] = normalize_uploaded_dataset(raw_df_up, start_quarter=cur_start_q)
                 st.session_state["_df_hist_dirty"] = True
                 save_v3_state()
-                st.success("✅ Dataset normalizado a las 15 series maestras y guardado.")
+                st.success("✅ Dataset actualizado, normalizado a las 15 series maestras y guardado.")
                 st.rerun()
             except Exception as exc:
                 st.error(f"Error al cargar el dataset: {exc}")
 
+    # Auditoría del Puente Mensual -> Trimestral
+    audit_m = st.session_state.get("monthly_audit", {})
+    if audit_m:
+        with st.expander("🔬 Auditoría de Fórmulas, Puente EMAE e Identidades Contables (`Base_de_datos.csv`)", expanded=False):
+            st.markdown(
+                f"- **Cobertura mensual:** `{audit_m.get('first_month')}` → `{audit_m.get('last_month')}` "
+                f"(`{audit_m.get('n_months')}` meses; último trimestre completo: `{audit_m.get('last_complete_quarter')}`; "
+                f"trimestre parcial en curso: `{', '.join(audit_m.get('partial_quarters', [])) or 'Ninguno'}`).\n"
+                f"- **Tasa de política:** Mapeada íntegramente a **`tasa_badlar`** (% TNA, serie continua 2004–2026).\n"
+                f"- **Puente Sombra EMAE → PIB:** Ajuste OLS `PIB = {audit_m.get('emae_bridge_intercept')} + "
+                f"{audit_m.get('emae_bridge_slope')} · EMAE_a/a` ($r = {audit_m.get('emae_bridge_corr')}$, "
+                f"N={audit_m.get('emae_bridge_n_quarters')} trim.). Trimestres completados por EMAE: "
+                f"`{', '.join(audit_m.get('emae_filled_quarters', [])) or 'Ninguno'}`.\n"
+                f"- **Resultado Fiscal Primario (% PIB):** Calculado como suma trimestral de flujos de caja AIF / PIB corriente INDEC. "
+                f"Trimestres con PIB corriente estimado (`EMAE × IPC`): `{', '.join(audit_m.get('pib_corr_est_quarters', [])) or 'Ninguno'}`.\n"
+                f"- **Identidad Sectorial Contable (0.22·Agro + 0.78·NoTransable = PIB Total):** "
+                f"Recalculada automáticamente sobre `{len(audit_m.get('nt_fixed_quarters', []))}` trimestres para garantizar consistencia estructural "
+                f"(discrepancia máxima detectada en columna cruda: `{audit_m.get('nt_max_diff_pp', 0):.2f} pp`).\n"
+                f"- **Brecha CCL:** {'Reescalada de ratio decimal a puntos porcentuales (×100)' if audit_m.get('brecha_rescaled') else 'En puntos porcentuales'}."
+            )
+            prov_df = st.session_state.get("monthly_provenance")
+            if prov_df is not None:
+                st.dataframe(prov_df.tail(8), use_container_width=True, hide_index=True)
+
+    df_m_full = st.session_state.get("df_monthly")
+    if df_m_full is not None and not df_m_full.empty:
+        with st.expander(f"📅 Explorador Mensual Completo (`Base_de_datos.csv`: {df_m_full['fecha'].iloc[0]} – {df_m_full['fecha'].iloc[-1]})", expanded=False):
+            m_exp_var = st.selectbox(
+                "Serie Mensual a Graficar:",
+                options=list(MONTHLY_VAR_SPECS.keys()),
+                index=0,
+                format_func=lambda k: MONTHLY_VAR_SPECS[k]["label"],
+                key="tab9_monthly_explorer_sel",
+            )
+            fig_m_exp = go.Figure()
+            fig_m_exp.add_trace(
+                go.Scatter(
+                    x=df_m_full["fecha"].tolist(),
+                    y=df_m_full[m_exp_var].to_numpy(dtype=float),
+                    mode="lines",
+                    name=MONTHLY_VAR_SPECS[m_exp_var]["short"],
+                    line=dict(color="#0f172a", width=2.0),
+                )
+            )
+            if m_exp_var == "ipc_m" and "rem_ipc_exp" in df_m_full.columns:
+                rem_all = df_m_full.dropna(subset=["rem_ipc_exp"])
+                fig_m_exp.add_trace(
+                    go.Scatter(
+                        x=rem_all["fecha"].tolist(),
+                        y=rem_all["rem_ipc_exp"].to_numpy(dtype=float),
+                        mode="lines",
+                        name="REM BCRA (% m/m)",
+                        line=dict(color="#f59e0b", width=1.6, dash="dot"),
+                    )
+                )
+            fig_m_exp.update_layout(height=340, template="plotly_white", margin=dict(l=25, r=25, t=40, b=25))
+            st.plotly_chart(fig_m_exp, use_container_width=True, key="tab9_monthly_explorer_chart")
+            st.dataframe(df_m_full.drop(columns=["_dt"], errors="ignore").tail(36), use_container_width=True, hide_index=True, height=280)
+
     st.divider()
-    st.markdown("#### 📝 Editor Interactivo de `dataset_maestro_ar.csv` (2020Q1 – 2026Q3)")
+    st.markdown(f"#### 📝 Editor Interactivo de `dataset_maestro_ar.csv` ({first_q_cur} – {last_q_cur})")
     ed_hist = st.data_editor(
         st.session_state["df_hist"], num_rows="dynamic", use_container_width=True, key="v3_hist_editor"
     )

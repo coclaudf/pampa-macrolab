@@ -1,23 +1,23 @@
-# 🏛️ PAMPA-MacroLab v3.3
+# 🏛️ PAMPA-MacroLab v3.4
 ### Plataforma Cuantitativa de Simulación, Proyección y Experimentación Macroeconómica Comparada para la República Argentina
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/frontend-Streamlit%20v1.30+-FF4B4B.svg)](https://streamlit.io/)
 [![Klein QZ Solvers](https://img.shields.io/badge/solver-Klein%20(2000)%20QZ-success.svg)]()
-[![Tests](https://img.shields.io/badge/unit%20tests-23%2F23%20passing-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/unit%20tests-25%2F25%20passing-brightgreen.svg)]()
 
 ---
 
 ## 📚 DOCUMENTACIÓN MAESTRA DEL PROYECTO
 > [!IMPORTANT]
-> - 🤖 **Para Agentes de IA y Desarrolladores:** 👉 **[AGENT_HANDOFF.md](AGENT_HANDOFF.md)** (Manual exhaustivo de continuidad técnica, historia del sistema, protocolo operativo y hoja de ruta).
-> - 📐 **Especificación Matemática y Epistemológica:** 👉 **[SPEC_TEORICA_AR.md](SPEC_TEORICA_AR.md)** (Matrices en espacio de estados, identidad de devaluación nominal, espiral de paritarias y aprendizaje adaptativo).
-> - 📖 **Manual de Usuario Completo para Economistas:** 👉 **[MANUAL_DE_USUARIO.md](MANUAL_DE_USUARIO.md)** (Guía interactiva de interfaz, tutoriales y uso del laboratorio en Streamlit).
+> - 🤖 **Para Agentes de IA y Desarrolladores:** 👉 **[AGENT_HANDOFF.md](AGENT_HANDOFF.md)** (Manual exhaustivo de continuidad técnica, arquitectura mensual–trimestral, protocolo operativo y hoja de ruta).
+> - 📐 **Especificación Matemática y Epistemológica:** 👉 **[SPEC_TEORICA_AR.md](SPEC_TEORICA_AR.md)** (Matrices en espacio de estados, puente mensual `Base_de_datos.csv`, identidad sectorial y aprendizaje adaptativo).
+> - 📖 **Manual de Usuario Completo para Economistas:** 👉 **[MANUAL_DE_USUARIO.md](MANUAL_DE_USUARIO.md)** (Guía interactiva de interfaz, vista mensual, carga de CSVs y tutoriales en Streamlit).
 
 ---
 
 ## 🎯 ¿Qué es PAMPA-MacroLab?
-**PAMPA-MacroLab v3.3** es un entorno interactivo y cuantitativo de vanguardia diseñado para contrastar, proyectar y experimentar con las principales corrientes de la teoría macroeconómica aplicadas a la estructura específica de la República Argentina (inflación crónica, bimonetarismo, restricciones de balance de pagos, pasivos del BCRA e histéresis salarial).
+**PAMPA-MacroLab v3.4** es un entorno interactivo y cuantitativo de vanguardia diseñado para contrastar, proyectar y experimentar con las principales corrientes de la teoría macroeconómica aplicadas a la estructura específica de la República Argentina (inflación crónica, bimonetarismo, restricciones de balance de pagos, pasivos del BCRA e histéresis salarial), alimentado de forma continua desde la base mensual **`data/Base_de_datos.csv`** (2004-01 al presente) con puente automático EMAE $\to$ PIB y desagregación mensual de pronósticos.
 
 En lugar de imponer un único dogma, la plataforma formaliza **las escuelas macroeconómicas** bajo un contrato estricto de medición común sobre las 6 variables macroeconómicas clave de la economía argentina:
 1. **`QPM_AR` (Semi-Estructural QPM Estándar BCRA/FMI):** Proyección con IS abierta, Phillips con segunda vuelta paritaria, regla de Taylor e UIP ajustada por riesgo.
@@ -45,7 +45,7 @@ pip install -r requirements.txt
 ```bash
 streamlit run app_main.py
 ```
-El tablero se abrirá automáticamente en tu navegador web.
+El tablero se abrirá automáticamente en tu navegador web. Cada vez que actualices **`data/Base_de_datos.csv`** en GitHub (o lo subas en la Pestaña 9), el sistema agregará automáticamente los nuevos meses, completará el último trimestre mediante puente EMAE/PIB nominal y actualizará las vistas trimestrales y mensuales.
 
 ---
 
@@ -53,9 +53,10 @@ El tablero se abrirá automáticamente en tu navegador web.
 
 ```text
 pampa-macrolab/
-├── app_main.py                 # Aplicación interactiva principal en Streamlit v3.0
+├── app_main.py                 # Aplicación interactiva principal en Streamlit v3.4
+├── AGENT_HANDOFF.md            # Protocolo de continuidad técnica para agentes de IA
 ├── MANUAL_DE_USUARIO.md        # Manual exhaustivo para economistas y analistas
-├── SPEC_TEORICA_AR.md          # Especificación analítica y fundamentos estructurales
+├── SPEC_TEORICA_AR.md          # Especificación analítica, espacio de estados y puente mensual
 ├── requirements.txt            # Dependencias oficiales de Python
 │
 ├── core/                       # Núcleo cuantitativo desacoplado
@@ -65,7 +66,7 @@ pampa-macrolab/
 │   ├── scenarios.py            # Escenarios prospectivos 2026-2028 y mapeo de shocks
 │   ├── diagnostics.py          # Stress-testing macroeconómico y diagnóstico clínico
 │   ├── tournament.py           # Torneo de modelos y Bayesian Model Averaging (BMA)
-│   ├── kalman.py               # Filtro de Kalman causal multivariado
+│   ├── kalman.py               # Filtro de Kalman causal multivariado (soporte nativo NaN)
 │   ├── bayesian.py             # Estimación MAP y algoritmo Metropolis-Hastings
 │   └── catalog.py              # Catálogo de parámetros, priors y steady-states
 │
@@ -76,9 +77,11 @@ pampa-macrolab/
 │   ├── m4_hank_lite.py         # Heterogeneidad de Liquidez y Bimonetarismo
 │   └── m5_pk_sfc_kalecki.py    # Post-Keynesiano Kaleckiano (Congelado)
 │
-├── data/                       # Series estadísticas y datasets
-│   ├── dataset_maestro_ar.csv  # 15 series macroeconómicas oficiales (2020Q1–2026Q3)
-│   └── dataset_loader.py       # Validador y cargador de datos
+├── data/                       # Series estadísticas y puente mensual -> trimestral
+│   ├── Base_de_datos.csv       # Fuente canónica mensual (2004-01 a 2026-10+, separador ';')
+│   ├── monthly_bridge.py       # Puente mensual-trimestral, EMAE nowcast y desagregador PCHIP
+│   ├── dataset_maestro_ar.csv  # 15 series maestras trimestrales sincronizadas automáticamente
+│   └── dataset_loader.py       # Validador, normalizador y auto-sincronizador de datos
 │
 ├── docs/                       # Documentación teórica y reportes
 │   ├── theory/                 # Microfundamentos y notas de calibración
@@ -90,17 +93,17 @@ pampa-macrolab/
 │   └── export_audit_pack.py    # Generador de auditoría integral en Excel
 │
 └── tests/                      # Suite de tests unitarios
-    └── test_macrolab_v3.py     # 23 pruebas de consistencia matemática y empírica
+    └── test_macrolab_v3.py     # 25 pruebas de consistencia matemática, mensual y empírica
 ```
 
 ---
 
 ## 🧪 Ejecución de Tests Unitarios
-Para auditar la consistencia matemática, el cumplimiento del contrato Klein y la robustez de las proyecciones:
+Para auditar la consistencia matemática, el cumplimiento del contrato Klein y el puente mensual `Base_de_datos.csv`:
 ```bash
 pytest tests/test_macrolab_v3.py -v
 ```
-Todos los 23 tests deben reportar `PASSED`.
+Todos los 25 tests deben reportar `PASSED`.
 
 ---
 

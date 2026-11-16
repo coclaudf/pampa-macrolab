@@ -1,4 +1,4 @@
-# 🏛️ MANUAL DEL USUARIO: PAMPA-MacroLab v3.0
+# 🏛️ MANUAL DEL USUARIO: PAMPA-MacroLab v3.4
 ## Plataforma Cuantitativa de Simulación, Proyección y Experimentación Macroeconómica Comparada para la República Argentina
 
 ---
@@ -6,7 +6,7 @@
 ### Prólogo para el Economista Usuario
 Este manual está concebido para graduados y profesionales en Ciencias Económicas, analistas de coyuntura, consultores y decisores de política que conocen los fundamentos de la macroeconomía (cuentas nacionales, régimen cambiario, esquema monetario, brecha del producto, curva de Phillips y balances sectoriales), pero no necesariamente están especializados en econometría de series de tiempo complejas o en álgebra de espacio de estados.
 
-El objetivo de **PAMPA-MacroLab v3.0** es cerrar la brecha entre la **teoría macroeconómica rigurosa** y la **experimentación interactiva en tiempo real**. A lo largo de este manual, cada concepto econométrico (como el filtro de Kalman, la solución de Klein o la descomposición de Theil) es traducido a su significado económico directo y aplicado a la realidad estructural de la economía argentina.
+El objetivo de **PAMPA-MacroLab v3.4** es cerrar la brecha entre la **teoría macroeconómica rigurosa** y la **experimentación interactiva en tiempo real**, integrando la base mensual observada (**`data/Base_de_datos.csv`**, 2004–presente) con estimaciones trimestrales en espacio de estados, nowcasting por EMAE y desagregación mensual consistente. A lo largo de este manual, cada concepto econométrico (como el filtro de Kalman, la solución de Klein o la descomposición de Theil) es traducido a su significado económico directo y aplicado a la realidad estructural de la economía argentina.
 
 ---
 
@@ -238,11 +238,15 @@ Este módulo es el corazón empírico de PAMPA-MacroLab y cuenta con dos subpest
 
 ---
 
-### MÓDULO 9: DATASET MAESTRO HISTÓRICO (15 SERIES INDEC/BCRA)
-- **Propósito:** Inspeccionar, graficar y auditar los datos macroeconómicos oficiales de la Argentina desde 2020Q1 hasta 2026Q3.
-- **Variables incluidas:**
-  PIB desestacionalizado, EMAE, IPC General, IPC Núcleo, IPC Regulados, Tipo de Cambio Oficial ($S$), Tipo de Cambio Financiero CCL ($S_{ccl}$), Tasa de Política Monetaria (BADLAR / Pases / LEFI), Salario Real RIPTE, Gasto Primario del Sector Público, Reservas Internacionales Netas, Términos de Intercambio externos y Riesgo País EMBI Argentina.
-- **Carga de Datos Personalizados:** Permite subir un archivo `.csv` con series propias y validarlo automáticamente contra el esquema maestro.
+### MÓDULO 9: DATASET MAESTRO Y BASE MENSUAL (`Base_de_datos.csv`)
+- **Propósito:** Inspeccionar, auditar y actualizar las series macroeconómicas oficiales de Argentina desde **`data/Base_de_datos.csv`** (`2004-01` al presente) y su agregación al esquema maestro de 15 variables (`dataset_maestro_ar.csv`).
+- **Selector de Profundidad Histórica (`2020Q1` / `2016Q1` / `2005Q1`):** Permite ampliar con un clic la muestra trimestral activa hasta 87+ trimestres (desde `2005Q1`) sin perder compatibilidad con el corte estándar `2020Q1`.
+- **Resolución Automática de Fórmulas e Identidades:**
+  * *Tasa de Política:* Unificada en **`tasa_badlar`** (% TNA continua 2004–2026).
+  * *Resultado Primario Base Caja (% PIB):* Suma trimestral de flujos mensuales AIF dividida por el PIB corriente; si falta el PIB corriente del último trimestre, se estima automáticamente mediante `EMAE × IPC`.
+  * *Puente Sombra EMAE → PIB:* Completa trimestres cerrados sin publicación oficial aún de cuentas nacionales (p. ej. `2026Q3`) usando regresión OLS histórica sobre `EMAE a/a`.
+  * *Consistencia Sectorial:* Impone $\text{PIB}_{\text{no transable}} = (\text{PIB}_{\text{total}} - 0.22 \cdot \text{PIB}_{\text{agro}})/0.78$ y normaliza `brecha_ccl` a puntos porcentuales.
+- **Actualización Continua (GitHub o Carga Directa):** Al actualizar `data/Base_de_datos.csv` en GitHub o subir un nuevo `.csv` mensual en esta pestaña, el sistema detecta los cambios y re-sincroniza automáticamente el dataset maestro, el panel de auditoría de fórmulas y el explorador mensual completo (`2004-01` al último mes disponible).
 
 ---
 

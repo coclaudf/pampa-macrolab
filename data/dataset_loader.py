@@ -112,15 +112,26 @@ def next_quarters(last_quarter: str, horizon: int) -> List[str]:
 def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
     """
     Genera o carga el dataset maestro de 15 series trimestrales calibrado con la historia
-    macroeconómica argentina 2020Q1 - 2026Q3 (27 trimestres), anclado en 2026Q3.
-    Mantiene consistencia contable multisectorial (omega_prim = 0.22) y de IPC (0.80 núcleo + 0.20 regulados).
+    macroeconómica argentina (por defecto 2020Q1 - último trimestre completo en Base_de_datos.csv).
+    Mantiene consistencia contable multisectorial (omega_prim = 0.22) y de IPC.
     """
-    default_csv = csv_path or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "dataset_maestro_ar.csv")
+    data_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+    default_csv = csv_path or os.path.join(data_dir, "dataset_maestro_ar.csv")
+    monthly_csv = os.path.join(data_dir, "Base_de_datos.csv")
     if os.path.exists(default_csv):
         try:
             df = pd.read_csv(default_csv)
             if list(df.columns) == MASTER_COLUMNS and len(df) >= 20:
                 return df
+        except Exception:
+            pass
+    if os.path.exists(monthly_csv):
+        try:
+            from data.monthly_bridge import aggregate_monthly_to_quarterly, load_monthly_dataset
+            df_m, meta = load_monthly_dataset(monthly_csv)
+            df_q, _, _ = aggregate_monthly_to_quarterly(df_m, meta=meta, start_quarter="2020Q1")
+            if len(df_q) >= 20:
+                return df_q
         except Exception:
             pass
 
@@ -286,11 +297,26 @@ def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
     })
 
 
-def normalize_uploaded_dataset(df_raw: pd.DataFrame) -> pd.DataFrame:
+def normalize_uploaded_dataset(df_raw: pd.DataFrame, start_quarter: Optional[str] = "2020Q1") -> pd.DataFrame:
     """
     Normaliza cualquier CSV/Excel cargado por el usuario al contrato de 15 columnas
-    de `dataset_maestro_ar.csv`. Soporta tanto el formato maestro v3.0 como planillas legacy v2.1.
+    de `dataset_maestro_ar.csv`. Soporta formato maestro v3.0, planillas legacy v2.1
+    y la base mensual `Base_de_datos.csv` (`fecha`, `ipc_m`, `tasa_badlar`, etc.).
     """
+    from data.monthly_bridge import aggregate_monthly_to_quarterly, is_monthly_schema, load_monthly_dataset
+
+    if is_monthly_schema(df_raw):
+        df_m, meta = load_monthly_dataset(df_raw)
+        df_q, _, _ = aggregate_monthly_to_quarterly(
+            df_m,
+            meta=meta,
+            start_quarter=start_quarter,
+            include_partial_quarter=False,
+            fill_formulas=True,
+            fill_emae_bridge=True,
+        )
+        return df_q
+
     df = df_raw.copy()
     df.columns = [str(c).strip() for c in df.columns]
 
@@ -300,7 +326,10 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame) -> pd.DataFrame:
             df[new_col] = df[old_col]
 
     if "trimestre" not in df.columns:
-        raise ValueError("El archivo de datos debe contener la columna 'trimestre' (ej. 2024Q1).")
+        raise ValueError(
+            "El archivo de datos debe contener la columna 'trimestre' (ej. 2024Q1) "
+            "o el esquema mensual ('fecha', 'ipc_m', 'tasa_badlar', 'tcr')."
+        )
 
     df = df.dropna(subset=["trimestre"]).reset_index(drop=True)
     df["trimestre"] = df["trimestre"].astype(str).str.strip()
@@ -351,9 +380,68 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame) -> pd.DataFrame:
     return df[MASTER_COLUMNS]
 
 
-def load_or_create_master_dataset(csv_path: str = os.path.join("data", "dataset_maestro_ar.csv")) -> pd.DataFrame:
-    """Carga `dataset_maestro_ar.csv` o lo genera y persiste si aún no existe."""
+def load_extended_quarterly_from_monthly(
+    start_quarter: str = "2005Q1",
+    monthly_path: Optional[str] = None,
+) -> pd.DataFrame:
+    """
+    Construye el dataset trimestral de 15 columnas desde la base mensual `Base_de_datos.csv`
+    a partir de cualquier trimestre inicial (ej. `'2005Q1'`, `'2016Q1'`, `'2020Q1'`).
+    """
+    from data.monthly_bridge import aggregate_monthly_to_quarterly, load_monthly_dataset
+
+    m_path = monthly_path or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "data",
+        "Base_de_datos.csv",
+    )
+    df_m, meta = load_monthly_dataset(m_path)
+    df_q, _, _ = aggregate_monthly_to_quarterly(
+        df_m,
+        meta=meta,
+        start_quarter=start_quarter,
+        include_partial_quarter=False,
+        fill_formulas=True,
+        fill_emae_bridge=True,
+    )
+    return df_q
+
+
+def load_or_create_master_dataset(
+    csv_path: str = os.path.join("data", "dataset_maestro_ar.csv"),
+    monthly_path: Optional[str] = None,
+    start_quarter: str = "2020Q1",
+) -> pd.DataFrame:
+    """
+    Carga `dataset_maestro_ar.csv` o lo sincroniza automáticamente desde `Base_de_datos.csv`
+    si la base mensual fue actualizada recientemente o si el CSV maestro aún no existe.
+    """
     os.makedirs(os.path.dirname(csv_path) or ".", exist_ok=True)
+    m_path = monthly_path or os.path.join(
+        os.path.dirname(os.path.abspath(csv_path)),
+        "Base_de_datos.csv",
+    )
+
+    if os.path.exists(m_path):
+        need_sync = not os.path.exists(csv_path)
+        if not need_sync:
+            try:
+                if os.path.getmtime(m_path) > os.path.getmtime(csv_path):
+                    need_sync = True
+            except OSError:
+                pass
+        if need_sync:
+            try:
+                from data.monthly_bridge import sync_master_from_monthly
+                df_synced, _ = sync_master_from_monthly(
+                    monthly_path=m_path,
+                    master_csv_path=csv_path,
+                    start_quarter=start_quarter,
+                )
+                return df_synced
+            except Exception:
+                pass
+
     if os.path.exists(csv_path):
         try:
             df = pd.read_csv(csv_path)
@@ -363,6 +451,6 @@ def load_or_create_master_dataset(csv_path: str = os.path.join("data", "dataset_
             return df_norm
         except Exception:
             pass
-    df_master = generate_master_dataset_ar()
+    df_master = generate_master_dataset_ar(csv_path)
     df_master.to_csv(csv_path, index=False, encoding="utf-8")
     return df_master

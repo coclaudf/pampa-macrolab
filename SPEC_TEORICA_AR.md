@@ -1,4 +1,4 @@
-# ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA: PAMPA-MACROLAB v3.3 (ARGENTINA)
+# ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA: PAMPA-MACROLAB v3.4 (ARGENTINA)
 
 ## 1. Contrato de Matrices, Variables Clave Unificadas y Solucionador
 Todos los modelos DSGE/NK (M1, M2, M3, M4) y el modelo Poskeynesiano SFC (M5) heredan de `BaseDSGEModel` y devuelven matrices compatibles con la forma canónica de espacio de estados de Klein (2000):
@@ -62,23 +62,37 @@ $$K_t = 0.35 \cdot (1 - \omega)$$
 
 ---
 
-## 2. Diccionario de Datos Maestro (`dataset_maestro_ar.csv`)
-El generador sintético calibrado con historia real argentina (2020Q1-2026Q3) y el cargador CSV soportan las siguientes 15 series trimestrales:
-1. `trimestre`: Identificador temporal (ej. 2024Q1).
-2. `pib_total`: Crecimiento PIB Anual (%).
-3. `pib_agro_min`: Crecimiento PIB Primario Exportador Agro/Energía/Minería (%).
-4. `pib_no_transable`: Crecimiento PIB Mercado Interno Industria/Comercio/Construcción (%).
+## 2. Arquitectura de Datos Dual: Base Mensual (`Base_de_datos.csv`) y Dataset Maestro (`dataset_maestro_ar.csv`)
+
+### 2.1 Dataset Maestro Trimestral (`dataset_maestro_ar.csv`)
+El núcleo analítico y todos los filtros de Kalman consumen exactamente 15 series trimestrales estandarizadas (ventana por defecto `2020Q1–2026Q3`, extensible en Tab 9 a `2016Q1+` o `2005Q1+` desde la base mensual):
+1. `trimestre`: Identificador temporal (ej. `2024Q1`).
+2. `pib_total`: Crecimiento PIB Anual (% i.a.).
+3. `pib_agro_min`: Crecimiento PIB Primario Exportador Agro/Energía/Minería (% i.a.).
+4. `pib_no_transable`: Crecimiento PIB Mercado Interno Industria/Comercio/Construcción (% i.a.).
 5. `ipc_total`: Inflación Trimestral Anualizada (%).
 6. `ipc_nucleo`: Inflación Núcleo Anualizada (%).
 7. `ipc_regulados`: Inflación Tarifas y Regulados Anualizada (%).
 8. `tcr`: Índice Tipo de Cambio Real Multilateral (Equilibrio = 100).
-9. `brecha_ccl`: Brecha Cambiaria Financiera CCL vs Oficial (%).
-10. `tasa_bcra`: Tasa de Política Monetaria (% TNA).
+9. `brecha_ccl`: Brecha Cambiaria Financiera CCL vs Oficial (% / pp).
+10. `tasa_bcra`: Tasa de Política Monetaria (% TNA, unificada en serie continua BADLAR `tasa_badlar`).
 11. `embi`: Prima de Riesgo Soberano EMBI (pb).
-12. `fisc_primario`: Resultado Fiscal Primario (% PIB, +=Superávit).
+12. `fisc_primario`: Resultado Fiscal Primario (% PIB, $+ =$ Superávit).
 13. `tot`: Índice de Términos de Intercambio (Base = 100).
 14. `salario_real`: Variación Interanual Salario Real Promedio RIPTE/INDEC (%).
 15. `reservas_netas_var`: Variación Trimestral de Reservas Internacionales Netas (miles de millones USD).
+
+### 2.2 Puente Matemático Mensual–Trimestral y Desagregación (`data/monthly_bridge.py`)
+La fuente primaria observada es `data/Base_de_datos.csv` (`2004-01` en adelante, delimitador `;`, separador de miles `,`). Al detectar un archivo mensual más reciente o una carga desde la interfaz, `monthly_bridge.py` ejecuta las siguientes transformaciones auditables:
+1. **Inflación Trimestral Anualizada Exacta:**
+   $$\pi_q = \left[\left(\prod_{m \in q} \left(1 + \frac{\pi_m}{100}\right)\right)^{12/n_q} - 1\right] \cdot 100$$
+2. **Normalización Cambiaria y Tasa:** `brecha_ccl` expresada en ratio decimal se reescala automáticamente a puntos porcentuales ($\times 100$); `tasa_bcra` se mapea a `tasa_badlar`.
+3. **Resultado Primario Base Caja (% PIB) con Puente Nominal:** Suma trimestral de los flujos mensuales AIF dividida por `pib_corriente`. Cuando `pib_corriente` es `NaN` en el trimestre en curso (ej. `2026Q3`), se estima mediante:
+   $$\text{PIB}_t^{\text{corr}} = \text{PIB}_{t-4}^{\text{corr}} \cdot \left(\frac{\overline{\text{EMAE}}_t}{\overline{\text{EMAE}}_{t-4}}\right) \cdot \left(\frac{\overline{\text{IPC}}_t}{\overline{\text{IPC}}_{t-4}}\right)$$
+4. **Puente Sombra EMAE $\to$ PIB e Identidad Contable Sectorial:** Si `pib_total` falta para un trimestre completo con EMAE publicado, se aplica la regresión OLS histórica $\widehat{\text{pib\_total}}_t = \hat{a} + \hat{b}\,\text{EMAE}_t^{\text{a/a}}$ ($r \approx 0.992$). Asimismo, se impone en todo trimestre la identidad exacta:
+   $$\text{pib\_no\_transable}_t = \frac{\text{pib\_total}_t - 0.22 \cdot \text{pib\_agro\_min}_t}{0.78}$$
+5. **Desagregación Mensual Consistente de Pronósticos y Control REM:** Mediante interpolación monótona PCHIP (`_smooth_quarterly_rates_to_monthly` y `_smooth_quarterly_levels_to_monthly`), las trayectorias trimestrales proyectadas se desagregan a meses calendario preservando el compuesto inflacionario trimestral y las medias trimestrales de nivel, conservando observaciones reales de trimestres parciales (`Observado (Trim. Parcial)`) y reportando la brecha frente al benchmark `rem_ipc_exp` (`dif_vs_rem_pp`).
+6. **Respaldo Visual Kalman (`fill_trailing_nans_with_kalman`):** Cualquier `NaN` residual en extremos de series trimestrales se completa en la capa visual mediante el promedio ponderado por BMA de `y_filt_all` (con etiqueta explícita `(Est.)`).
 
 ---
 

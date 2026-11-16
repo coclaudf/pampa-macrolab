@@ -1301,9 +1301,118 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(res_single["theil_u2"], 1.0)
         self.assertAlmostEqual(res_single["rmse"], 2.0)
 
+    def test_25_monthly_bridge_formulas_emae_and_disaggregation(self):
+        """
+        Audita la integración completa de la base mensual `data/Base_de_datos.csv` (v3.4):
+        1. Lectura robusta con `;` y separador de miles `,`, reescalado de `brecha_ccl` a pp y mapeo BADLAR.
+        2. Cierre de fórmulas faltantes: puente PIB corriente (`EMAE × IPC`) para `fisc_primario` en 2026Q3,
+           puente sombra OLS `EMAE → PIB` para trimestres sin dato oficial, e identidad contable sectorial 0.22/0.78.
+        3. Ventana histórica extendida desde `2005Q1` (87 trimestres) sin NaNs y compatible con `BacktestEngine`.
+        4. Desagregación mensual consistente de pronósticos trimestrales (compuesto inflacionario exacto,
+           preservación de trimestre parcial observado `2026-10` y benchmark `rem_ipc_exp`).
+        5. Relleno de NaNs residuales mediante Filtro de Kalman (`fill_trailing_nans_with_kalman`) con alineación de cola.
+        """
+        from core.forecasting import run_comparative_forecasts
+        from core.scenarios import SCENARIOS_2026Q4_2028Q4
+        from data.dataset_loader import load_extended_quarterly_from_monthly, normalize_uploaded_dataset
+        from data.monthly_bridge import (
+            aggregate_monthly_to_quarterly,
+            disaggregate_quarterly_forecasts_to_monthly,
+            fill_trailing_nans_with_kalman,
+            is_monthly_schema,
+            load_monthly_dataset,
+            read_raw_monthly_csv,
+        )
+
+        monthly_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "Base_de_datos.csv")
+        self.assertTrue(os.path.exists(monthly_path))
+
+        raw_df = read_raw_monthly_csv(monthly_path)
+        self.assertTrue(is_monthly_schema(raw_df))
+        self.assertGreaterEqual(len(raw_df), 274)
+
+        df_m, meta = load_monthly_dataset(monthly_path)
+        self.assertEqual(meta["first_month"], "2004-01")
+        self.assertEqual(meta["last_month"], "2026-10")
+        self.assertTrue(meta["brecha_rescaled"])
+        self.assertGreater(float(df_m["brecha_ccl"].max()), 100.0)
+        np.testing.assert_allclose(
+            df_m["tasa_bcra"].to_numpy(dtype=float),
+            df_m["tasa_badlar"].to_numpy(dtype=float),
+            atol=1e-8,
+        )
+        self.assertGreater(meta["emae_bridge_corr"], 0.98)
+
+        # Agregación 2020Q1-2026Q3 y verificación de puente + identidad sectorial
+        df_q, prov_df, audit = aggregate_monthly_to_quarterly(
+            df_m, meta=meta, start_quarter="2020Q1", include_partial_quarter=False
+        )
+        self.assertEqual(str(df_q["trimestre"].iloc[0]), "2020Q1")
+        self.assertEqual(str(df_q["trimestre"].iloc[-1]), "2026Q3")
+        self.assertEqual(len(audit["remaining_nans"]), 0, f"Quedaron NaNs: {audit['remaining_nans']}")
+        self.assertIn("2026Q3", audit["emae_filled_quarters"])
+        self.assertIn("2026Q3", audit["pib_corr_est_quarters"])
+
+        row_q3 = df_q[df_q["trimestre"] == "2026Q3"].iloc[0]
+        self.assertTrue(0.3 <= float(row_q3["fisc_primario"]) <= 0.9)
+        self.assertTrue(-3.5 <= float(row_q3["pib_total"]) <= 0.5)
+
+        lhs = df_q["pib_total"].to_numpy(dtype=float)
+        rhs = 0.22 * df_q["pib_agro_min"].to_numpy(dtype=float) + 0.78 * df_q["pib_no_transable"].to_numpy(dtype=float)
+        np.testing.assert_allclose(lhs, rhs, atol=0.05)
+
+        # normalize_uploaded_dataset también acepta directamente el esquema mensual
+        df_q_norm = normalize_uploaded_dataset(raw_df, start_quarter="2020Q1")
+        self.assertEqual(list(df_q_norm.columns), MASTER_COLUMNS)
+        self.assertEqual(len(df_q_norm), len(df_q))
+
+        # Muestra extendida 2005Q1+ (87+ trimestres) sin NaNs
+        df_ext = load_extended_quarterly_from_monthly("2005Q1", monthly_path=monthly_path)
+        self.assertEqual(str(df_ext["trimestre"].iloc[0]), "2005Q1")
+        self.assertGreaterEqual(len(df_ext), 87)
+        self.assertFalse(df_ext[NUMERIC_OBS_COLUMNS].isna().any().any())
+
+        # Desagregación mensual de pronósticos y preservación de trimestre parcial (2026-10)
+        df_mem = self.df_master[self.df_master["trimestre"] >= "2024Q1"].reset_index(drop=True)
+        comp_fc = run_comparative_forecasts(
+            models=FIVE_SCHOOLS_LIST,
+            df_hist=df_mem,
+            base_params=DEFAULT_PARAMS,
+            steady_state=STEADY_STATE_DEFAULTS,
+            scenario=SCENARIOS_2026Q4_2028Q4["salida_cepo"],
+            horizon=9,
+        )
+        cons_fc = comp_fc["consensus_mean"]
+        df_m_fc = disaggregate_quarterly_forecasts_to_monthly(
+            df_fc_quarterly=cons_fc,
+            df_monthly_hist=df_m,
+            last_complete_quarter="2026Q3",
+            bridge_meta=meta,
+        )
+        self.assertEqual(len(df_m_fc), 27)  # 9 trimestres * 3 meses
+        row_oct = df_m_fc[df_m_fc["fecha"] == "2026-10"].iloc[0]
+        self.assertEqual(row_oct["origen"], "Observado (Trim. Parcial)")
+        self.assertTrue(pd.notna(row_oct["rem_ipc_exp"]))
+        self.assertTrue(pd.notna(row_oct["dif_vs_rem_pp"]))
+
+        # Verificar consistencia compuesta trimestral en trimestres proyectados (2027Q1..2028Q4)
+        for fq in ["2027Q1", "2027Q4", "2028Q4"]:
+            sub_m = df_m_fc[df_m_fc["trimestre"] == fq]
+            comp_ann = (np.prod(1.0 + sub_m["ipc_m"].to_numpy(dtype=float) / 100.0) ** 4 - 1.0) * 100.0
+            self.assertAlmostEqual(comp_ann, float(cons_fc.loc[fq, "ipc_total"]), delta=0.35)
+
+        # Relleno Kalman para NaNs residuales con alineación de cola (27 vs 11 filas)
+        df_with_nan = self.df_master.copy()
+        df_with_nan.loc[df_with_nan.index[-1], ["pib_total", "ipc_total", "tcr"]] = np.nan
+        df_clean, est_mask = fill_trailing_nans_with_kalman(df_with_nan, comp_fc)
+        self.assertFalse(df_clean[NUMERIC_OBS_COLUMNS].isna().any().any())
+        self.assertTrue(bool(est_mask["pib_total"].iloc[-1]))
+        self.assertTrue(bool(est_mask["ipc_total"].iloc[-1]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
 
 
