@@ -1,4 +1,4 @@
-# 🏛️ MANUAL DEL USUARIO: PAMPA-MacroLab v3.4
+# 🏛️ MANUAL DEL USUARIO: PAMPA-MacroLab v3.5
 ## Plataforma Cuantitativa de Simulación, Proyección y Experimentación Macroeconómica Comparada para la República Argentina
 
 ---
@@ -6,7 +6,7 @@
 ### Prólogo para el Economista Usuario
 Este manual está concebido para graduados y profesionales en Ciencias Económicas, analistas de coyuntura, consultores y decisores de política que conocen los fundamentos de la macroeconomía (cuentas nacionales, régimen cambiario, esquema monetario, brecha del producto, curva de Phillips y balances sectoriales), pero no necesariamente están especializados en econometría de series de tiempo complejas o en álgebra de espacio de estados.
 
-El objetivo de **PAMPA-MacroLab v3.4** es cerrar la brecha entre la **teoría macroeconómica rigurosa** y la **experimentación interactiva en tiempo real**, integrando la base mensual observada (**`data/Base_de_datos.csv`**, 2004–presente) con estimaciones trimestrales en espacio de estados, nowcasting por EMAE y desagregación mensual consistente. A lo largo de este manual, cada concepto econométrico (como el filtro de Kalman, la solución de Klein o la descomposición de Theil) es traducido a su significado económico directo y aplicado a la realidad estructural de la economía argentina.
+El objetivo de **PAMPA-MacroLab v3.5** es cerrar la brecha entre la **teoría macroeconómica rigurosa** y la **experimentación interactiva en tiempo real**, integrando la base mensual observada (**`data/Base_de_datos.csv`**, 2004–presente) con estimaciones trimestrales en espacio de estados, cuentas nacionales INDEC (Cuadros 2 y 8), nowcasting por EMAE desestacionalizado y desagregación mensual consistente. A lo largo de este manual, cada concepto econométrico (como el filtro de Kalman, la solución de Klein o la descomposición de Theil) es traducido a su significado económico directo y aplicado a la realidad estructural de la economía argentina.
 
 ---
 
@@ -125,9 +125,9 @@ El laboratorio no solo muestra las escuelas individuales, sino que calcula una *
 ### MÓDULO 1: TABLERO DE PROYECCIONES FUTURAS COMPARADAS
 - **Propósito:** Proyectar el sendero macroeconómico de la Argentina desde el trimestre posterior al último dato observado (2026Q4) hasta 2028Q4.
 - **Elementos Principales:**
-  1. *Tarjetas de Métricas de Fin de Horizonte (2028Q4):* Muestran el valor puntual proyectado por el consenso para cada variable y el rango de dispersión entre la escuela más optimista y la más pesimista.
-  2. *Gráficos de Proyección con Fancharts:* Permiten ver la serie histórica empírica previa (línea sólida) unida a las trayectorias prospectivas. Si activas los *Fancharts*, se dibujan abanicos de incertidumbre estocástica al 70% y 90% de confianza.
-  3. *Tabla Comparativa de Cierre:* Cuadro numérico que detalla el pronóstico escuela por escuela variable por variable.
+  1. *Convergencia Gradual Adaptativa (`🧭 Convergencia Gradual Adaptativa (Kalman)`):* Activa por defecto siguiendo el estándar de Bancos Centrales (QPM/FMI): las trayectorias parten del estado y tendencia filtrados por Kalman y convergen suavemente ($\lambda = 0.82^h$) hacia los equilibrios empíricos de largo plazo, evitando saltos irreales de un trimestre en inflación o riesgo país. Además, las salidas observables respetan pisos económicos naturales (brecha cambiaria $\ge 0\%$ y riesgo país $\ge 150\text{ pb}$).
+  2. *Tarjetas de Métricas de Fin de Horizonte (2028Q4):* Muestran el valor puntual proyectado por el consenso para cada variable y el rango de dispersión entre la escuela más optimista y la más pesimista.
+  3. *Gráficos de Proyección con Fancharts y Vista Mensual + Benchmark REM:* Permiten ver la serie histórica empírica unida a los pronósticos trimestrales y desagregados mes a mes (PCHIP conservador), comparando visualmente la inflación contra el REM (`rem_ipc_exp`) sin usar dicho consenso como insumo del modelo.
 
 ---
 
@@ -238,13 +238,14 @@ Este módulo es el corazón empírico de PAMPA-MacroLab y cuenta con dos subpest
 
 ---
 
-### MÓDULO 9: DATASET MAESTRO Y BASE MENSUAL (`Base_de_datos.csv`)
+### MÓDULO 9: DATASET MAESTRO, EQUILIBRIOS EMPÍRICOS Y BASE MENSUAL (`Base_de_datos.csv`)
 - **Propósito:** Inspeccionar, auditar y actualizar las series macroeconómicas oficiales de Argentina desde **`data/Base_de_datos.csv`** (`2004-01` al presente) y su agregación al esquema maestro de 15 variables (`dataset_maestro_ar.csv`).
 - **Selector de Profundidad Histórica (`2020Q1` / `2016Q1` / `2005Q1`):** Permite ampliar con un clic la muestra trimestral activa hasta 87+ trimestres (desde `2005Q1`) sin perder compatibilidad con el corte estándar `2020Q1`.
-- **Resolución Automática de Fórmulas e Identidades:**
+- **Recalibración de Equilibrios de Largo Plazo (`⚖️ Recalibrar Equilibrios Empíricos`):** Dado que índices base `2004=100` (`tot ≈ 136.8`, `tcr ≈ 116.7`) no implican equilibrio = 100, este control estima automáticamente los equilibrios estructurales sobre la base real (`ToT`, `TCR` post-2016 y `PIB potencial` de muestra completa) preservando coherencia sectorial.
+- **Resolución Automática de Fórmulas e Identidades INDEC:**
   * *Tasa de Política:* Unificada en **`tasa_badlar`** (% TNA continua 2004–2026).
-  * *Resultado Primario Base Caja (% PIB):* Suma trimestral de flujos mensuales AIF dividida por el PIB corriente; si falta el PIB corriente del último trimestre, se estima automáticamente mediante `EMAE × IPC`.
-  * *Puente Sombra EMAE → PIB:* Completa trimestres cerrados sin publicación oficial aún de cuentas nacionales (p. ej. `2026Q3`) usando regresión OLS histórica sobre `EMAE a/a`.
+  * *Resultado Primario Base Caja (% PIB — Estándar Cuadro 8 ÷ 4 y 4Q LTM):* El `pib_corriente` del Cuadro 8 de Oferta y Demanda Globales INDEC está reportado en tasas anualizadas ($\times 4$). El sistema divide por 4 para llevarlo a flujo trimestral y computa el **acumulado móvil de 4 trimestres (4Q LTM)** ($\sum_{4T}\text{AIF} \div \sum_{4T}(\text{PIB Cuadro 8}/4) \times 100$) para eliminar la estacionalidad del aguinaldo/SAC; si falta el PIB corriente del último trimestre, se estima automáticamente mediante `EMAE × IPC`.
+  * *Puente Sombra EMAE → PIB:* Completa trimestres cerrados sin publicación oficial aún del Cuadro 2 (p. ej. `2026Q3`) usando regresión OLS histórica sobre `EMAE` desestacionalizado (a/a).
   * *Consistencia Sectorial:* Impone $\text{PIB}_{\text{no transable}} = (\text{PIB}_{\text{total}} - 0.22 \cdot \text{PIB}_{\text{agro}})/0.78$ y normaliza `brecha_ccl` a puntos porcentuales.
 - **Actualización Continua (GitHub o Carga Directa):** Al actualizar `data/Base_de_datos.csv` en GitHub o subir un nuevo `.csv` mensual en esta pestaña, el sistema detecta los cambios y re-sincroniza automáticamente el dataset maestro, el panel de auditoría de fórmulas y el explorador mensual completo (`2004-01` al último mes disponible).
 

@@ -1354,8 +1354,17 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertIn("2026Q3", audit["pib_corr_est_quarters"])
 
         row_q3 = df_q[df_q["trimestre"] == "2026Q3"].iloc[0]
-        self.assertTrue(0.3 <= float(row_q3["fisc_primario"]) <= 0.9)
+        self.assertTrue(1.0 <= float(row_q3["fisc_primario"]) <= 1.8)
         self.assertTrue(-3.5 <= float(row_q3["pib_total"]) <= 0.5)
+        row_25q4 = df_q[df_q["trimestre"] == "2025Q4"].iloc[0]
+        self.assertTrue(1.0 <= float(row_25q4["fisc_primario"]) <= 1.8)
+        self.assertTrue(any("Cuadro 8÷4" in str(m) for m in prov_df["fisc_primario"].tolist()))
+
+        # Equilibrios empíricos alineados con Base_de_datos.csv (sin anclas sintéticas = 100)
+        from data.monthly_bridge import estimate_empirical_steady_states
+        emp_ss = estimate_empirical_steady_states(df_q, STEADY_STATE_DEFAULTS)
+        self.assertGreater(float(emp_ss["tot_eq"]), 125.0)
+        self.assertGreater(float(emp_ss["tcr_eq"]), 105.0)
 
         lhs = df_q["pib_total"].to_numpy(dtype=float)
         rhs = 0.22 * df_q["pib_agro_min"].to_numpy(dtype=float) + 0.78 * df_q["pib_no_transable"].to_numpy(dtype=float)
@@ -1372,17 +1381,37 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertGreaterEqual(len(df_ext), 87)
         self.assertFalse(df_ext[NUMERIC_OBS_COLUMNS].isna().any().any())
 
-        # Desagregación mensual de pronósticos y preservación de trimestre parcial (2026-10)
+        # Ancla adaptativa Kalman sin acotamiento espurio en ToT (>120) y pisos de dominio post-proyección
+        from core.backtest import BacktestEngine, compute_kalman_anchor_path
         df_mem = self.df_master[self.df_master["trimestre"] >= "2024Q1"].reset_index(drop=True)
+        bt_check = BacktestEngine(df_mem, STEADY_STATE_DEFAULTS, "2024Q1", "2026Q3")
+        raw_ancs = bt_check._build_adaptive_anchors()
+        self.assertGreater(float(raw_ancs[-1]["tot_eq"]), 125.0)
+        kf_df = compute_kalman_anchor_path(df_mem, STEADY_STATE_DEFAULTS, cutoff_quarter="2026Q3", horizon=9)
+        self.assertEqual(len(kf_df.columns) - 1, 9)
+        fut_cols = [c for c in kf_df.columns if c != "Variable"]
+        kal_ancs = {
+            h_i: {
+                str(kf_df["Variable"].iloc[r_i]).split()[0]: float(kf_df[qc].iloc[r_i])
+                for r_i in range(len(kf_df))
+            }
+            for h_i, qc in enumerate(fut_cols)
+        }
+
+        # Desagregación mensual de pronósticos y preservación de trimestre parcial (2026-10)
         comp_fc = run_comparative_forecasts(
             models=FIVE_SCHOOLS_LIST,
             df_hist=df_mem,
             base_params=DEFAULT_PARAMS,
             steady_state=STEADY_STATE_DEFAULTS,
+            target_steady_states=kal_ancs,
             scenario=SCENARIOS_2026Q4_2028Q4["salida_cepo"],
             horizon=9,
         )
         cons_fc = comp_fc["consensus_mean"]
+        # Verificar pisos de dominio económico post-proyección (EMBI >= 150 pb, Brecha >= 0%)
+        self.assertGreaterEqual(float(cons_fc["embi"].min()), 150.0)
+        self.assertGreaterEqual(float(cons_fc["brecha_ccl"].min()), 0.0)
         df_m_fc = disaggregate_quarterly_forecasts_to_monthly(
             df_fc_quarterly=cons_fc,
             df_monthly_hist=df_m,

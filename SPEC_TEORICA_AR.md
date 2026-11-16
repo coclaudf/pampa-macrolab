@@ -1,4 +1,4 @@
-# ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA: PAMPA-MACROLAB v3.4 (ARGENTINA)
+# ESPECIFICACIÓN TÉCNICA Y MATEMÁTICA: PAMPA-MACROLAB v3.5 (ARGENTINA)
 
 ## 1. Contrato de Matrices, Variables Clave Unificadas y Solucionador
 Todos los modelos DSGE/NK (M1, M2, M3, M4) y el modelo Poskeynesiano SFC (M5) heredan de `BaseDSGEModel` y devuelven matrices compatibles con la forma canónica de espacio de estados de Klein (2000):
@@ -83,16 +83,36 @@ El núcleo analítico y todos los filtros de Kalman consumen exactamente 15 seri
 15. `reservas_netas_var`: Variación Trimestral de Reservas Internacionales Netas (miles de millones USD).
 
 ### 2.2 Puente Matemático Mensual–Trimestral y Desagregación (`data/monthly_bridge.py`)
-La fuente primaria observada es `data/Base_de_datos.csv` (`2004-01` en adelante, delimitador `;`, separador de miles `,`). Al detectar un archivo mensual más reciente o una carga desde la interfaz, `monthly_bridge.py` ejecuta las siguientes transformaciones auditables:
+La fuente primaria observada es `data/Base_de_datos.csv` (`2004-01` en adelante, delimitador `;`, separador de miles `,`). Los insumos oficiales siguen las convenciones exactas del INDEC y Secretaría de Hacienda:
+- `EMAE`: Estimador Mensual de Actividad Económica **desestacionalizado**.
+- `pib_total`: Variación interanual del PIB trimestral real (**INDEC Cuadro 2** de Oferta y Demanda Globales).
+- `pib_corriente`: PIB nominal a precios corrientes sin ajuste estacional (**INDEC Cuadro 8** de Oferta y Demanda Globales), expresado en **valores anualizados** ($\text{PIB}^{\text{Cuadro 8}}_t = 4 \times \text{PIB}^{q}_t$).
+- `fisc_primario`: Resultado primario base caja (AIF Nación) mensual en millones de ARS corrientes, sin desestacionalizar.
+
+Al detectar un archivo mensual más reciente o una carga desde la interfaz, `monthly_bridge.py` ejecuta las siguientes transformaciones auditables:
 1. **Inflación Trimestral Anualizada Exacta:**
    $$\pi_q = \left[\left(\prod_{m \in q} \left(1 + \frac{\pi_m}{100}\right)\right)^{12/n_q} - 1\right] \cdot 100$$
 2. **Normalización Cambiaria y Tasa:** `brecha_ccl` expresada en ratio decimal se reescala automáticamente a puntos porcentuales ($\times 100$); `tasa_bcra` se mapea a `tasa_badlar`.
-3. **Resultado Primario Base Caja (% PIB) con Puente Nominal:** Suma trimestral de los flujos mensuales AIF dividida por `pib_corriente`. Cuando `pib_corriente` es `NaN` en el trimestre en curso (ej. `2026Q3`), se estima mediante:
+3. **Resultado Primario Base Caja (% PIB) — Estándar INDEC Cuadro 8 ÷ 4 y Acumulado Móvil 4T (LTM):**
+   Dado que `pib_corriente` proviene de INDEC Cuadro 8 a tasa anualizada y los flujos base caja AIF presentan fuerte estacionalidad intra-anual (SAC/aguinaldo en Q2 y Q4, vencimientos impositivos), se convierte primero el denominador a flujo trimestral efectivo ($\text{PIB}^q_t = \text{PIB}^{\text{Cuadro 8}}_t / 4$) y se calcula el **ratio acumulado móvil de 4 trimestres (4Q LTM)** sobre pares válidos completos desde `2004Q1` antes de recortar la ventana:
+   $$\text{fisc\_primario}_t^{\text{LTM}} = \frac{\sum_{j=0}^{3} \text{AIF}_{t-j}}{\sum_{j=0}^{3} \left(\text{PIB}_{t-j}^{\text{Cuadro 8}} / 4\right)} \times 100$$
+   *(Criterio estándar de bancos centrales y consultoras macroeconómicas para neutralizar la estacionalidad del aguinaldo sin distorsionar el nivel anual del resultado fiscal).* Cuando falta el `pib_corriente` del trimestre más reciente (ej. `2026Q3`), se completa en unidades anualizadas de Cuadro 8 mediante:
    $$\text{PIB}_t^{\text{corr}} = \text{PIB}_{t-4}^{\text{corr}} \cdot \left(\frac{\overline{\text{EMAE}}_t}{\overline{\text{EMAE}}_{t-4}}\right) \cdot \left(\frac{\overline{\text{IPC}}_t}{\overline{\text{IPC}}_{t-4}}\right)$$
 4. **Puente Sombra EMAE $\to$ PIB e Identidad Contable Sectorial:** Si `pib_total` falta para un trimestre completo con EMAE publicado, se aplica la regresión OLS histórica $\widehat{\text{pib\_total}}_t = \hat{a} + \hat{b}\,\text{EMAE}_t^{\text{a/a}}$ ($r \approx 0.992$). Asimismo, se impone en todo trimestre la identidad exacta:
    $$\text{pib\_no\_transable}_t = \frac{\text{pib\_total}_t - 0.22 \cdot \text{pib\_agro\_min}_t}{0.78}$$
-5. **Desagregación Mensual Consistente de Pronósticos y Control REM:** Mediante interpolación monótona PCHIP (`_smooth_quarterly_rates_to_monthly` y `_smooth_quarterly_levels_to_monthly`), las trayectorias trimestrales proyectadas se desagregan a meses calendario preservando el compuesto inflacionario trimestral y las medias trimestrales de nivel, conservando observaciones reales de trimestres parciales (`Observado (Trim. Parcial)`) y reportando la brecha frente al benchmark `rem_ipc_exp` (`dif_vs_rem_pp`).
+5. **Desagregación Mensual Consistente de Pronósticos y Control REM:** Mediante interpolación monótona PCHIP (`_smooth_quarterly_rates_to_monthly` y `_smooth_quarterly_levels_to_monthly`), las trayectorias trimestrales proyectadas se desagregan a meses calendario preservando el compuesto inflacionario trimestral y las medias trimestrales de nivel, conservando observaciones reales de trimestres parciales (`Observado (Trim. Parcial)`) y reportando la brecha frente al benchmark `rem_ipc_exp` (`dif_vs_rem_pp`, estrictamente visual, nunca como ancla endógena del modelo).
 6. **Respaldo Visual Kalman (`fill_trailing_nans_with_kalman`):** Cualquier `NaN` residual en extremos de series trimestrales se completa en la capa visual mediante el promedio ponderado por BMA de `y_filt_all` (con etiqueta explícita `(Est.)`).
+
+### 2.3 Calibración Empírica de Equilibrios de Largo Plazo (`STEADY_STATE_DEFAULTS`)
+Un índice con base `2004=100` (`tot`, `tcr`) no representa necesariamente su equilibrio macroeconómico de mediano plazo en 2026+. Para evitar saltos espurios de reversión hacia valores históricos obsoletos, `core/catalog.py` (`STEADY_STATE_DEFAULTS`) y `data/monthly_bridge.py` (`estimate_empirical_steady_states`) fijan las metas de largo plazo por evidencia empírica y estándar de bancos centrales:
+- **Términos de Intercambio (`tot_eq = 136.8`):** Media muestral post-`2016Q1` de `tot` (base `2004=100` en `Base_de_datos.csv` oscila entre `125` y `148` tras el cambio estructural agro-energético).
+- **Tipo de Cambio Real de Equilibrio (`tcr_eq = 116.7`):** Mediana muestral post-`2016Q1` del ITCRM, consistente con un balance comercial sostenible y competitividad histórica libre de atraso cambiario extremo.
+- **Crecimiento Potencial (`pib_pot_growth = 2.2%`, `pib_prim_pot = 3.6%`, `pib_dom_pot = 1.8%`):** Media histórica muestral completa de crecimiento real respetando $0.22 \cdot 3.6 + 0.78 \cdot 1.8 \approx 2.20\%$.
+- **Anclas Nominales y Soberanas de Régimen:** Meta de inflación de mediano plazo `pi_meta = 14.0%`, regulados `pi_reg_eq = 15.0%`, brecha de equilibrio `brecha_eq = 5.0%`, tasa real neutral `r_neutral = 4.5%`, riesgo soberano de equilibrio `embi_eq = 550.0 pb`, superávit primario de consolidación `superavit_eq = 1.35% PIB`, crecimiento salarial real de productividad `salario_real_eq = 2.0%` y acumulación de reservas `reservas_var_eq = 1.2 MM USD/trim`.
+
+### 2.4 Convergencia Gradual Adaptativa (Kalman) y Cotas de Dominio Post-Proyección
+1. **Sendero Adaptativo de Equilibrio (`compute_kalman_anchor_path`):** En el Tablero 1, el sistema habilita por defecto (`tab1_use_adaptive_anchors = True`) la convergencia gradual desde las tendencias latentes filtradas por Kalman hacia `STEADY_STATE_DEFAULTS` mediante un decaimiento $\lambda^h$ ($\lambda = 0.82$), evitando saltos abruptos de un solo trimestre en inflación o tipo de cambio real (estándar QPM/FMI). Asimismo, las cotas del filtro de Kalman para `tot_tr` (`[70, 180]`) y `tcr_tr` (`[60, 190]`) en `core/backtest.py` respetan la escala real `2004=100` sin recortar los datos observados.
+2. **Pisos de Dominio Económico Post-Proyección (`OBSERVABLE_DOMAIN_FLOORS` en `core/forecasting.py`):** En niveles observables proyectados, ciertas variables poseen cotas económicas naturales (`brecha_ccl >= 0.0`, `embi >= min(150.0, embi_eq)`, `tcr >= 40.0`, `tasa_bcra >= 0.0`, `tot >= 40.0`) que evitan brechas negativas o spreads soberanos inverosímiles en escenarios de estabilización agresiva. Estas cotas se aplican **exclusivamente post-proyección** sobre las series observables agregadas (`mean_obs` y `mean_all_obs`), sin alterar jamás las matrices estructurales $(F, G, H, M)$, las leyes de transición $(P, Q)$ ni las funciones de impulso-respuesta en desvíos (`deviations_only=True`).
 
 ---
 

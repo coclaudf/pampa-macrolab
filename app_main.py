@@ -64,6 +64,7 @@ from data import (
     OBS_UNITS,
     aggregate_monthly_to_quarterly,
     disaggregate_quarterly_forecasts_to_monthly,
+    estimate_empirical_steady_states,
     fill_trailing_nans_with_kalman,
     generate_master_dataset_ar,
     is_monthly_schema,
@@ -389,9 +390,13 @@ def _sanitize_params_and_priors(
     return merged_p, pd.DataFrame(rows)
 
 
+STEADY_STATE_VERSION = "v3.5_cuadro8"
+
+
 def save_v3_state() -> None:
     payload = {
         "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "steady_state_version": STEADY_STATE_VERSION,
         "selected_schools": st.session_state.get("selected_schools", [m.code for m in FIVE_SCHOOLS_LIST]),
         "active_scenario": st.session_state.get("active_scenario", "salida_cepo"),
         "global_memory_start": st.session_state.get("global_memory_start", "2024Q1"),
@@ -423,6 +428,7 @@ def init_v3_state() -> None:
     st.session_state.setdefault("sandbox_ver", 0)
     st.session_state.setdefault("cal_upload_digest", "")
     st.session_state.setdefault("global_memory_start", "2024Q1")
+    st.session_state.setdefault("tab1_use_adaptive_anchors", True)
     st.session_state.setdefault(
         "regime_memory_mode", "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
     )
@@ -453,7 +459,17 @@ def init_v3_state() -> None:
                 src_p = raw_sp.get(m_code, clean_p) if isinstance(raw_sp, dict) else clean_p
                 school_params_loaded[m_code] = _sanitize_single_param_dict(src_p, m_obj.paradigm)
             st.session_state["school_params"] = school_params_loaded
-            st.session_state["steady_state"] = {**STEADY_STATE_DEFAULTS, **saved.get("steady_state", {})}
+            saved_ss = saved.get("steady_state", {})
+            is_legacy_ss = (
+                saved.get("steady_state_version") != STEADY_STATE_VERSION
+                and isinstance(saved_ss, dict)
+                and abs(float(saved_ss.get("tot_eq", 102.0)) - 102.0) < 0.5
+                and abs(float(saved_ss.get("tcr_eq", 100.0)) - 100.0) < 0.5
+            )
+            if is_legacy_ss:
+                st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
+            else:
+                st.session_state["steady_state"] = {**STEADY_STATE_DEFAULTS, **saved_ss}
             st.session_state["df_priors"] = clean_priors
         except Exception:
             st.session_state["selected_schools"] = default_school_codes
@@ -1002,6 +1018,32 @@ if st.session_state.get("tab1_use_custom_anchors", False) and "tab1_anchors_edit
             t_ss_dict_p1[h_idx] = step_ss
     if t_ss_dict_p1:
         tab1_target_steady_states = t_ss_dict_p1
+elif st.session_state.get("tab1_use_adaptive_anchors", True):
+    try:
+        _kf_df_auto = compute_kalman_anchor_path(
+            df_hist=st.session_state["df_hist"],
+            steady_state=st.session_state["steady_state"],
+            cutoff_quarter=str(st.session_state["df_hist"]["trimestre"].iloc[-1]),
+            horizon=horizon_q,
+            params=st.session_state.get("params"),
+        )
+        _fut_cols_auto = [c for c in _kf_df_auto.columns if c != "Variable"]
+        _t_ss_auto: Dict[int, Dict[str, float]] = {}
+        for h_idx, q_name in enumerate(_fut_cols_auto):
+            col_vals = _kf_df_auto[q_name].to_numpy()
+            step_ss_a: Dict[str, float] = {}
+            for r_idx, var_lbl in enumerate(_kf_df_auto["Variable"]):
+                c_code = var_lbl.split()[0]
+                try:
+                    step_ss_a[c_code] = float(col_vals[r_idx])
+                except (ValueError, TypeError):
+                    pass
+            if step_ss_a:
+                _t_ss_auto[h_idx] = step_ss_a
+        if _t_ss_auto:
+            tab1_target_steady_states = _t_ss_auto
+    except Exception:
+        tab1_target_steady_states = None
 
 comp_forecast = get_cached_comparative_forecasts(
     model_codes=active_codes,
@@ -4476,12 +4518,12 @@ with tabs[8]:
             "pib_dom_pot": ("PIB Potencial No Transable (%)", -2.0, 8.0, 0.1),
             "pi_meta": ("Meta Inflación Anual (%)", 2.0, 80.0, 0.5),
             "pi_reg_eq": ("Inflación Regulados Equilibrio (%)", 2.0, 80.0, 0.5),
-            "tcr_eq": ("Índice TCR de Equilibrio", 60.0, 180.0, 1.0),
+            "tcr_eq": ("Índice TCR de Equilibrio", 60.0, 220.0, 1.0),
             "brecha_eq": ("Brecha CCL Friccional (%)", 0.0, 60.0, 0.5),
             "r_neutral": ("Tasa Real Neutral (%)", -3.0, 12.0, 0.25),
             "embi_eq": ("Riesgo País Equilibrio (pb)", 150.0, 2000.0, 25.0),
             "superavit_eq": ("Superávit Primario Estructural (% PIB)", -4.0, 5.0, 0.1),
-            "tot_eq": ("Términos de Intercambio Equilibrio", 60.0, 160.0, 1.0),
+            "tot_eq": ("Términos de Intercambio Equilibrio", 60.0, 200.0, 1.0),
             "salario_real_eq": ("Crecimiento Salario Real Equilibrio (%)", -3.0, 6.0, 0.1),
             "reservas_var_eq": ("Acumulación Trim. RIN Equilibrio (USD Miles de Millones bn)", -2.0, 5.0, 0.1),
         }
@@ -4497,6 +4539,20 @@ with tabs[8]:
                     changed_ss = True
         if changed_ss:
             save_v3_state()
+            st.rerun()
+
+        if st.button("⚖️ Recalibrar Equilibrios Empíricos (ToT / TCR / PIB Potencial)", use_container_width=True, key="btn_est_emp_ss"):
+            df_for_emp = (
+                load_extended_quarterly_from_monthly("2005Q1", monthly_path=DATA_MONTHLY_PATH)
+                if os.path.exists(DATA_MONTHLY_PATH)
+                else st.session_state["df_hist"]
+            )
+            st.session_state["steady_state"] = estimate_empirical_steady_states(
+                df_for_emp, st.session_state["steady_state"]
+            )
+            log_macro_change("Estado Estacionario", "Recalibración empírica de anclas (ToT, TCR, PIB potencial)")
+            save_v3_state()
+            st.toast("Anclas empíricas actualizadas según la base activa.", icon="⚖️")
             st.rerun()
 
     with cal_c2:
@@ -4586,7 +4642,8 @@ with tabs[8]:
                 f"{audit_m.get('emae_bridge_slope')} · EMAE_a/a` ($r = {audit_m.get('emae_bridge_corr')}$, "
                 f"N={audit_m.get('emae_bridge_n_quarters')} trim.). Trimestres completados por EMAE: "
                 f"`{', '.join(audit_m.get('emae_filled_quarters', [])) or 'Ninguno'}`.\n"
-                f"- **Resultado Fiscal Primario (% PIB):** Calculado como suma trimestral de flujos de caja AIF / PIB corriente INDEC. "
+                f"- **Resultado Fiscal Primario (% PIB):** Estándar móvil 4Q LTM (`∑4Q AIF ÷ ∑4Q [PIB Cuadro 8 ÷ 4] × 100`), "
+                f"ajustando el PIB anualizado de INDEC Cuadro 8 a flujo trimestral y depurando estacionalidad de aguinaldo. "
                 f"Trimestres con PIB corriente estimado (`EMAE × IPC`): `{', '.join(audit_m.get('pib_corr_est_quarters', [])) or 'Ninguno'}`.\n"
                 f"- **Identidad Sectorial Contable (0.22·Agro + 0.78·NoTransable = PIB Total):** "
                 f"Recalculada automáticamente sobre `{len(audit_m.get('nt_fixed_quarters', []))}` trimestres para garantizar consistencia estructural "

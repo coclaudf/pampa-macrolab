@@ -104,17 +104,17 @@ PARAM_SPEC_MAP: Dict[str, ParamSpec] = {p.code: p for p in PARAMETER_CATALOG}
 DEFAULT_PARAMS: Dict[str, float] = {p.code: float(p.default) for p in PARAMETER_CATALOG}
 
 STEADY_STATE_DEFAULTS: Dict[str, float] = {
-    "pib_pot_growth": 2.6,
-    "pib_prim_pot": 4.2,
-    "pib_dom_pot": 2.15,
-    "pi_meta": 12.0,
-    "pi_reg_eq": 12.0,
-    "tcr_eq": 100.0,
+    "pib_pot_growth": 2.2,
+    "pib_prim_pot": 3.6,
+    "pib_dom_pot": 1.8,
+    "pi_meta": 14.0,
+    "pi_reg_eq": 15.0,
+    "tcr_eq": 116.7,
     "brecha_eq": 5.0,
     "r_neutral": 4.5,
-    "embi_eq": 500.0,
-    "superavit_eq": 1.4,
-    "tot_eq": 102.0,
+    "embi_eq": 550.0,
+    "superavit_eq": 1.35,
+    "tot_eq": 136.8,
     "salario_real_eq": 2.0,
     "reservas_var_eq": 1.2,
 }

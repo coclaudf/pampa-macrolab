@@ -12,6 +12,15 @@ from .kalman import run_kalman_filter
 from .scenarios import MacroScenario, build_model_shock_matrix
 
 
+OBSERVABLE_DOMAIN_FLOORS: Dict[str, float] = {
+    "brecha_ccl": 0.0,   # Brecha financiera CCL vs. oficial >= 0 pp
+    "embi": 150.0,       # Piso institucional de prima soberana Argentina >= 150 pb
+    "tcr": 40.0,         # Índice TCR multilateral estrictamente positivo
+    "tasa_bcra": 0.0,    # Cota cero nominal (ZLB >= 0% TNA)
+    "tot": 40.0,         # Índice de términos de intercambio estrictamente positivo
+}
+
+
 def forecast_fanchart(
     model: BaseDSGEModel,
     sol: Dict,
@@ -74,6 +83,21 @@ def forecast_fanchart(
             Z_all_h, D_all_h = Z_all_base, D_all_base
         mean_obs[h, :] = mean_states[h, :] @ Z_nat_h.T + D_nat_h
         mean_all_obs[h, :] = mean_states[h, :] @ Z_all_h.T + D_all_h
+
+    # Cotas de dominio económico aplicadas únicamente en salida observable prospectiva
+    # (sin alterar jamás matrices F, G, H, M, transición P, Q ni IRFs en desvíos)
+    for j_obs, obs_name in enumerate(model.obs_names):
+        if obs_name in OBSERVABLE_DOMAIN_FLOORS:
+            floor_val = OBSERVABLE_DOMAIN_FLOORS[obs_name]
+            if obs_name == "embi":
+                floor_val = min(floor_val, float(steady_state.get("embi_eq", floor_val)))
+            mean_obs[:, j_obs] = np.maximum(mean_obs[:, j_obs], floor_val)
+    for i_obs, col_name in enumerate(NUMERIC_OBS_COLUMNS):
+        if col_name in OBSERVABLE_DOMAIN_FLOORS:
+            floor_val = OBSERVABLE_DOMAIN_FLOORS[col_name]
+            if col_name == "embi":
+                floor_val = min(floor_val, float(steady_state.get("embi_eq", floor_val)))
+            mean_all_obs[:, i_obs] = np.maximum(mean_all_obs[:, i_obs], floor_val)
 
     std_obs = np.zeros((horizon, m))
     for h in range(horizon):

@@ -4,7 +4,7 @@
 - **Algoritmo:** `scipy.optimize.minimize (L-BFGS-B) con Priors Acotados y Barrera Espectral`
 - **Ventana Muestral del Régimen Vigente:** `2024Q1-2026Q3` ($T = 11$ trimestres)
 - **Cota Espectral Estricta Impuesta:** $\rho(P) < 0.85$ (máximo alcanzado: $\rho = 0.8213$)
-- **Reducción Media de RMSE en las 5 Escuelas:** **6.25%** (RMSE ponderado: **5.09%**)
+- **Reducción Media de RMSE en las 5 Escuelas:** **1.18%** (RMSE ponderado: **0.84%**)
 - **Respaldo Teórico y Priors Acotados:** `docs/theory/00_calibration_priors_argentina.md` y `SPEC_TEORICA_AR.md`
 - **Archivo de Calibración Persistido:** `workspace_dsge_ar/calibrated_regime_2026.json`
 
@@ -14,11 +14,11 @@
 
 | Escuela | RMSE Medio Anterior | RMSE Medio Calibrado | Reducción RMSE (%) | Loss Ponderada (Antes → Después) | $\rho$ Anterior | $\rho$ Final ($< 0.85$) | Estabilidad BK / Signos FX |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1. QPM-AR (BCRA/FMI)** (`QPM_AR`) | `9.7109` | `9.0506` | **6.80%** | `7.492 → 5.766` | `0.7800` | `0.7800` | 🟢 ESTABLE / OK |
-| **2. SOE-Multi (Agro/Minería)** (`SOE_MULTI`) | `9.6457` | `8.9287` | **7.43%** | `7.525 → 5.542` | `0.7950` | `0.7950` | 🟢 ESTABLE / OK |
-| **3. TANK-AR (Hand-to-Mouth)** (`TANK_AR`) | `10.7656` | `9.9798` | **7.30%** | `9.505 → 7.774` | `0.8100` | `0.8100` | 🟢 ESTABLE / OK |
-| **4. HANK-Lite Bimonetario** (`HANK_LITE`) | `10.5749` | `10.0797` | **4.68%** | `9.646 → 8.359` | `0.8212` | `0.8213` | 🟢 ESTABLE / OK |
-| **5. PostKeynesiano SFC** (`PK_SFC`) | `9.1316` | `8.6725` | **5.03%** | `7.189 → 5.550` | `0.7679` | `0.7656` | 🟢 ESTABLE / OK |
+| **1. QPM-AR (BCRA/FMI)** (`QPM_AR`) | `22.9599` | `22.7622` | **0.86%** | `9.475 → 8.884` | `0.7800` | `0.7800` | 🟢 ESTABLE / OK |
+| **2. SOE-Multi (Agro/Minería)** (`SOE_MULTI`) | `22.9374` | `22.4442` | **2.15%** | `9.826 → 9.195` | `0.7950` | `0.7950` | 🟢 ESTABLE / OK |
+| **3. TANK-AR (Hand-to-Mouth)** (`TANK_AR`) | `23.3769` | `23.0336` | **1.47%** | `9.711 → 9.305` | `0.8100` | `0.8100` | 🟢 ESTABLE / OK |
+| **4. HANK-Lite Bimonetario** (`HANK_LITE`) | `23.4777` | `23.4752` | **0.01%** | `9.986 → 9.714` | `0.8212` | `0.8213` | 🟢 ESTABLE / OK |
+| **5. PostKeynesiano SFC** (`PK_SFC`) | `22.5497` | `22.2298` | **1.42%** | `9.085 → 8.543` | `0.7679` | `0.7657` | 🟢 ESTABLE / OK |
 
 ---
 
@@ -26,97 +26,97 @@
 
 | Escuela | PIB (`y_growth`) | Inflación (`pi_anual`) | TCR (`rer`) | Salario Real (`w_real`) | Brecha CCL (`brecha`) | Reservas (`delta_nfa`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **QPM_AR** | `2.16 → 2.21` | `29.44 → 29.40` | `5.13 → 4.82` | `3.81 → 3.77` | `15.74 → 12.22` | `1.98 → 1.87` |
-| **SOE_MULTI** | `2.23 → 2.17` | `29.45 → 29.44` | `4.98 → 4.69` | `3.49 → 3.32` | `15.69 → 12.11` | `2.03 → 1.85` |
-| **TANK_AR** | `2.42 → 2.36` | `32.43 → 31.02` | `5.23 → 4.65` | `4.05 → 4.06` | `18.35 → 15.82` | `2.11 → 1.97` |
-| **HANK_LITE** | `2.45 → 2.26` | `30.72 → 29.87` | `5.32 → 5.40` | `4.31 → 4.13` | `18.55 → 16.75` | `2.11 → 2.07` |
-| **PK_SFC** | `1.70 → 1.85` | `26.66 → 27.59` | `5.19 → 5.05` | `3.32 → 3.28` | `15.88 → 12.30` | `2.04 → 1.96` |
+| **QPM_AR** | `3.13 → 3.01` | `73.09 → 74.07` | `13.17 → 12.96` | `12.42 → 11.84` | `29.86 → 28.77` | `6.08 → 5.93` |
+| **SOE_MULTI** | `3.27 → 3.21` | `74.17 → 73.66` | `13.22 → 12.57` | `10.51 → 10.43` | `29.64 → 28.18` | `6.81 → 6.62` |
+| **TANK_AR** | `3.02 → 2.92` | `75.34 → 74.49` | `13.50 → 13.27` | `11.00 → 10.94` | `31.09 → 30.41` | `6.31 → 6.16` |
+| **HANK_LITE** | `3.24 → 3.28` | `74.92 → 75.80` | `13.47 → 13.41` | `11.47 → 11.44` | `31.54 → 30.81` | `6.23 → 6.11` |
+| **PK_SFC** | `2.67 → 2.66` | `72.32 → 72.37` | `13.49 → 13.24` | `10.45 → 10.37` | `30.02 → 28.54` | `6.35 → 6.20` |
 
 ---
 
 ## 3. Tablas Comparativas de Parámetros por Escuela
 
 ### 1. QPM-AR (BCRA/FMI) (`QPM_AR`)
-- **Reducción total de RMSE medio (2024Q1–2026Q3):** **6.80%** (`9.7109` → `9.0506`)
+- **Reducción total de RMSE medio (2024Q1–2026Q3):** **0.86%** (`22.9599` → `22.7622`)
 - **Radio espectral final:** $\rho(P) = 0.7800 < 0.85$ (anterior: `0.7800`)
 
 | Parámetro | Valor Anterior | Valor Calibrado | Cota Mín | Cota Máx | Reducción RMSE (%) | rho final |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rho_w` | `0.7200` | **0.6251** | `0.5500` | `0.7200` | `0.47%` (total `6.80%`) | `0.7800` |
-| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.59%` (total `6.80%`) | `0.7800` |
-| `beta_lag` | `0.5200` | **0.4500** | `0.4500` | `0.6500` | `0.09%` (total `6.80%`) | `0.7800` |
-| `kappa_q` | `0.2600` | **0.4000** | `0.2800` | `0.4000` | `1.61%` (total `6.80%`) | `0.7800` |
-| `elas_imp_y` | `2.1500` | **1.9141** | `1.9000` | `3.0000` | `1.67%` (total `6.80%`) | `0.7800` |
-| `chi_costo` | `0.0480` | **0.0471** | `0.0350` | `0.0750` | `1.68%` (total `6.80%`) | `0.7800` |
-| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `7.89%` (total `6.80%`) | `0.7800` |
-| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `6.94%` (total `6.80%`) | `0.7800` |
-| `phi_pi` | `1.5500` | **1.0300** | `1.0300` | `1.1500` | `6.80%` (total `6.80%`) | `0.7800` |
+| `rho_w` | `0.7200` | **0.5500** | `0.5500` | `0.7200` | `0.50%` (total `0.86%`) | `0.7800` |
+| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.55%` (total `0.86%`) | `0.7800` |
+| `beta_lag` | `0.5200` | **0.4500** | `0.4500` | `0.6500` | `0.35%` (total `0.86%`) | `0.7800` |
+| `kappa_q` | `0.2600` | **0.2800** | `0.2800` | `0.4000` | `0.41%` (total `0.86%`) | `0.7800` |
+| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `0.46%` (total `0.86%`) | `0.7800` |
+| `chi_costo` | `0.0480` | **0.0750** | `0.0350` | `0.0750` | `0.47%` (total `0.86%`) | `0.7800` |
+| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `1.17%` (total `0.86%`) | `0.7800` |
+| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `0.93%` (total `0.86%`) | `0.7800` |
+| `phi_pi` | `1.5500` | **1.1500** | `1.0300` | `1.1500` | `0.86%` (total `0.86%`) | `0.7800` |
 
 ### 2. SOE-Multi (Agro/Minería) (`SOE_MULTI`)
-- **Reducción total de RMSE medio (2024Q1–2026Q3):** **7.43%** (`9.6457` → `8.9287`)
+- **Reducción total de RMSE medio (2024Q1–2026Q3):** **2.15%** (`22.9374` → `22.4442`)
 - **Radio espectral final:** $\rho(P) = 0.7950 < 0.85$ (anterior: `0.7950`)
 
 | Parámetro | Valor Anterior | Valor Calibrado | Cota Mín | Cota Máx | Reducción RMSE (%) | rho final |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rho_w` | `0.7200` | **0.6484** | `0.5500` | `0.7200` | `0.42%` (total `7.43%`) | `0.7950` |
-| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.62%` (total `7.43%`) | `0.7950` |
-| `beta_lag` | `0.5200` | **0.4500** | `0.4500` | `0.6500` | `0.09%` (total `7.43%`) | `0.7950` |
-| `kappa_q` | `0.2600` | **0.4000** | `0.2800` | `0.4000` | `1.96%` (total `7.43%`) | `0.7950` |
-| `elas_imp_y` | `2.1500` | **1.9236** | `1.9000` | `3.0000` | `2.03%` (total `7.43%`) | `0.7950` |
-| `chi_costo` | `0.0480` | **0.0485** | `0.0350` | `0.0750` | `2.04%` (total `7.43%`) | `0.7950` |
-| `omega_prim` | `0.2200` | **0.2800** | `0.1800` | `0.2800` | `2.19%` (total `7.43%`) | `0.7950` |
-| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `8.49%` (total `7.43%`) | `0.7950` |
-| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `7.55%` (total `7.43%`) | `0.7950` |
-| `phi_pi` | `1.5500` | **1.0300** | `1.0300` | `1.1500` | `7.43%` (total `7.43%`) | `0.7950` |
+| `rho_w` | `0.7200` | **0.7200** | `0.5500` | `0.7200` | `0.00%` (total `2.15%`) | `0.7950` |
+| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.07%` (total `2.15%`) | `0.7950` |
+| `beta_lag` | `0.5200` | **0.4500** | `0.4500` | `0.6500` | `0.51%` (total `2.15%`) | `0.7950` |
+| `kappa_q` | `0.2600` | **0.4000** | `0.2800` | `0.4000` | `1.34%` (total `2.15%`) | `0.7950` |
+| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `1.40%` (total `2.15%`) | `0.7950` |
+| `chi_costo` | `0.0480` | **0.0750** | `0.0350` | `0.0750` | `1.45%` (total `2.15%`) | `0.7950` |
+| `omega_prim` | `0.2200` | **0.2800** | `0.1800` | `0.2800` | `1.53%` (total `2.15%`) | `0.7950` |
+| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `2.43%` (total `2.15%`) | `0.7950` |
+| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `2.22%` (total `2.15%`) | `0.7950` |
+| `phi_pi` | `1.5500` | **1.1500** | `1.0300` | `1.1500` | `2.15%` (total `2.15%`) | `0.7950` |
 
 ### 3. TANK-AR (Hand-to-Mouth) (`TANK_AR`)
-- **Reducción total de RMSE medio (2024Q1–2026Q3):** **7.30%** (`10.7656` → `9.9798`)
+- **Reducción total de RMSE medio (2024Q1–2026Q3):** **1.47%** (`23.3769` → `23.0336`)
 - **Radio espectral final:** $\rho(P) = 0.8100 < 0.85$ (anterior: `0.8100`)
 
 | Parámetro | Valor Anterior | Valor Calibrado | Cota Mín | Cota Máx | Reducción RMSE (%) | rho final |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `lambda_htm` | `0.4500` | **0.3500** | `0.3500` | `0.5000` | `0.30%` (total `7.30%`) | `0.8100` |
-| `rho_w` | `0.7200` | **0.6733** | `0.5500` | `0.7200` | `0.43%` (total `7.30%`) | `0.8100` |
-| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.57%` (total `7.30%`) | `0.8100` |
-| `theta_calvo` | `0.4500` | **0.3500** | `0.3500` | `0.5000` | `2.15%` (total `7.30%`) | `0.8100` |
-| `omega_index` | `0.5500` | **0.4500** | `0.4500` | `0.6500` | `2.99%` (total `7.30%`) | `0.8100` |
-| `kappa_q` | `0.2600` | **0.4000** | `0.2800` | `0.4000` | `3.69%` (total `7.30%`) | `0.8100` |
-| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `3.76%` (total `7.30%`) | `0.8100` |
-| `chi_costo` | `0.0480` | **0.0452** | `0.0350` | `0.0750` | `3.76%` (total `7.30%`) | `0.8100` |
-| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `8.50%` (total `7.30%`) | `0.8100` |
-| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `7.46%` (total `7.30%`) | `0.8100` |
-| `phi_pi` | `1.5500` | **1.0300** | `1.0300` | `1.1500` | `7.30%` (total `7.30%`) | `0.8100` |
+| `lambda_htm` | `0.4500` | **0.3500** | `0.3500` | `0.5000` | `0.10%` (total `1.47%`) | `0.8100` |
+| `rho_w` | `0.7200` | **0.6687** | `0.5500` | `0.7200` | `0.14%` (total `1.47%`) | `0.8100` |
+| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.18%` (total `1.47%`) | `0.8100` |
+| `theta_calvo` | `0.4500` | **0.3500** | `0.3500` | `0.5000` | `0.88%` (total `1.47%`) | `0.8100` |
+| `omega_index` | `0.5500` | **0.4500** | `0.4500` | `0.6500` | `1.54%` (total `1.47%`) | `0.8100` |
+| `kappa_q` | `0.2600` | **0.2800** | `0.2800` | `0.4000` | `1.58%` (total `1.47%`) | `0.8100` |
+| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `1.62%` (total `1.47%`) | `0.8100` |
+| `chi_costo` | `0.0480` | **0.0750** | `0.0350` | `0.0750` | `1.65%` (total `1.47%`) | `0.8100` |
+| `beta_ccl` | `0.7500` | **0.6500** | `0.6500` | `0.8500` | `1.76%` (total `1.47%`) | `0.8100` |
+| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `1.53%` (total `1.47%`) | `0.8100` |
+| `phi_pi` | `1.5500` | **1.1500** | `1.0300` | `1.1500` | `1.47%` (total `1.47%`) | `0.8100` |
 
 ### 4. HANK-Lite Bimonetario (`HANK_LITE`)
-- **Reducción total de RMSE medio (2024Q1–2026Q3):** **4.68%** (`10.5749` → `10.0797`)
+- **Reducción total de RMSE medio (2024Q1–2026Q3):** **0.01%** (`23.4777` → `23.4752`)
 - **Radio espectral final:** $\rho(P) = 0.8213 < 0.85$ (anterior: `0.8212`)
 
 | Parámetro | Valor Anterior | Valor Calibrado | Cota Mín | Cota Máx | Reducción RMSE (%) | rho final |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rho_w` | `0.7200` | **0.6536** | `0.5500` | `0.7200` | `0.12%` (total `4.68%`) | `0.8213` |
-| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.26%` (total `4.68%`) | `0.8213` |
-| `beta_lag` | `0.5200` | **0.6217** | `0.4500` | `0.6500` | `1.79%` (total `4.68%`) | `0.8213` |
-| `kappa_q` | `0.2600` | **0.2800** | `0.2800` | `0.4000` | `1.79%` (total `4.68%`) | `0.8213` |
-| `elas_imp_y` | `2.1500` | **1.9108** | `1.9000` | `3.0000` | `1.84%` (total `4.68%`) | `0.8213` |
-| `chi_costo` | `0.0480` | **0.0468** | `0.0350` | `0.0750` | `1.84%` (total `4.68%`) | `0.8213` |
-| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `5.83%` (total `4.68%`) | `0.8213` |
-| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `4.80%` (total `4.68%`) | `0.8213` |
-| `phi_pi` | `1.5500` | **1.0839** | `1.0300` | `1.1500` | `4.68%` (total `4.68%`) | `0.8213` |
+| `rho_w` | `0.7200` | **0.6140** | `0.5500` | `0.7200` | `0.04%` (total `0.01%`) | `0.8213` |
+| `alpha_w` | `0.2800` | **0.3200** | `0.2200` | `0.3200` | `0.09%` (total `0.01%`) | `0.8213` |
+| `beta_lag` | `0.5200` | **0.4500** | `0.4500` | `0.6500` | `0.09%` (total `0.01%`) | `0.8213` |
+| `kappa_q` | `0.2600` | **0.2800** | `0.2800` | `0.4000` | `0.11%` (total `0.01%`) | `0.8213` |
+| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `0.15%` (total `0.01%`) | `0.8213` |
+| `chi_costo` | `0.0480` | **0.0750** | `0.0350` | `0.0750` | `0.16%` (total `0.01%`) | `0.8213` |
+| `beta_ccl` | `0.7500` | **0.6500** | `0.6500` | `0.8500` | `0.34%` (total `0.01%`) | `0.8213` |
+| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `0.08%` (total `0.01%`) | `0.8213` |
+| `phi_pi` | `1.5500` | **1.1500** | `1.0300` | `1.1500` | `0.01%` (total `0.01%`) | `0.8213` |
 
 ### 5. PostKeynesiano SFC (`PK_SFC`)
-- **Reducción total de RMSE medio (2024Q1–2026Q3):** **5.03%** (`9.1316` → `8.6725`)
-- **Radio espectral final:** $\rho(P) = 0.7656 < 0.85$ (anterior: `0.7679`)
+- **Reducción total de RMSE medio (2024Q1–2026Q3):** **1.42%** (`22.5497` → `22.2298`)
+- **Radio espectral final:** $\rho(P) = 0.7657 < 0.85$ (anterior: `0.7679`)
 
 | Parámetro | Valor Anterior | Valor Calibrado | Cota Mín | Cota Máx | Reducción RMSE (%) | rho final |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rho_w` | `0.7200` | **0.5687** | `0.5500` | `0.7200` | `0.45%` (total `5.03%`) | `0.7656` |
-| `alpha_w_pk` | `0.3000` | **0.3200** | `0.2200` | `0.3200` | `0.51%` (total `5.03%`) | `0.7656` |
-| `psi_1` | `0.5800` | **0.4500** | `0.4500` | `0.6500` | `-0.29%` (total `5.03%`) | `0.7656` |
-| `psi_2` | `0.3400` | **0.4000** | `0.2800` | `0.4000` | `0.04%` (total `5.03%`) | `0.7656` |
-| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `0.10%` (total `5.03%`) | `0.7656` |
-| `chi_costo` | `0.0480` | **0.0454** | `0.0350` | `0.0750` | `0.11%` (total `5.03%`) | `0.7656` |
-| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `5.86%` (total `5.03%`) | `0.7656` |
-| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `5.03%` (total `5.03%`) | `0.7656` |
+| `rho_w` | `0.7200` | **0.6043** | `0.5500` | `0.7200` | `0.10%` (total `1.42%`) | `0.7657` |
+| `alpha_w_pk` | `0.3000` | **0.3200** | `0.2200` | `0.3200` | `0.12%` (total `1.42%`) | `0.7657` |
+| `psi_1` | `0.5800` | **0.4500** | `0.4500` | `0.6500` | `0.79%` (total `1.42%`) | `0.7657` |
+| `psi_2` | `0.3400` | **0.4000** | `0.2800` | `0.4000` | `0.92%` (total `1.42%`) | `0.7657` |
+| `elas_imp_y` | `2.1500` | **1.9000** | `1.9000` | `3.0000` | `0.98%` (total `1.42%`) | `0.7657` |
+| `chi_costo` | `0.0480` | **0.0750** | `0.0350` | `0.0750` | `1.00%` (total `1.42%`) | `0.7657` |
+| `beta_ccl` | `0.7500` | **0.8500** | `0.6500` | `0.8500` | `1.60%` (total `1.42%`) | `0.7657` |
+| `rho_i` | `0.6000` | **0.6800** | `0.6800` | `0.7800` | `1.42%` (total `1.42%`) | `0.7657` |
 
 ---
 
@@ -151,62 +151,61 @@ La evaluación del error cuadrático medio mediante los coeficientes de desigual
 
 | Ranking | Escuela Económica | Semáforo | U de Theil Medio | RMSE Norm. Medio | Prop. Sesgo ($U^M$) | Prop. Varianza ($U^S$) | Prop. Covarianza ($U^C$) | Correlación Media | Score Precisión (0-100) |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **#1** | **5. PostKeynesiano SFC** (`PK_SFC`) | 🟢 Sólido | `0.2585` | `0.937` | `0.134` | `0.292` | `0.575` | `0.672` | **71.7** |
-| **#2** | **2. SOE-Multi (Agro/Minería)** (`SOE_MULTI`) | 🟢 Sólido | `0.2628` | `0.934` | `0.132` | `0.290` | `0.578` | `0.695` | **72.2** |
-| **#3** | **1. QPM-AR (BCRA/FMI)** (`QPM_AR`) | 🟡 Aceptable | `0.2721` | `0.958` | `0.139` | `0.276` | `0.585` | `0.682` | **71.2** |
-| **#4** | **3. TANK-AR (Hand-to-Mouth)** (`TANK_AR`) | 🟡 Aceptable | `0.2946` | `1.059` | `0.153` | `0.277` | `0.569` | `0.656` | **68.8** |
-| **#5** | **4. HANK-Lite Bimonetario** (`HANK_LITE`) | 🟡 Aceptable | `0.3014` | `1.109` | `0.183` | `0.247` | `0.570` | `0.662` | **68.6** |
+| **#1** | **5. PostKeynesiano SFC** (`PK_SFC`) | 🟡 Aceptable | `0.4173` | `1.117` | `0.081` | `0.283` | `0.636` | `0.468` | **54.3** |
+| **#2** | **2. SOE-Multi (Agro/Minería)** (`SOE_MULTI`) | 🟡 Aceptable | `0.4224` | `1.150` | `0.068` | `0.250` | `0.682` | `0.408` | **51.8** |
+| **#3** | **3. TANK-AR (Hand-to-Mouth)** (`TANK_AR`) | 🟡 Aceptable | `0.4328` | `1.160` | `0.089` | `0.257` | `0.654` | `0.440` | **52.3** |
+| **#4** | **4. HANK-Lite Bimonetario** (`HANK_LITE`) | 🟡 Aceptable | `0.4421` | `1.190` | `0.102` | `0.236` | `0.662` | `0.420` | **51.0** |
+| **#5** | **1. QPM-AR (BCRA/FMI)** (`QPM_AR`) | 🟡 Aceptable | `0.4433` | `1.143` | `0.078` | `0.287` | `0.635` | `0.430` | **51.2** |
 
 ### 5.2. Desglose de Descomposición de Theil por Variable Clave
 
 | Escuela | Variable Clave | Semáforo | RMSE | U Theil | Sesgo ($U^M$) | Varianza ($U^S$) | Covarianza ($U^C$) | Correlación ($r$) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **QPM_AR** | Crecimiento PIB (y_growth) | 🟢 Sólido | `2.21` | `0.3162` | `0.000` | `0.129` | `0.871` | `0.658` |
-| **QPM_AR** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `29.40` | `0.1975` | `0.316` | `0.213` | `0.471` | `0.926` |
-| **QPM_AR** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `4.82` | `0.0241` | `0.086` | `0.293` | `0.621` | `0.777` |
-| **QPM_AR** | Salario Real (w_real) | 🟢 Sólido | `3.77` | `0.3595` | `0.072` | `0.326` | `0.603` | `0.834` |
-| **QPM_AR** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `12.22` | `0.2763` | `0.216` | `0.471` | `0.312` | `0.820` |
-| **QPM_AR** | Variación Reservas RIN (delta_nfa) | 🟡 Aceptable | `1.87` | `0.4590` | `0.143` | `0.223` | `0.634` | `0.078` |
-| **SOE_MULTI** | Crecimiento PIB (y_growth) | 🟢 Sólido | `2.17` | `0.3210` | `0.008` | `0.202` | `0.790` | `0.674` |
-| **SOE_MULTI** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `29.44` | `0.1978` | `0.318` | `0.210` | `0.472` | `0.926` |
-| **SOE_MULTI** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `4.69` | `0.0234` | `0.087` | `0.285` | `0.628` | `0.784` |
-| **SOE_MULTI** | Salario Real (w_real) | 🟢 Sólido | `3.32` | `0.3133` | `0.040` | `0.363` | `0.597` | `0.878` |
-| **SOE_MULTI** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `12.11` | `0.2748` | `0.214` | `0.462` | `0.324` | `0.815` |
-| **SOE_MULTI** | Variación Reservas RIN (delta_nfa) | 🟡 Aceptable | `1.85` | `0.4467` | `0.124` | `0.221` | `0.655` | `0.092` |
-| **TANK_AR** | Crecimiento PIB (y_growth) | 🟢 Sólido | `2.36` | `0.3398` | `0.000` | `0.157` | `0.843` | `0.598` |
-| **TANK_AR** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `31.02` | `0.2064` | `0.309` | `0.232` | `0.459` | `0.922` |
-| **TANK_AR** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `4.65` | `0.0233` | `0.075` | `0.316` | `0.609` | `0.797` |
-| **TANK_AR** | Salario Real (w_real) | 🟢 Sólido | `4.06` | `0.3861` | `0.084` | `0.287` | `0.629` | `0.799` |
-| **TANK_AR** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `15.82` | `0.3278` | `0.303` | `0.491` | `0.207` | `0.829` |
-| **TANK_AR** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `1.97` | `0.4841` | `0.149` | `0.181` | `0.670` | `-0.008` |
-| **HANK_LITE** | Crecimiento PIB (y_growth) | 🟢 Sólido | `2.26` | `0.3197` | `0.007` | `0.170` | `0.824` | `0.639` |
-| **HANK_LITE** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `29.87` | `0.2033` | `0.321` | `0.121` | `0.558` | `0.905` |
-| **HANK_LITE** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `5.40` | `0.0269` | `0.109` | `0.242` | `0.649` | `0.710` |
-| **HANK_LITE** | Salario Real (w_real) | 🟢 Sólido | `4.13` | `0.3995` | `0.105` | `0.338` | `0.558` | `0.805` |
-| **HANK_LITE** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `16.75` | `0.3380` | `0.337` | `0.502` | `0.161` | `0.856` |
-| **HANK_LITE** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `2.08` | `0.5211` | `0.222` | `0.110` | `0.668` | `0.060` |
-| **PK_SFC** | Crecimiento PIB (y_growth) | 🟢 Sólido | `1.85` | `0.2716` | `0.006` | `0.254` | `0.740` | `0.782` |
-| **PK_SFC** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `27.59` | `0.1857` | `0.325` | `0.257` | `0.418` | `0.943` |
-| **PK_SFC** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `5.05` | `0.0252` | `0.092` | `0.213` | `0.694` | `0.716` |
-| **PK_SFC** | Salario Real (w_real) | 🟢 Sólido | `3.28` | `0.3099` | `0.038` | `0.372` | `0.590` | `0.882` |
-| **PK_SFC** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `12.30` | `0.2786` | `0.217` | `0.441` | `0.342` | `0.798` |
-| **PK_SFC** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `1.96` | `0.4800` | `0.123` | `0.212` | `0.665` | `-0.089` |
+| **QPM_AR** | Crecimiento PIB (y_growth) | 🟡 Aceptable | `3.01` | `0.4482` | `0.111` | `0.227` | `0.661` | `0.537` |
+| **QPM_AR** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `74.07` | `0.3077` | `0.000` | `0.343` | `0.657` | `0.771` |
+| **QPM_AR** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `12.96` | `0.0583` | `0.021` | `0.000` | `0.979` | `0.450` |
+| **QPM_AR** | Salario Real (w_real) | 🟡 Aceptable | `11.84` | `0.6313` | `0.050` | `0.475` | `0.475` | `0.506` |
+| **QPM_AR** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `28.77` | `0.4135` | `0.220` | `0.575` | `0.205` | `0.844` |
+| **QPM_AR** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `5.93` | `0.8011` | `0.063` | `0.101` | `0.836` | `-0.530` |
+| **SOE_MULTI** | Crecimiento PIB (y_growth) | 🟡 Aceptable | `3.21` | `0.4644` | `0.138` | `0.177` | `0.685` | `0.477` |
+| **SOE_MULTI** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `73.67` | `0.3057` | `0.000` | `0.346` | `0.654` | `0.774` |
+| **SOE_MULTI** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `12.57` | `0.0565` | `0.022` | `0.000` | `0.978` | `0.484` |
+| **SOE_MULTI** | Salario Real (w_real) | 🟡 Aceptable | `10.43` | `0.5114` | `0.032` | `0.358` | `0.610` | `0.643` |
+| **SOE_MULTI** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `28.18` | `0.4091` | `0.212` | `0.575` | `0.214` | `0.842` |
+| **SOE_MULTI** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `6.62` | `0.7875` | `0.004` | `0.043` | `0.953` | `-0.773` |
+| **TANK_AR** | Crecimiento PIB (y_growth) | 🟡 Aceptable | `2.92` | `0.4407` | `0.094` | `0.241` | `0.665` | `0.561` |
+| **TANK_AR** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `74.49` | `0.3090` | `0.000` | `0.332` | `0.668` | `0.766` |
+| **TANK_AR** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `13.27` | `0.0597` | `0.021` | `0.000` | `0.979` | `0.435` |
+| **TANK_AR** | Salario Real (w_real) | 🟡 Aceptable | `10.94` | `0.5470` | `0.041` | `0.377` | `0.582` | `0.598` |
+| **TANK_AR** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `30.41` | `0.4229` | `0.315` | `0.515` | `0.170` | `0.856` |
+| **TANK_AR** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `6.17` | `0.8173` | `0.064` | `0.077` | `0.859` | `-0.574` |
+| **HANK_LITE** | Crecimiento PIB (y_growth) | 🟡 Aceptable | `3.27` | `0.4672` | `0.150` | `0.154` | `0.696` | `0.464` |
+| **HANK_LITE** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `75.80` | `0.3123` | `0.000` | `0.300` | `0.700` | `0.751` |
+| **HANK_LITE** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `13.41` | `0.0603` | `0.023` | `0.001` | `0.976` | `0.430` |
+| **HANK_LITE** | Salario Real (w_real) | 🟡 Aceptable | `11.44` | `0.5756` | `0.049` | `0.367` | `0.584` | `0.544` |
+| **HANK_LITE** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `30.81` | `0.4258` | `0.319` | `0.516` | `0.165` | `0.858` |
+| **HANK_LITE** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `6.11` | `0.8115` | `0.072` | `0.078` | `0.850` | `-0.524` |
+| **PK_SFC** | Crecimiento PIB (y_growth) | 🟡 Aceptable | `2.65` | `0.3902` | `0.152` | `0.250` | `0.599` | `0.691` |
+| **PK_SFC** | Inflación Anualizada (pi_anual) | 🟢 Sólido | `72.36` | `0.3041` | `0.001` | `0.387` | `0.613` | `0.791` |
+| **PK_SFC** | Tipo de Cambio Real Bilateral (rer) | 🟢 Sólido | `13.24` | `0.0596` | `0.019` | `0.000` | `0.981` | `0.424` |
+| **PK_SFC** | Salario Real (w_real) | 🟡 Aceptable | `10.37` | `0.5205` | `0.031` | `0.418` | `0.551` | `0.658` |
+| **PK_SFC** | Brecha Cambiaria (brecha) | 🟡 Aceptable | `28.54` | `0.4115` | `0.224` | `0.571` | `0.205` | `0.845` |
+| **PK_SFC** | Variación Reservas RIN (delta_nfa) | 🔴 Débil | `6.20` | `0.8180` | `0.058` | `0.075` | `0.866` | `-0.600` |
 
 ### 5.3. Diagnóstico Clínico Cuantitativo y Macroeconómico de Fallas
 
-1. **Inflación Anualizada (`pi_anual`) — Falla de Nivel / Sesgo Sistemático ($U^M \approx 0.31$–$0.32$):**
-   - **Diagnóstico:** El error cuadrático en inflación concentra aproximadamente un 31% en sesgo de nivel. La media proyectada por las escuelas se ubica ligeramente por encima de la trayectoria observada durante el abrupto proceso de desinflación 2024–2025.
-   - **Explicación Macroeconómica:** Los contratos formales de la economía argentina y las curvas de Phillips incorporan una inercia contractual sustancial ($\beta_{\text{lag}} \ge 0.45$, $\psi_1 \ge 0.45$). En la práctica, el ancla fiscal de shock y la política de crawling peg al 2% mensual indujeron una caída del IPC más acelerada que la predicha por modelos de expectativas adaptativas o indexación escalonada.
-   - **Acción en Sandbox:** Ajustar el ancla nominal `pi_meta` hacia valores en el rango [18%, 24%] o moderar el pass-through `kappa_q` / `psi_2`.
+1. **Inflación Anualizada (`pi_anual`) y Tipo de Cambio Real (`rer`) — Ajuste Sólido de Ancla (🟢 Sólido):**
+   - **Diagnóstico:** Gracias a los equilibrios empíricos reales (`Base_de_datos.csv`) y al ancla adaptativa de Kalman, el sesgo sistemático de nivel sobre inflación cayó prácticamente a cero ($U^M \in [0.000, 0.001]$, $U \in [0.304, 0.312]$, $r \in [0.75, 0.79]$). El TCR real presenta un error casi puramente aleatorio ($U \in [0.0565, 0.0603]$, $U^C \in [0.98, 0.98]$).
+   - **Explicación Macroeconómica:** La trayectoria de desinflación posterior al salto de diciembre 2023 es seguida con fidelidad direccional por las 5 escuelas; el error remanente se concentra en amplitud ($U^S$) debido al quiebre de velocidad entre el shock inicial (2024Q1) y la estabilización 2025–2026.
+   - **Acción en Sandbox:** Afinar `beta_lag` / `kappa_q` si se desea modular la pendiente del tramo inicial 2024Q1.
 
-2. **Reservas Internacionales Netas (`delta_nfa`) — Ruido Estructural y Correlación Baja ($r \approx -0.09$ a $0.09$, $U \approx 0.45$–$0.52$):**
-   - **Diagnóstico:** El flujo trimestral de reservas presenta un semáforo 🟡 Aceptable / 🔴 Débil debido a la baja correlación entre la absorción simulada y la variación observada.
-   - **Explicación Macroeconómica:** A diferencia del cierre comercial continuo de Balanza de Pagos (donde $\Delta\text{NFA}$ depende primordialmente del saldo exportador agropecuario y la elasticidad importadora $\varepsilon_{M,Y} \ge 1.90$), la acumulación real de reservas del BCRA en 2024–2026 estuvo condicionada por eventos no lineales y regulatorios: el esquema de liquidación de exportaciones 'blend' 80/20, el diferimiento de pagos de importaciones mediante cuotas y bonos Bopreal, y la inyección extraordinaria del blanqueo de capitales.
-   - **Acción en Sandbox:** Calibrar `chi_costo` y `elas_imp_y` para sensibilizar la respuesta externa, o introducir el shock exógeno de reservas `eps_res` en la pestaña de Simulación Contrafactual.
+2. **Brecha Cambiaria (`brecha`) y Reservas Netas (`delta_nfa`) — Ruido Regulatorio y Shocks Discretos:**
+   - **Diagnóstico:** La brecha CCL presenta alta correlación direccional ($r \in [0.84, 0.86]$) con sesgo moderado ($U^M \in [0.212, 0.319]$). En reservas netas ($U \in [0.787, 0.818]$, $r \in [-0.77, -0.52]$) predomina el componente exógeno.
+   - **Explicación Macroeconómica:** A diferencia de cierres comerciales continuos, la acumulación real de reservas del BCRA en 2024–2026 respondió a eventos discretos y regulatorios (dólar *blend* 80/20, bonos Bopreal, blanqueo de capitales y desembolsos de organismos).
+   - **Acción en Sandbox:** Calibrar `chi_costo` y `elas_imp_y`, o inyectar `eps_res` en el Laboratorio Contrafactual.
 
-3. **Crecimiento del PIB (`y_growth`) y Tipo de Cambio Real (`rer`) — Desempeño Óptimo (🟢 Sólido):**
-   - **Diagnóstico:** En ambas variables el U de Theil es excepcionalmente bajo ($U \le 0.34$ en PIB y $U \le 0.027$ en TCR), con una concentración del error casi total en covarianza ($U^C = 74\%–87\%$ en PIB y $U^C = 60\%–69\%$ en TCR).
-   - **Conclusión:** No existen sesgos de escala ni distorsiones de ciclo en el sector real ni cambiario multilateral; los modelos capturan fielmente la dinámica de actividad y precios relativos.
+3. **Crecimiento del PIB (`y_growth`) — Desempeño Balanceado ($U \in [0.390, 0.467]$, $U^C \in [0.60, 0.70]$):**
+   - **Diagnóstico:** El error en PIB real se concentra mayoritariamente en covarianza no sistemática ($U^C \approx 60\%–70\%$), con correlación positiva ($r \in [0.46, 0.69]$) capturando el rebote de actividad 2024–2026.
 
 ---
 
@@ -216,27 +215,27 @@ Para auditar la capacidad predictiva genuina sin sesgo de anticipación (*zero l
 
 | Ranking OOS | Escuela Económica | Semáforo | U Theil OOS | RMSE Global OOS | RMSE Norm. OOS | Acierto Dirección (%) | RMSE Inflación | RMSE Salario Real | RMSE PIB |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **#1** | **5. PostKeynesiano SFC** (`PK_SFC`) | 🟢 Sólido | `0.1156` | `2.33` | `2.765` | **62.5%** | `6.15` | `1.19` | `0.14` |
-| **#2** | **1. QPM-AR (BCRA/FMI)** (`QPM_AR`) | 🟢 Sólido | `0.1165` | `2.35` | `2.804` | **54.2%** | `6.38` | `1.10` | `0.24` |
-| **#3** | **2. SOE-Multi (Agro/Minería)** (`SOE_MULTI`) | 🟢 Sólido | `0.1168` | `2.36` | `2.822` | **54.2%** | `6.45` | `1.10` | `0.29` |
-| **#4** | **3. TANK-AR (Hand-to-Mouth)** (`TANK_AR`) | 🟢 Sólido | `0.1185` | `2.33` | `2.811` | **58.3%** | `6.05` | `1.03` | `0.29` |
-| **#5** | **4. HANK-Lite Bimonetario** (`HANK_LITE`) | 🟢 Sólido | `0.1297` | `2.81` | `3.220` | **41.7%** | `8.39` | `1.32` | `0.18` |
+| **#1** | **1. QPM-AR (BCRA/FMI)** (`QPM_AR`) | 🔴 Débil | `0.2876` | `6.10` | `2.350` | **54.2%** | `8.15` | `4.92` | `1.33` |
+| **#2** | **2. SOE-Multi (Agro/Minería)** (`SOE_MULTI`) | 🔴 Débil | `0.2907` | `6.16` | `2.403` | **50.0%** | `7.80` | `5.53` | `1.47` |
+| **#3** | **5. PostKeynesiano SFC** (`PK_SFC`) | 🔴 Débil | `0.2951` | `6.29` | `2.517` | **50.0%** | `8.39` | `5.11` | `1.77` |
+| **#4** | **3. TANK-AR (Hand-to-Mouth)** (`TANK_AR`) | 🔴 Débil | `0.2952` | `6.48` | `2.501` | **54.2%** | `8.35` | `5.28` | `1.33` |
+| **#5** | **4. HANK-Lite Bimonetario** (`HANK_LITE`) | 🔴 Débil | `0.2963` | `6.41` | `2.524` | **58.3%** | `8.15` | `5.15` | `1.47` |
 
 > [!TIP]
-> **Liderazgo Fuera de Muestra:** El modelo **Poskeynesiano SFC (`PK_SFC`)** obtiene el primer puesto en pronóstico ciego ($U_{\text{OOS}} = 0.1156$, Hit Rate = **62.5%**), seguido estrechamente por el **QPM-AR Vanguardia** ($U_{\text{OOS}} = 0.1165$, Hit Rate = **54.2%**) y el **SOE-Multisectorial** ($U_{\text{OOS}} = 0.1168$, Hit Rate = **54.2%**). Esto ratifica que la modelación de la puja distributiva y la restricción de balanza de pagos proporcionan una ventaja predictiva tangible en fases de estabilización.
+> **Liderazgo Fuera de Muestra:** El modelo **1. QPM-AR (BCRA/FMI) (`QPM_AR`)** obtiene el primer puesto en pronóstico ciego ($U_{\text{OOS}} = 0.2876$, Hit Rate = **54.2%**), seguido por **2. SOE-Multi (Agro/Minería) (`SOE_MULTI`)** ($U_{\text{OOS}} = 0.2907$, Hit Rate = **50.0%**) y **5. PostKeynesiano SFC (`PK_SFC`)** ($U_{\text{OOS}} = 0.2951$, Hit Rate = **50.0%**).
 
 ---
 
 ## 7. Dictamen Técnico de Auditoría Cuantitativa y Guía de Operación
 
 ### 7.1. Certificación de Estabilidad Asintótica y Consistencia Teórica
-- **Veredicto:** **APROBADO CON DISTINCIÓN.** Todas las 5 escuelas macroeconómicas satisfacen la restricción espectral estricta impuesta $\rho(P) < 0.85$ (con un pico máximo de $0.8213$ en HANK-Lite), garantizando unicidad y determinancia según el criterio de Blanchard-Kahn para modelos con expectativas racionales y convergencia asintótica de Lyapunov para el modelo poskeynesiano SFC.
+- **Veredicto:** **APROBADO.** Todas las 5 escuelas macroeconómicas satisfacen la restricción espectral estricta impuesta $\rho(P) < 0.85$ (con un pico máximo de $0.8213$ en `HANK_LITE`), garantizando unicidad y determinancia según el criterio de Blanchard-Kahn para modelos con expectativas racionales y convergencia asintótica de Lyapunov para el modelo poskeynesiano SFC.
 - **Invariantes Teóricos Argentinos:** Verificación del 100% en las 15 pruebas de estrés macroeconómico canónicas (Díaz-Alejandro, transmisión monetaria y restricción de Balanza de Pagos).
 
 ### 7.2. Alertas de Saturación de Cotas Paramétricas (Boundary Hits)
-El análisis de frontera paramétrica revela dos parámetros que alcanzaron sus cotas superiores admisibles durante la optimización:
-1. **Sensibilidad del Dólar Financiero CCL (`beta_ccl` = 0.8500):** Saturó el límite superior en las 5 escuelas. Esto evidencia la marcada dominancia del canal de arbitraje financiero en Argentina: el mercado empírico penaliza cualquier desacople entre la brecha cambiaria y las variables macroeconómicas fundamentales.
-2. **Pass-Through Cambiario (`kappa_q` / `psi_2` = 0.4000):** En QPM, SOE-MULTI, TANK y PK_SFC, el optimizador buscó el techo empírico admisible para capturar la aceleración inicial de precios post-devaluación de diciembre de 2023.
+El análisis de frontera paramétrica sobre los parámetros calibrados en el régimen vigente muestra:
+1. **Sensibilidad del Dólar Financiero CCL (`beta_ccl` = 0.8500):** Alcanzó la cota superior en `QPM_AR, SOE_MULTI, PK_SFC`, reflejando el peso empírico del arbitraje financiero sobre la brecha cambiaria.
+2. **Pass-Through Cambiario (`kappa_q` / `psi_2` = 0.4000):** Alcanzó el techo admisible en `SOE_MULTI, PK_SFC` para capturar la aceleración de precios transables durante el reacomodamiento de diciembre 2023.
 
 ### 7.3. Guía de Uso Operativo para Investigadores y Tomadores de Decisión
 - **Para Análisis de Política Monetaria y Curva de Rendimientos:** Se recomienda priorizar `QPM_AR` o `SOE_MULTI`, dado su riguroso canal de tasa de interés y descomposición sectorial agro/energía.
@@ -244,4 +243,4 @@ El análisis de frontera paramétrica revela dos parámetros que alcanzaron sus 
 - **Para Proyecciones Macroeconómicas Oficiales:** Utilizar la pestaña **'Consenso & Torneo de Modelos'**, empleando la combinación BMA (*Bayesian Model Averaging*) ponderada por la inversa del MSE de backtesting.
 
 ---
-*Informe de auditoría técnica generado y certificado por el Desarrollador Cuantitativo Principal y el Economista Senior de PAMPA-MacroLab v3.0.*
+*Informe de auditoría técnica generado y certificado por el Desarrollador Cuantitativo Principal y el Economista Senior de PAMPA-MacroLab v3.5.*

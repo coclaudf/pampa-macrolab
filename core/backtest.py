@@ -633,8 +633,8 @@ class BacktestEngine:
         )
         tcr_tr = _causal_kalman_level(
             df_slice["tcr"].to_numpy(dtype=float),
-            prior_level=112.0, q_level=12.0, r_obs=12.0, adapt_gamma=0.35, max_gain=0.70,
-            p0_level=36.0, clip_min=75.0, clip_max=140.0,
+            prior_level=float(ss_base.get("tcr_eq", 116.7)), q_level=12.0, r_obs=12.0, adapt_gamma=0.35, max_gain=0.70,
+            p0_level=36.0, clip_min=60.0, clip_max=190.0,
         )
         fisc_tr = _causal_kalman_level(
             df_slice["fisc_primario"].to_numpy(dtype=float),
@@ -643,8 +643,8 @@ class BacktestEngine:
         )
         tot_tr = _causal_kalman_level(
             df_slice["tot"].to_numpy(dtype=float),
-            prior_level=97.0, q_level=4.5, r_obs=8.0, adapt_gamma=0.30, max_gain=0.68,
-            p0_level=16.0, clip_min=85.0, clip_max=120.0,
+            prior_level=float(ss_base.get("tot_eq", 136.8)), q_level=4.5, r_obs=8.0, adapt_gamma=0.30, max_gain=0.68,
+            p0_level=16.0, clip_min=70.0, clip_max=180.0,
         )
         pib_tr = _causal_kalman_level(
             df_slice["pib_total"].to_numpy(dtype=float),
@@ -1341,9 +1341,9 @@ def compute_kalman_anchor_path(
     sim_quarters = next_quarters(cutoff_quarter, horizon)
 
     anc_keys = [
-        ("pi_meta", "Meta Inflación Anualizada (%)", float(steady_state.get("pi_meta", 12.0))),
+        ("pi_meta", "Meta Inflación Anualizada (%)", float(steady_state.get("pi_meta", 14.0))),
         ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(steady_state.get("brecha_eq", 5.0))),
-        ("tcr_eq", "TCR de Equilibrio (Índice)", float(steady_state.get("tcr_eq", 100.0))),
+        ("tcr_eq", "TCR de Equilibrio (Índice)", float(steady_state.get("tcr_eq", 116.7))),
         ("salario_real_eq", "Salario Real de Equilibrio (%)", float(steady_state.get("salario_real_eq", 2.0))),
         ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(steady_state.get("reservas_var_eq", 1.2))),
     ]

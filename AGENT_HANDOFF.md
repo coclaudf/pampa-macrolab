@@ -2,7 +2,7 @@
 ### Protocolo de Traspaso Técnico para Futuros Agentes de Inteligencia Artificial y Líderes de Desarrollo
 **Repositorio:** `coclaudf/pampa-macrolab`  
 **Rama Activa:** `main`  
-**Versión del Sistema:** `PAMPA-MacroLab v3.4` (Edición Argentina — Frecuencia Dual Mensual/Trimestral)  
+**Versión del Sistema:** `PAMPA-MacroLab v3.5` (Edición Argentina — Estándar INDEC Cuadro 8, Equilibrios Empíricos y Frecuencia Dual)  
 **Última Actualización:** Noviembre de 2026  
 **Estado de Tests:** **25/25 tests pasando** (`tests/test_macrolab_v3.py`)
 
@@ -57,15 +57,20 @@
    │    • Congelamiento explícito del modelo Poskeynesiano (M5) para concentrarse en la triada estándar.
    │    • Cobertura completa de tests unitarios: 23/23 -> 24/24 tests pasando (soporte nativo de NaNs).
    │
-   └─► HITO 6: Base Mensual Real (`Base_de_datos.csv`), Puente EMAE y Vista Mensual (v3.4)
-        • Integración directa de `data/Base_de_datos.csv` (274 meses: 2004-01 a 2026-10) como fuente canónica.
-        • Nuevo módulo `data/monthly_bridge.py`: lectura tolerante (`;` + miles `,`), normalización de `brecha_ccl`
-          (decimal -> pp), mapeo `tasa_bcra = tasa_badlar`, cierre de `fisc_primario` vía PIB corriente (`EMAE × IPC`),
-          puente sombra OLS `EMAE -> PIB`, y corrección estricta de la identidad contable `0.22·Agro + 0.78·NT = PIB`.
-        • Auto-sincronización hacia `data/dataset_maestro_ar.csv` cuando `Base_de_datos.csv` es más reciente.
-        • Desagregación mensual PCHIP conservadora de compuestos/medias en Tab 1 + contraste con REM BCRA.
-        • Respaldo por Filtro de Kalman (`fill_trailing_nans_with_kalman`) para eliminar `nan%` en KPIs y gráficos.
-        • Selector de profundidad histórica en Tab 9 (`2020Q1`, `2016Q1`, `2005Q1`) y panel de auditoría de fórmulas.
+   ├─► HITO 6: Base Mensual Real (`Base_de_datos.csv`), Puente EMAE y Vista Mensual (v3.4)
+   │    • Integración directa de `data/Base_de_datos.csv` (274 meses: 2004-01 a 2026-10) como fuente canónica.
+   │    • Nuevo módulo `data/monthly_bridge.py`: lectura tolerante (`;` + miles `,`), normalización de `brecha_ccl`
+   │      (decimal -> pp), mapeo `tasa_bcra = tasa_badlar`, puente sombra OLS `EMAE -> PIB`,
+   │      y corrección estricta de la identidad contable `0.22·Agro + 0.78·NT = PIB`.
+   │    • Auto-sincronización hacia `data/dataset_maestro_ar.csv` y desagregación mensual PCHIP + contraste REM.
+   │    • Respaldo por Filtro de Kalman (`fill_trailing_nans_with_kalman`) para eliminar `nan%` en KPIs y gráficos.
+   │    • Selector de profundidad histórica en Tab 9 (`2020Q1`, `2016Q1`, `2005Q1`) y panel de auditoría de fórmulas.
+   │
+   └─► HITO 7: Estándar INDEC Cuadro 8 ÷ 4, Equilibrios Empíricos y Convergencia Kalman (v3.5)
+        • Corrección metodológica crítica en `fisc_primario`: `pib_corriente` proviene de INDEC Cuadro 8 (tasas anualizadas = 4× PIB trimestral). Se divide por 4 y se aplica Acumulado Móvil 4 Trimestres (`4Q LTM`) sobre pares válidos desde `2004Q1` para neutralizar la estacionalidad del aguinaldo/SAC (`2025Q4 = 1.38%`, `2026Q3 = 1.31%`).
+        • Calibración de `STEADY_STATE_DEFAULTS` + `estimate_empirical_steady_states()` alineada con `Base_de_datos.csv` (`tot_eq=136.8`, `tcr_eq=116.7`, `pib_pot=2.2%`, `pi_meta=14.0%`, `embi_eq=550 pb`, `superavit_eq=1.35%`), más auto-migración por `STEADY_STATE_VERSION = "v3.5_cuadro8"`.
+        • Corrección de cotas obsoletas del Kalman en `core/backtest.py` (`tot_tr` [70, 180], `tcr_tr` [60, 190]) que recortaban índices `2004=100` reales.
+        • Tab 1 activa por defecto `"🧭 Convergencia Gradual Adaptativa (Kalman)"` y `core/forecasting.py` aplica `OBSERVABLE_DOMAIN_FLOORS` (`brecha_ccl >= 0.0`, `embi >= 150 pb`) exclusivamente post-proyección sin alterar matrices ni IRFs.
 ```
 
 ---
@@ -83,13 +88,14 @@ pampa-macrolab/
 ├── core/                      # Núcleo analítico desacoplado del frontend
 │   ├── base_model.py          # Clase abstracta BaseDSGEModel y contrato de matrices
 │   ├── solver.py              # Solucionador QZ de Klein (2000) y cálculo de IRFs
-│   ├── backtest.py            # Backtest pseudo OOS, Theil U1/U2, bucle adaptativo de credibilidad
+│   ├── forecasting.py         # Motor de proyección multi-escenario, fan charts y pisos de dominio post-proyección
+│   ├── backtest.py            # Backtest pseudo OOS, Theil U1/U2, ancla adaptativa Kalman y aprendizaje
 │   ├── scenarios.py           # Shocks canónicos (incluye eps_e) y mapeo semántico
 │   ├── diagnostics.py         # Tarjetas diagnósticas: Blanchard-Kahn, Taylor y Theil OOS
 │   ├── kalman.py              # Filtro de Kalman causal para extracción de tendencias latentes (soporta NaN)
 │   ├── tournament.py          # Torneo de modelos y combinación bayesiana BMA
 │   ├── bayesian.py            # Estimación MAP y algoritmo Metropolis-Hastings MCMC
-│   └── catalog.py             # Diccionario maestro de parámetros, priors y steady-states
+│   └── catalog.py             # Diccionario maestro de parámetros, priors y steady-states empíricos (v3.5)
 │
 ├── models/                    # Implementaciones de las escuelas macroeconómicas
 │   ├── m1_qpm.py              # Escuela 1: QPM-AR (Semi-estructural estándar BCRA/FMI)
@@ -100,7 +106,7 @@ pampa-macrolab/
 │
 ├── data/                      # Series y datos (Ingesta Dual Mensual -> Trimestral)
 │   ├── Base_de_datos.csv      # [FUENTE CANÓNICA MENSUAL] 21 cols., delimitada por ';', 2004-01 a 2026-10+
-│   ├── monthly_bridge.py      # [NUEVO v3.4] Parser, fórmulas, puente EMAE, identidad 0.22/0.78 y desagregador PCHIP
+│   ├── monthly_bridge.py      # [v3.5] Parser, fórmula INDEC Cuadro 8÷4 LTM, puente EMAE, identidad 0.22/0.78 y PCHIP
 │   ├── dataset_maestro_ar.csv # 15 series maestras trimestrales (auto-generado/sincronizado desde Base_de_datos.csv)
 │   ├── dataset_loader.py      # Cargador robusto, normalizador (acepta CSV mensual o trimestral) y auto-sync
 │   └── audit_macro_pampa.xlsx # Pack Excel de auditoría en 6 hojas generado desde scripts/export_audit_pack.py
@@ -110,35 +116,34 @@ pampa-macrolab/
 │   └── calibration_report.md               # Reporte de calibración supervisada
 │
 ├── tests/                     # Suite de pruebas automatizadas
-│   └── test_macrolab_v3.py    # 25 pruebas unitarias exhaustivas (incluye puente mensual y NaNs)
+│   └── test_macrolab_v3.py    # 25 pruebas unitarias exhaustivas (incluye puente mensual, Cuadro 8÷4 y NaNs)
 │
 └── app_main.py                # Interfaz de usuario interactiva en Streamlit (10 pestañas + Vista Mensual)
 ```
 
 ---
 
-## 4. INTEGRACIÓN DE `data/Base_de_datos.csv` Y DECISIONES CRÍTICAS DE INGENIERÍA (`v3.4`)
+## 4. INTEGRACIÓN DE `data/Base_de_datos.csv` Y DECISIONES CRÍTICAS DE INGENIERÍA (`v3.5`)
 
-Todo agente que trabaje con datos futuros debe conocer **exactamente** cómo se procesa la base mensual:
+Todo agente que trabaje con datos futuros debe conocer **exactamente** cómo se procesa la base mensual y los estándares adoptados:
 
-1. **Formato del Archivo Crudo (`data/Base_de_datos.csv`):**
+1. **Formato del Archivo Crudo (`data/Base_de_datos.csv`) y Fuentes INDEC:**
    - Delimitador `;`, coma como separador de miles en números (ej. `234,043.62`), punto decimal y eventuales `;` finales en filas (descartados automáticamente al eliminar columnas `Unnamed:*`).
    - El usuario irá actualizando `data/Base_de_datos.csv` directamente en GitHub a medida que salgan nuevos datos mensuales o trimestrales del INDEC/BCRA/AIF.
    - Al iniciar la app o llamar `load_or_create_master_dataset()`, si `mtime(Base_de_datos.csv) > mtime(dataset_maestro_ar.csv)`, se re-sincroniza automáticamente `dataset_maestro_ar.csv`. En Tab 9 también puede subirse un nuevo `.csv` mensual que sobrescribe `data/Base_de_datos.csv` y recalcula todo en caliente.
+   - Definiciones oficiales confirmadas por el usuario: `EMAE` está **desestacionalizado**; `pib_total` es variación trimestral interanual del **Cuadro 2** de Oferta y Demanda Globales INDEC; `pib_corriente` proviene del **Cuadro 8** a precios corrientes (sin ajuste estacional y reportado en valores anualizados $\times 4$); `fisc_primario` es base caja AIF de Nación a precios corrientes sin ajuste estacional.
 
-2. **Reglas de Negocio y Anomalías Detectadas y Corregidas Automáticamente (`data/monthly_bridge.py`):**
-   - **Tasa de Política Monetaria (`tasa_bcra`):** El usuario decidió unificar en **`tasa_badlar`** (% TNA, serie larga continua 2004–2026). El puente mapea `tasa_bcra = tasa_badlar` y la agrega por promedio simple trimestral.
+2. **Reglas de Negocio y Anomalías Detectadas y Corregidas Automáticamente (`data/monthly_bridge.py` & `core/`):**
+   - **Tasa de Política Monetaria (`tasa_bcra`):** Unificada en **`tasa_badlar`** (% TNA, serie larga continua 2004–2026). El puente mapea `tasa_bcra = tasa_badlar` y la agrega por promedio simple trimestral.
    - **Escala de `brecha_ccl`:** En `Base_de_datos.csv`, la brecha vino cargada en proporción decimal (`0.05` = 5%, pico `1.61` en 2023). Si `max(|brecha_ccl|) <= 5.0`, `load_monthly_dataset` multiplica automáticamente por `100.0` para respetar la escala en puntos porcentuales (`pp`) de los modelos DSGE y `STEADY_STATE_DEFAULTS`.
-   - **Inconsistencia Contable en `pib_no_transable` cruda:** Se auditó que la columna `pib_no_transable` del CSV crudo violaba la identidad contable $\text{PIB}_{\text{total}} = 0.22 \cdot \text{PIB}_{\text{agro}} + 0.78 \cdot \text{PIB}_{\text{no transable}}$ en 85 de 86 trimestres (desvío máximo `18.46 pp`, p. ej. `2025Q2`: PIB Total `6.52%`, Agro `4.81%`, pero CSV NT `19.08%` vs. identidad real `7.00%`). Para evitar que `SOE_MULTI` y el resto del sistema reciban series contablemente incompatibles, `aggregate_monthly_to_quarterly` recalcula siempre:
-     $$\text{pib\_no\_transable}_t = \frac{\text{pib\_total}_t - 0.22 \cdot \text{pib\_agro\_min}_t}{0.78}$$
-     y registra la auditoría en `monthly_audit`.
-   - **Resultado Primario (`fisc_primario`, % PIB):** `Base_de_datos.csv` provee el flujo mensual base caja AIF de Nación a precios corrientes y el PIB trimestral corriente (`pib_corriente`, repetido en los 3 meses del trimestre). Se suman los 3 flujos mensuales del trimestre y se divide por `pib_corriente`. Para trimestres sin `pib_corriente` oficial (ej. `2026Q3`), se completa el PIB nominal mediante puente i.a.:
-     $$\text{PIB}^{\text{corr}}_t = \text{PIB}^{\text{corr}}_{t-4} \cdot \left(\frac{\text{EMAE}_t}{\text{EMAE}_{t-4}}\right) \cdot \left(\frac{\overline{\text{IPC}}_t}{\overline{\text{IPC}}_{t-4}}\right)$$
-     (arrojando `+0.55% PIB` para `2026Q3`).
-   - **Puente Sombra `EMAE → PIB` para Trimestres Rezago:** Cuando `pib_total` es `NaN` en un trimestre completo con EMAE observado (ej. `2026Q3`), se estima mediante OLS sobre la muestra histórica válida (`pib_total = a + b · EMAE_a/a`, $r \approx 0.9923$, arrojando `-1.62%` en `2026Q3`), y `pib_agro_min` se proyecta con AR(1)+EMAE+ToT (`+5.57%` en `2026Q3`), marcando su trazabilidad como estimado en Tab 1 y Tab 9.
-   - **Expectativas REM (`rem_ipc_exp`):** Mantenidas estrictamente como **benchmark observacional** en la Vista Mensual de Tab 1 (`dif_vs_rem_pp`), sin forzar el ancla de los modelos estructurales.
-   - **Trimestres Parciales (`2026-10` en adelante):** Los meses sueltos de un trimestre aún abierto (`< 3` meses) **no** crean un trimestre artificial incompleto en el modelo trimestral (para no sesgar estacionalidades ni variaciones de PIB), pero **sí** se inyectan como observaciones reales (`origen = "Observado (Trim. Parcial)"`) en el módulo mensual de Tab 1 (`disaggregate_quarterly_forecasts_to_monthly`).
-   - **Protección contra `nan%` en Interfaz:** `fill_trailing_nans_with_kalman(df_hist, comp_forecast)` completa cualquier `NaN` residual de cola usando el promedio ponderado por BMA de `y_filt_all` (con alineación de cola si `comp_forecast` usó una ventana más corta como `2024Q1+`) y etiqueta las celdas completadas con `(Est.)`.
+   - **Inconsistencia Contable en `pib_no_transable` cruda:** La columna `pib_no_transable` del CSV crudo violaba $\text{PIB}_{\text{total}} = 0.22 \cdot \text{PIB}_{\text{agro}} + 0.78 \cdot \text{PIB}_{\text{no transable}}$ en 85 de 86 trimestres. `aggregate_monthly_to_quarterly` recalcula siempre $\text{pib\_no\_transable}_t = (\text{pib\_total}_t - 0.22 \cdot \text{pib\_agro\_min}_t)/0.78$ y registra la auditoría en `monthly_audit`.
+   - **Resultado Primario (`fisc_primario`, % PIB) — Estándar Cuadro 8 ÷ 4 y LTM 4Q:** INDEC Cuadro 8 publica `pib_corriente` **anualizado** ($\times 4$). Dividir el flujo trimestral AIF directo por Cuadro 8 subestimaba 4 veces el ratio fiscal (`~0.35%` en vez de `~1.4%`). Ahora `aggregate_monthly_to_quarterly` convierte `pib_q_nom = pib_corriente / 4.0` y aplica acumulado móvil de 4 trimestres (**4Q LTM** sobre pares válidos desde `2004Q1` antes de recortar la muestra) para eliminar la estacionalidad del aguinaldo/SAC: `2025Q4 = 1.38%`, `2026Q1 = 1.41%`, `2026Q2 = 1.16%`, `2026Q3 = 1.31%` (completando `pib_corriente` rezagado en unidades anualizadas mediante `EMAE × IPC`).
+   - **Equilibrios Empíricos y Versionado de Sesión (`STEADY_STATE_VERSION = "v3.5_cuadro8"`):** Índice `2004=100` no implica equilibrio = 100. Se calibró `STEADY_STATE_DEFAULTS` sobre la evidencia real (`tot_eq = 136.8`, `tcr_eq = 116.7`, `pib_pot_growth = 2.2`, `pi_meta = 14.0`, `embi_eq = 550.0`, `superavit_eq = 1.35`), se agregó `estimate_empirical_steady_states()` + botón en Tab 9, y `init_v3_state()` migra automáticamente sesiones antiguas persistidas en JSON que aún tuvieran `tot_eq ≈ 102` / `tcr_eq ≈ 100`.
+   - **Cotas Kalman y Convergencia Gradual en Tab 1:** En `core/backtest.py` (`_build_adaptive_anchors`), se ampliaron los clips de `tot_tr` (`[70, 180]`) y `tcr_tr` (`[60, 190]`) que antes recortaban los índices reales a `[85, 120]` / `[75, 140]`. Tab 1 activa por defecto `tab1_use_adaptive_anchors = True` (`compute_kalman_anchor_path`, decaimiento `0.82^h`) evitando saltos abruptos de inflación o riesgo país en el trimestre 1.
+   - **Pisos de Dominio Post-Proyección (`OBSERVABLE_DOMAIN_FLOORS`):** `core/forecasting.py` aplica `brecha_ccl >= 0.0`, `embi >= min(150.0, embi_eq)`, `tcr >= 40.0`, `tasa_bcra >= 0.0`, `tot >= 40.0` únicamente sobre los niveles proyectados finales (`mean_obs`, `mean_all_obs`), sin alterar jamás $(F, G, H, M)$, $(P, Q)$ ni IRFs (`deviations_only=True`).
+   - **Puente Sombra `EMAE → PIB` para Trimestres Rezago:** Cuando `pib_total` es `NaN` en un trimestre completo con EMAE observado (ej. `2026Q3`), se estima mediante OLS histórica (`pib_total = a + b · EMAE_a/a`, $r \approx 0.992$, arrojando `-1.62%` en `2026Q3`), y `pib_agro_min` con AR(1)+EMAE+ToT.
+   - **Expectativas REM (`rem_ipc_exp`):** Mantenidas estrictamente como **benchmark visual comparativo** en la Vista Mensual de Tab 1 (`dif_vs_rem_pp`), nunca como ancla ni insumo del modelo.
+   - **Trimestres Parciales (`2026-10` en adelante) y Respaldo Kalman:** Meses sueltos de un trimestre abierto no entran al modelo trimestral, pero se conservan en la Vista Mensual de Tab 1; `fill_trailing_nans_with_kalman` rellena cualquier `NaN` residual en gráficos/KPIs con etiqueta `(Est.)`.
 
 ---
 

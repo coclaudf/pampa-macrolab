@@ -317,7 +317,11 @@ def aggregate_monthly_to_quarterly(
     res_end_bn = g["reservas_usd_bn"].last().reindex(quarters_all)
     q["reservas_netas_var"] = res_end_bn - res_end_bn.shift(1)
 
-    # Resultado primario (% PIB) = suma trimestral de flujos mensuales / PIB corriente
+    # Resultado primario (% PIB) = suma móvil LTM de 4 trimestres (AIF / PIB nominal trimestral INDEC Cuadro 8 ÷ 4)
+    # Nota metodológica: INDEC Cuadro 8 (Oferta y Demanda Globales a precios corrientes) reporta el PIB
+    # trimestral a valores anualizados (= flujo trimestral × 4) y sin desestacionalizar, al igual que
+    # la serie base caja AIF. El cociente LTM 4Q (∑4Q flujos / ∑4Q PIB_corr÷4) elimina el factor de escala ×4
+    # y depura la fuerte estacionalidad fiscal de diciembre (aguinaldo / cierre presupuestario).
     fisc_sum = g["fisc_primario"].sum(min_count=1).reindex(quarters_all)
     pib_corr_est_quarters: List[str] = []
     if fill_formulas:
@@ -340,12 +344,23 @@ def aggregate_monthly_to_quarterly(
                         * (float(q.loc[qt, "ipc_idx_q"]) / float(q.loc[q_t4, "ipc_idx_q"]))
                     )
                     pib_corr_est_quarters.append(qt)
-                    prov.loc[qt, "fisc_primario"] = "Fórmula (AIF / PIB Corr. Est. EMAE×IPC)"
 
-    q["fisc_primario"] = (fisc_sum / q["pib_corriente"]) * 100.0
+    pib_q_nom = q["pib_corriente"] / 4.0
+    valid_fisc_pair = fisc_sum.notna() & pib_q_nom.notna() & (pib_q_nom > 0.0)
+    fisc_roll_4q = fisc_sum.where(valid_fisc_pair).rolling(4, min_periods=1).sum()
+    pib_q_roll_4q = pib_q_nom.where(valid_fisc_pair).rolling(4, min_periods=1).sum()
+
+    q["fisc_primario"] = np.where(
+        valid_fisc_pair & (pib_q_roll_4q > 0.0),
+        (fisc_roll_4q / pib_q_roll_4q) * 100.0,
+        np.nan,
+    )
     for qt in quarters_all:
-        if qt not in pib_corr_est_quarters and pd.notna(q.loc[qt, "fisc_primario"]):
-            prov.loc[qt, "fisc_primario"] = "Fórmula (Suma AIF / PIB Corriente)"
+        if pd.notna(q.loc[qt, "fisc_primario"]):
+            if qt in pib_corr_est_quarters:
+                prov.loc[qt, "fisc_primario"] = "Fórmula 4Q LTM (AIF / PIB Cuadro 8÷4 Est. EMAE×IPC)"
+            else:
+                prov.loc[qt, "fisc_primario"] = "Fórmula 4Q LTM (Suma AIF / Suma PIB Cuadro 8÷4)"
 
     # Puente sombra EMAE -> PIB Total para trimestres sin publicación oficial aún
     emae_filled_quarters: List[str] = []
@@ -412,6 +427,36 @@ def aggregate_monthly_to_quarterly(
         "remaining_nans": {c: int(q_out[c].isna().sum()) for c in NUMERIC_OBS_COLUMNS if q_out[c].isna().sum() > 0},
     }
     return q_out, prov_out, audit_summary
+
+
+def estimate_empirical_steady_states(
+    df_hist: pd.DataFrame,
+    base_ss: Optional[Dict[str, float]] = None,
+) -> Dict[str, float]:
+    """
+    Estima anclas empíricas de equilibrio de largo plazo coherentes con la base de datos activa
+    siguiendo el estándar de bancos centrales (mediana del régimen estructural reciente para precios
+    relativos e índices de base histórica `tot`/`tcr`, y media muestral larga para crecimiento tendencial).
+    """
+    ss = dict(base_ss or {})
+    if df_hist is None or df_hist.empty:
+        return ss
+
+    has_q = "trimestre" in df_hist.columns
+    df_reg = df_hist[df_hist["trimestre"].astype(str) >= "2016Q1"] if has_q else df_hist
+    if len(df_reg) < 12:
+        df_reg = df_hist
+
+    if "tot" in df_reg.columns and df_reg["tot"].notna().any():
+        ss["tot_eq"] = round(float(df_reg["tot"].dropna().mean()), 1)
+    if "tcr" in df_reg.columns and df_reg["tcr"].notna().any():
+        ss["tcr_eq"] = round(float(df_reg["tcr"].dropna().median()), 1)
+    if "pib_total" in df_hist.columns and df_hist["pib_total"].notna().sum() >= 20:
+        pib_m = float(df_hist["pib_total"].dropna().mean())
+        ss["pib_pot_growth"] = round(float(np.clip(pib_m, 1.0, 4.5)), 2)
+        if "pib_prim_pot" in ss:
+            ss["pib_dom_pot"] = round((ss["pib_pot_growth"] - 0.22 * float(ss["pib_prim_pot"])) / 0.78, 2)
+    return ss
 
 
 def sync_master_from_monthly(
