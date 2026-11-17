@@ -79,8 +79,8 @@ from data import (
 import io
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
 
-# Modo de auditoría paso a paso: un solo modelo activo (SOE-TANK / TANK_AR)
-ACTIVE_MODELS_LIST = [m for m in FIVE_SCHOOLS_LIST if m.code == "TANK_AR"]
+# Modelos activos: SOE-TANK (1 sector) + TANK-2S Multisectorial (VAB Transable + No Transable)
+ACTIVE_MODELS_LIST = [MODEL_REGISTRY_V3["TANK_AR"], MODEL_REGISTRY_V3["TANK_MS"]]
 from scripts.calibrate_models import calibrate_all_schools
 from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
@@ -867,8 +867,9 @@ with st.sidebar:
             "y se filtra en Kalman en todas las pestañas."
         ),
     )
-    if "TANK_AR" in st.session_state.get("school_params", {}):
-        st.session_state["school_params"]["TANK_AR"]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
+    for _tc in ("TANK_AR", "TANK_MS"):
+        if _tc in st.session_state.get("school_params", {}):
+            st.session_state["school_params"][_tc]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
     if "params" in st.session_state:
         st.session_state["params"]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
 
@@ -3363,10 +3364,14 @@ with tabs[3]:
             with pd.ExcelWriter(_xl_buf, engine="openpyxl") as _xl_writer:
                 if "TANK_AR" in sim_paths_oos:
                     sim_paths_oos["TANK_AR"].to_excel(_xl_writer, sheet_name="Proyeccion_SOE_TANK")
+                if "TANK_MS" in sim_paths_oos:
+                    sim_paths_oos["TANK_MS"].to_excel(_xl_writer, sheet_name="Proyeccion_TANK_2S")
                 if df_obs_win is not None and not df_obs_win.empty:
                     df_obs_win.to_excel(_xl_writer, sheet_name="Observado")
                 if sim_paths_base and "TANK_AR" in sim_paths_base:
                     sim_paths_base["TANK_AR"].to_excel(_xl_writer, sheet_name="Baseline_Sin_Shocks")
+                if sim_paths_base and "TANK_MS" in sim_paths_base:
+                    sim_paths_base["TANK_MS"].to_excel(_xl_writer, sheet_name="Baseline_TANK_2S")
                 if df_metrics_oos is not None and not df_metrics_oos.empty:
                     df_metrics_oos.to_excel(_xl_writer, sheet_name="Metricas_OOS", index=False)
                 if _active_bundle.get("audit_df") is not None:

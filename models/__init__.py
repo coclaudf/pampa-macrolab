@@ -5,6 +5,7 @@ from core.base_model import BaseDSGEModel
 from .m1_qpm import QPMModel, QPMArgentinaModel, M1QPMModel, CrawlCepoModel, FTPLBimonetarioModel
 from .m2_soe_multisector import SOEMultisectorModel, SOEMultiSectorModel, M2SOEMultisectorModel
 from .m3_tank import TANKArgentinaModel, M3TANKModel
+from .m3_tank_multisector import TANKMultisectorArgentinaModel, M3TANKMultisectorModel
 from .m4_hank_lite import HANKLiteBimonetarioModel, M4HANKLiteModel
 from .m5_pk_sfc_kalecki import PKSFCArgentinaModel, M5PKSFCKaleckiModel
 
@@ -21,11 +22,12 @@ def build_five_schools() -> List[BaseDSGEModel]:
 
 
 def build_all_models_registry() -> Dict[str, BaseDSGEModel]:
-    """Devuelve el catálogo completo incluyendo las 3 variantes validadas de la Escuela 1."""
+    """Devuelve el catálogo completo incluyendo las 3 variantes validadas de la Escuela 1 y TANK-2S."""
     models = [
         QPMArgentinaModel(),
         SOEMultisectorModel(),
         TANKArgentinaModel(),
+        TANKMultisectorArgentinaModel(),
         HANKLiteBimonetarioModel(),
         PKSFCArgentinaModel(),
         CrawlCepoModel(),
@@ -48,6 +50,8 @@ __all__ = [
     "M2SOEMultisectorModel",
     "TANKArgentinaModel",
     "M3TANKModel",
+    "TANKMultisectorArgentinaModel",
+    "M3TANKMultisectorModel",
     "HANKLiteBimonetarioModel",
     "M4HANKLiteModel",
     "PKSFCArgentinaModel",

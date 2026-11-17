@@ -259,6 +259,12 @@ SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "alpha_ext", "alpha_q"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
+    "TANK_MS": {
+        "1. Inercia Inflacionaria y Pass-Through": ["theta_calvo", "omega_index", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Dinámica Salarial y No Transable (78% VAB)": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "hump_lag_share", "rho_g_pot", "eta_scarring", "phi_y_ia"],
+        "3. Sector Transable (22% VAB) y Reservas": ["omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
+    },
     "HANK_LITE": {
         "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
         "2. Dinámica Salarial y Fricciones Laborales": ["rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "mpc_m", "phi_y_ia"],

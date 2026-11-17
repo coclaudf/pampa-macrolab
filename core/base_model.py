@@ -174,6 +174,10 @@ class BaseDSGEModel:
             d = float(ss["pib_pot_growth"])
             if "y_gap" in s_idx:
                 row[s_idx["y_gap"]] = float(p.get("phi_y_ia", 1.0))
+            elif "y_dom" in s_idx and "y_prim" in s_idx:
+                phi_y = float(p.get("phi_y_ia", 1.0))
+                row[s_idx["y_dom"]] = phi_y * (1.0 - omega)
+                row[s_idx["y_prim"]] = phi_y * omega
             if "g_pot" in s_idx and float(p.get("endog_trend_active", 0.0)) > 0.5:
                 row[s_idx["g_pot"]] = 1.0
         elif obs_col == "pib_agro_min":
