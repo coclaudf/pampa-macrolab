@@ -187,6 +187,40 @@ def _build_default_school_params(
     }
 
 
+def _load_initial_regime_defaults() -> Tuple[Dict[str, float], Dict[str, Dict[str, float]], Dict[str, float]]:
+    """
+    Carga `calibrated_regime_2026.json` como configuración inicial recomendada por defecto
+    para que la plataforma arranque calibrada al régimen vigente (2024–2026), con fallback
+    automático a `DEFAULT_PARAMS` y `STEADY_STATE_DEFAULTS`.
+    """
+    base_p = _sanitize_single_param_dict(DEFAULT_PARAMS, "DSGE")
+    school_p = _build_default_school_params(base_p)
+    ss_p = STEADY_STATE_DEFAULTS.copy()
+    if os.path.exists(CALIBRATED_REGIME_2026_FILE):
+        try:
+            with open(CALIBRATED_REGIME_2026_FILE, "r", encoding="utf-8") as f_cal:
+                cal = json.load(f_cal)
+            if isinstance(cal.get("global_params"), dict):
+                base_p = _sanitize_single_param_dict(cal["global_params"], "DSGE")
+            if isinstance(cal.get("school_params"), dict):
+                for m_code, m_obj in MODEL_REGISTRY_V3.items():
+                    if isinstance(cal["school_params"].get(m_code), dict):
+                        school_p[m_code] = _sanitize_single_param_dict(
+                            cal["school_params"][m_code], paradigm=m_obj.paradigm
+                        )
+                    elif m_code in ("CRAWL_CEPO", "FTPL_AR") and isinstance(cal["school_params"].get("QPM_AR"), dict):
+                        school_p[m_code] = _sanitize_single_param_dict(
+                            cal["school_params"]["QPM_AR"], paradigm=m_obj.paradigm
+                        )
+            if isinstance(cal.get("steady_state"), dict):
+                for ks, vs in cal["steady_state"].items():
+                    if ks in ss_p:
+                        ss_p[ks] = float(vs)
+        except Exception:
+            pass
+    return base_p, school_p, ss_p
+
+
 def sync_models_in_memory() -> None:
     """Sincroniza inmediatamente en memoria `model.params` de todas las instancias."""
     sp_map: Dict[str, Dict[str, float]] = st.session_state.get("school_params", {})
@@ -472,22 +506,24 @@ def init_v3_state() -> None:
                 st.session_state["steady_state"] = {**STEADY_STATE_DEFAULTS, **saved_ss}
             st.session_state["df_priors"] = clean_priors
         except Exception:
+            init_p, init_sp, init_ss = _load_initial_regime_defaults()
             st.session_state["selected_schools"] = default_school_codes
             st.session_state["active_scenario"] = "salida_cepo"
             st.session_state["global_memory_start"] = "2024Q1"
             st.session_state["regime_memory_mode"] = "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
-            st.session_state["params"] = _sanitize_single_param_dict(DEFAULT_PARAMS, "DSGE")
-            st.session_state["school_params"] = _build_default_school_params()
-            st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
+            st.session_state["params"] = init_p
+            st.session_state["school_params"] = init_sp
+            st.session_state["steady_state"] = init_ss
             st.session_state["df_priors"] = default_priors
     else:
+        init_p, init_sp, init_ss = _load_initial_regime_defaults()
         st.session_state["selected_schools"] = default_school_codes
         st.session_state["active_scenario"] = "salida_cepo"
         st.session_state["global_memory_start"] = "2024Q1"
         st.session_state["regime_memory_mode"] = "2024Q1 – Régimen Actual (Estabilización / Ancla Fiscal)"
-        st.session_state["params"] = _sanitize_single_param_dict(DEFAULT_PARAMS, "DSGE")
-        st.session_state["school_params"] = _build_default_school_params()
-        st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
+        st.session_state["params"] = init_p
+        st.session_state["school_params"] = init_sp
+        st.session_state["steady_state"] = init_ss
         st.session_state["df_priors"] = default_priors
 
     sync_models_in_memory()
