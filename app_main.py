@@ -850,6 +850,29 @@ with st.sidebar:
     st.caption("🏛️ *Memoria Temporal Modular:* La ventana de referencia y memoria histórica se configura de forma independiente en cada pestaña (Proyecciones, IRFs, Sandbox, Backtesting y Diagnóstico).")
 
     st.divider()
+    st.markdown("### 📅 Períodos, Frecuencia y Ejes")
+    vis_freq = st.radio(
+        "Frecuencia de Visualización:",
+        options=["Trimestral", "Mensual (Anualizada i.a.)", "Mensual (Mensualizada m/m)"],
+        index=0,
+        key="global_vis_freq",
+        help="Permite ver historia y estimaciones en frecuencia trimestral o mensual (anualizada i.a. o mensualizada m/m) en variables de frecuencia mensual.",
+    )
+    _avail_hist_qs = st.session_state["df_hist"]["trimestre"].astype(str).tolist()
+    _default_hist_idx = _avail_hist_qs.index("2022Q1") if "2022Q1" in _avail_hist_qs else 0
+    hist_start_q = st.selectbox(
+        "Inicio de Historia Visible:",
+        options=_avail_hist_qs,
+        index=_default_hist_idx,
+        key="global_hist_start_q",
+    )
+    with st.expander("📐 Ajustar Ejes Y de Gráficos", expanded=False):
+        y_axis_manual = st.checkbox("Fijar rango eje Y manualmente", value=False, key="global_y_manual")
+        _yc1, _yc2 = st.columns(2)
+        y_min_val = _yc1.number_input("Y Mín:", value=0.0, step=5.0, key="global_y_min")
+        y_max_val = _yc2.number_input("Y Máx:", value=100.0, step=5.0, key="global_y_max")
+
+    st.divider()
     st.markdown("### ⚡ Regímenes de Parámetros")
     preset_sel = st.selectbox(
         "Calibración Estructural Rápida:",
@@ -1138,11 +1161,22 @@ pib_anchor_est = bool(df_hist_est_mask["pib_total"].iloc[-1]) or (last_q_anchor 
 ipc_anchor_est = bool(df_hist_est_mask["ipc_total"].iloc[-1])
 anchor_badge_est = " (Est.)" if (pib_anchor_est or ipc_anchor_est) else ""
 cons_df = comp_forecast["consensus_mean"]
+_avail_fut_qs = list(fut_quarters)
+_c_proj_end, _ = st.columns([1.4, 3.6])
+proj_end_q = _c_proj_end.selectbox(
+    "📅 Fin de Proyección Visible (Tarjetas y Gráficos):",
+    options=_avail_fut_qs,
+    index=len(_avail_fut_qs) - 1,
+    key="global_proj_end_q",
+    help="Define hasta qué trimestre se muestran las proyecciones en gráficos, tablas y tarjetas KPI.",
+)
+fut_quarters_vis = [q for q in _avail_fut_qs if q <= proj_end_q]
 
 kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
 if cons_df is not None and len(cons_df) >= 1:
-    q_end_27 = "2027Q4" if "2027Q4" in cons_df.index else cons_df.index[min(4, len(cons_df) - 1)]
-    q_end_28 = "2028Q4" if "2028Q4" in cons_df.index else cons_df.index[-1]
+    cons_df_vis = cons_df.loc[[q for q in cons_df.index if q <= proj_end_q]]
+    q_end_28 = cons_df_vis.index[-1]
+    q_end_27 = "2027Q4" if ("2027Q4" in cons_df_vis.index and "2027Q4" < q_end_28) else cons_df_vis.index[min(4, len(cons_df_vis) - 1)]
     kpi1.metric(
         f"Ancla ({last_q_anchor}{anchor_badge_est})",
         f"PIB {last_hist_row['pib_total']:.1f}%{'*' if pib_anchor_est else ''} | IPC {last_hist_row['ipc_total']:.1f}%",
@@ -1151,25 +1185,25 @@ if cons_df is not None and len(cons_df) >= 1:
     )
     kpi2.metric(
         f"Consenso PIB ({q_end_27} → {q_end_28})",
-        f"{cons_df.loc[q_end_27, 'pib_total']:.2f}% → {cons_df.loc[q_end_28, 'pib_total']:.2f}%",
-        delta=f"{cons_df.loc[q_end_28, 'pib_total'] - last_hist_row['pib_total']:+.2f} pp vs {last_q_anchor}",
+        f"{cons_df_vis.loc[q_end_27, 'pib_total']:.2f}% → {cons_df_vis.loc[q_end_28, 'pib_total']:.2f}%",
+        delta=f"{cons_df_vis.loc[q_end_28, 'pib_total'] - last_hist_row['pib_total']:+.2f} pp vs {last_q_anchor}",
     )
     kpi3.metric(
         f"Consenso IPC ({q_end_27} → {q_end_28})",
-        f"{cons_df.loc[q_end_27, 'ipc_total']:.1f}% → {cons_df.loc[q_end_28, 'ipc_total']:.1f}%",
-        delta=f"{cons_df.loc[q_end_28, 'ipc_total'] - last_hist_row['ipc_total']:+.1f} pp vs {last_q_anchor}",
+        f"{cons_df_vis.loc[q_end_27, 'ipc_total']:.1f}% → {cons_df_vis.loc[q_end_28, 'ipc_total']:.1f}%",
+        delta=f"{cons_df_vis.loc[q_end_28, 'ipc_total'] - last_hist_row['ipc_total']:+.1f} pp vs {last_q_anchor}",
         delta_color="inverse",
     )
     kpi4.metric(
         f"TCR & Brecha CCL ({q_end_28})",
-        f"TCR {cons_df.loc[q_end_28, 'tcr']:.1f}",
-        delta=f"Brecha CCL: {cons_df.loc[q_end_28, 'brecha_ccl']:.1f}%",
+        f"TCR {cons_df_vis.loc[q_end_28, 'tcr']:.1f}",
+        delta=f"Brecha CCL: {cons_df_vis.loc[q_end_28, 'brecha_ccl']:.1f}%",
         delta_color="off",
     )
     kpi5.metric(
         f"EMBI & Reservas ({q_end_28})",
-        f"{cons_df.loc[q_end_28, 'embi']:.0f} pb",
-        delta=f"ΔRIN: {cons_df.loc[q_end_28, 'reservas_netas_var']:+.2f} USD bn/trim",
+        f"{cons_df_vis.loc[q_end_28, 'embi']:.0f} pb",
+        delta=f"ΔRIN: {cons_df_vis.loc[q_end_28, 'reservas_netas_var']:+.2f} USD bn/trim",
         delta_color="off",
     )
 
@@ -1389,11 +1423,14 @@ with tabs[0]:
         val_tail = min(12, max_tail)
         hist_tail = st.slider("Trimestres Históricos Visibles:", 6, max_tail, val_tail, 1)
 
-    df_h_sub = df_hist_disp.iloc[-hist_tail:]
+    df_h_from_start = df_hist_disp[df_hist_disp["trimestre"].astype(str) >= str(hist_start_q)]
+    if len(df_h_from_start) == 0:
+        df_h_from_start = df_hist_disp.iloc[-hist_tail:]
+    df_h_sub = df_h_from_start.iloc[-min(len(df_h_from_start), max(hist_tail, len(df_h_from_start))):]
     q_hist_list = [str(q) for q in df_h_sub["trimestre"].tolist()]
     y_hist_vals = df_h_sub[focus_var].to_numpy(dtype=float)
-    q_full_axis = q_hist_list + fut_quarters
-    q_conn = [q_hist_list[-1]] + fut_quarters
+    q_full_axis = q_hist_list + fut_quarters_vis
+    q_conn = [q_hist_list[-1]] + fut_quarters_vis
     last_val = float(y_hist_vals[-1])
     is_anchor_est = bool(df_hist_est_mask[focus_var].iloc[-1]) or (
         focus_var in ("pib_total", "pib_agro_min", "pib_no_transable") and last_q_anchor in emae_filled_qs
@@ -1416,13 +1453,13 @@ with tabs[0]:
 
     if fanchart_source != "NINGUNA" and cons_df is not None:
         if fanchart_source == "CONSENSO_BMA":
-            fan_mean = np.concatenate([[last_val], cons_df[focus_var].to_numpy(dtype=float)])
-            fan_std = np.concatenate([[0.0], comp_forecast["consensus_std"][focus_var].to_numpy(dtype=float)])
+            fan_mean = np.concatenate([[last_val], cons_df.loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
+            fan_std = np.concatenate([[0.0], comp_forecast["consensus_std"].loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
             base_hex = "#334155"
         else:
             sc_fc = comp_forecast["schools"][fanchart_source]["forecast"]
-            fan_mean = np.concatenate([[last_val], sc_fc["df_mean_all"][focus_var].to_numpy(dtype=float)])
-            fan_std = np.concatenate([[0.0], sc_fc["df_std_all"][focus_var].to_numpy(dtype=float)])
+            fan_mean = np.concatenate([[last_val], sc_fc["df_mean_all"].loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
+            fan_std = np.concatenate([[0.0], sc_fc["df_std_all"].loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
             base_hex = comp_forecast["schools"][fanchart_source]["model"].color
 
         for z_m, alpha_v, lbl_ic in [(1.645, 0.11, "IC 90%"), (1.150, 0.18, "IC 75%"), (0.674, 0.26, "IC 50%")]:
@@ -1443,7 +1480,7 @@ with tabs[0]:
     for s_code, s_bundle in comp_forecast["schools"].items():
         mdl: BaseDSGEModel = s_bundle["model"]
         fc_dict = s_bundle["forecast"]
-        y_proj = np.concatenate([[last_val], fc_dict["df_mean_all"][focus_var].to_numpy(dtype=float)])
+        y_proj = np.concatenate([[last_val], fc_dict["df_mean_all"].loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
         is_nat = fc_dict["is_native_map"].get(focus_var, True)
         fig_comp.add_trace(
             go.Scatter(
@@ -1457,7 +1494,7 @@ with tabs[0]:
         )
 
     if cons_df is not None:
-        y_cons = np.concatenate([[last_val], cons_df[focus_var].to_numpy(dtype=float)])
+        y_cons = np.concatenate([[last_val], cons_df.loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
         fig_comp.add_trace(
             go.Scatter(
                 x=q_conn,
@@ -1479,12 +1516,14 @@ with tabs[0]:
     )
     fig_comp.update_layout(
         height=460,
-        title=f"Proyección Comparada ({fut_quarters[0]}–{end_q_horizon}): {OBS_LABELS[focus_var]} [{OBS_UNITS[focus_var]}]",
+        title=f"Proyección Comparada ({fut_quarters_vis[0]}–{proj_end_q}): {OBS_LABELS[focus_var]} [{OBS_UNITS[focus_var]}]",
         template="plotly_white",
         xaxis=dict(categoryorder="array", categoryarray=q_full_axis),
         legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
         margin=dict(l=30, r=25, t=80, b=30),
     )
+    if y_axis_manual and y_max_val > y_min_val:
+        fig_comp.update_yaxes(range=[float(y_min_val), float(y_max_val)])
     st.plotly_chart(fig_comp, use_container_width=True)
 
     st.markdown(f"#### 📊 Panorama Multipantalla de Escuelas ({fut_quarters[0]}–{end_q_horizon})")
@@ -1650,15 +1689,22 @@ with tabs[0]:
                 last_complete_quarter=last_q_anchor,
                 bridge_meta=monthly_meta,
             )
+            if not df_m_fc.empty and "trimestre" in df_m_fc.columns:
+                df_m_fc = df_m_fc[df_m_fc["trimestre"].astype(str) <= str(proj_end_q)].copy()
 
             df_m_recent = df_monthly_hist[df_monthly_hist["trimestre"] <= last_q_anchor].tail(m_hist_tail).copy()
             df_m_recent["origen"] = "Observado"
+
+            def _to_vis_freq_series(s: pd.Series, col_name: str) -> pd.Series:
+                if vis_freq == "Mensual (Mensualizada m/m)" and col_name in ("ipc_yoy", "emae_yoy", "salario_yoy"):
+                    return ((1.0 + pd.to_numeric(s, errors="coerce") / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
+                return pd.to_numeric(s, errors="coerce")
 
             fig_m = go.Figure()
             fig_m.add_trace(
                 go.Scatter(
                     x=df_m_recent["fecha"].tolist(),
-                    y=df_m_recent[m_var].to_numpy(dtype=float),
+                    y=_to_vis_freq_series(df_m_recent[m_var], m_var).to_numpy(dtype=float),
                     mode="lines+markers",
                     name="Historia Mensual Observada",
                     line=dict(color="#0f172a", width=2.8),
@@ -1669,7 +1715,7 @@ with tabs[0]:
             if not df_m_fc.empty and m_var in df_m_fc.columns:
                 # Unir último mes observado completo con la trayectoria mensual proyectada
                 conn_x = [str(df_m_recent["fecha"].iloc[-1])] + df_m_fc["fecha"].tolist()
-                conn_y = [float(df_m_recent[m_var].iloc[-1])] + df_m_fc[m_var].to_numpy(dtype=float).tolist()
+                conn_y = [float(_to_vis_freq_series(df_m_recent[m_var], m_var).iloc[-1])] + _to_vis_freq_series(df_m_fc[m_var], m_var).to_numpy(dtype=float).tolist()
                 src_color = "#1d4ed8" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].color
                 src_lbl = "Consenso BMA" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].short_name
 
@@ -1724,6 +1770,8 @@ with tabs[0]:
                 legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
                 margin=dict(l=25, r=25, t=70, b=25),
             )
+            if y_axis_manual and y_max_val > y_min_val:
+                fig_m.update_yaxes(range=[float(y_min_val), float(y_max_val)])
             st.plotly_chart(fig_m, use_container_width=True, key="p1_monthly_chart")
 
             # Tabla mensual consolidada (últimos 6 meses observados + proyección mensual)
