@@ -3183,10 +3183,15 @@ with tabs[3]:
 
             if st.button("▶ Ejecutar Simulación Secuencial", type="primary", key="btn_run_cond_seq"):
                 _shock_code = cond_var_choice.split(" ")[0]
-                _seq_shocks = {k: np.array(v, dtype=float).copy() for k, v in cf_custom_shocks.items()}
-                if _shock_code not in _seq_shocks:
-                    _seq_shocks[_shock_code] = np.zeros(sel_horizon, dtype=float)
-                _seq_shocks[_shock_code][:] = 0.0
+                _seq_shocks = {
+                    _m: {_sk: np.array(_sv, dtype=float).copy() for _sk, _sv in _sd.items()}
+                    for _m, _sd in cf_custom_shocks.items()
+                    if isinstance(_sd, dict)
+                }
+                for _m in _seq_shocks:
+                    if _shock_code not in _seq_shocks[_m]:
+                        _seq_shocks[_m][_shock_code] = np.zeros(sel_horizon, dtype=float)
+                    _seq_shocks[_m][_shock_code][:] = 0.0
 
                 _audit_exp, _audit_obj, _audit_surp = [], [], []
                 _anchor_tcr = float(
@@ -3229,7 +3234,8 @@ with tabs[3]:
                     if pd.notna(_raw_obj):
                         _obj_f = float(_raw_obj)
                         _surp = _obj_f - _exp_val
-                        _seq_shocks[_shock_code][_h] = _surp
+                        for _m in _seq_shocks:
+                            _seq_shocks[_m][_shock_code][_h] = _surp
                         _audit_obj.append(round(_obj_f, 2))
                         _audit_surp.append(round(_surp, 2))
                     else:
