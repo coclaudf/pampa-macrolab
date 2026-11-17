@@ -42,6 +42,7 @@ El laboratorio tiene dos modos de trabajo en la matriz de shocks:
 
 | Canal | Qué representa | Unidad a ingresar |
 | :--- | :--- | :--- |
+| **`eps_cost`** | **Energía / Tarifas / Petróleo (Oferta)** | **pp de inflación anualizada** de impacto directo por costos (ej. `+10.0` o `+14.0`). Internamente suma `+1.0 × valor` en inflación y resta `-0.18 × valor` en actividad (`eps_y`) para capturar el efecto estanflacionario sobre el ingreso disponible sin tocar `eps_pi`. |
 | **`eps_i`** | Política Monetaria (Regla de Taylor) | **pp** de tasa nominal anualizada sobre la regla del BCRA (ej. `+5.0` = suba de tasa de 500 pb). |
 | **`eps_fisc`** | Política Fiscal Primaria | **pp del PIB** sobre el resultado primario (signo según convención del modelo; ver signo en el editor). |
 | **`eps_embi`** | Riesgo País (EMBI) | **100 pb** o **pb** según escala del canal (revisar valores de referencia en el editor). |

@@ -3247,7 +3247,7 @@ with tabs[3]:
                                 _curr_tcr = float(_qpm_df[_col_q].iloc[_h])
                                 _exp_val = ((_curr_tcr / _prev_tcr) - 1.0) * 100.0 if _prev_tcr > 0 else 0.0
                                 if e_nom_mode:
-                                    _pi_ann_h = float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0
+                                    _pi_ann_h = float(_step_targets["eps_pi"]) if "eps_pi" in _step_targets else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
                                     _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
                                     _obj_eff = (((1.0 + _obj_f / 100.0) / _pi_q_fac) - 1.0) * 100.0
                                     _note_extra = f"TCN {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
@@ -3258,7 +3258,7 @@ with tabs[3]:
                                 _col_w = "w_real" if "w_real" in _qpm_df.columns else "salario_real"
                                 _exp_val = float(_qpm_df[_col_w].iloc[_h])
                                 if w_nom_mode:
-                                    _pi_ann_h = float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0
+                                    _pi_ann_h = float(_step_targets["eps_pi"]) if "eps_pi" in _step_targets else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
                                     _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
                                     _dw_q_fac = (1.0 + _obj_f / 100.0) / _pi_q_fac
                                     _w_q_factors.append(_dw_q_fac)

@@ -115,6 +115,7 @@ CANONICAL_SHOCK_CHANNELS: List[tuple] = [
     ("eps_fisc", "Shock Impulso Fiscal Primario (% PIB)"),
     ("eps_embi", "Shock Prima Riesgo Soberano EMBI (100 pb)"),
     ("eps_pi", "Shock Costos / Puja Inflacionaria (pp)"),
+    ("eps_cost", "Shock Energía / Tarifas / Petróleo (pp IPC i.a.)"),
     ("eps_res", "Shock Cuenta Financiera / Reservas (USD MM)"),
     ("eps_y", "Shock Demanda Interna Autónoma (%)"),
     ("eps_w", "Shock Salarial Paritario / Costo Laboral (%)"),
@@ -159,6 +160,14 @@ def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List
                     eps[s_map["eps_pi"]] += pi_cost
                 if "eps_w" in s_map:
                     eps[s_map["eps_w"]] += w_erosion
+        elif s_code == "eps_cost":
+            # Shock de oferta/costos (tarifas, petróleo, energía, precios regulados):
+            # Empuja la inflación en Curva de Phillips (+1.0 pp i.a.) y contrae el ingreso disponible/actividad (-0.18 pp PIB),
+            # evitando que un shock de costos expanda artificialmente el producto vía caída de tasa real ex-ante.
+            if "eps_pi" in s_map:
+                eps[s_map["eps_pi"]] += val_f
+            if "eps_y" in s_map:
+                eps[s_map["eps_y"]] += -0.18 * val_f
         elif s_code in s_map:
             eps[s_map[s_code]] += val_f
         else:
