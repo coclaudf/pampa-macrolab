@@ -76,7 +76,11 @@ from data import (
     read_raw_monthly_csv,
     sync_master_from_monthly,
 )
+import io
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
+
+# Modo de auditoría paso a paso: un solo modelo activo (SOE-TANK / TANK_AR)
+ACTIVE_MODELS_LIST = [m for m in FIVE_SCHOOLS_LIST if m.code == "TANK_AR"]
 from scripts.calibrate_models import calibrate_all_schools
 from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
@@ -431,7 +435,7 @@ def save_v3_state() -> None:
     payload = {
         "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "steady_state_version": STEADY_STATE_VERSION,
-        "selected_schools": st.session_state.get("selected_schools", [m.code for m in FIVE_SCHOOLS_LIST]),
+        "selected_schools": st.session_state.get("selected_schools", [m.code for m in ACTIVE_MODELS_LIST]),
         "active_scenario": st.session_state.get("active_scenario", "salida_cepo"),
         "global_memory_start": st.session_state.get("global_memory_start", "2024Q1"),
         "regime_memory_mode": st.session_state.get(
@@ -457,7 +461,7 @@ def save_v3_state() -> None:
 
 
 def init_v3_state() -> None:
-    default_school_codes = [m.code for m in FIVE_SCHOOLS_LIST]
+    default_school_codes = [m.code for m in ACTIVE_MODELS_LIST]
     default_priors = generate_default_priors_df()
     st.session_state.setdefault("sandbox_ver", 0)
     st.session_state.setdefault("cal_upload_digest", "")
@@ -573,7 +577,7 @@ def build_calibration_json_bytes() -> bytes:
                 st.session_state["school_params"].get(m.code, st.session_state["params"]),
                 paradigm=m.paradigm,
             )
-            for m in FIVE_SCHOOLS_LIST
+            for m in ACTIVE_MODELS_LIST
         },
     }
     return json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
@@ -627,7 +631,7 @@ def build_master_excel_bytes() -> Tuple[bytes, str, str]:
             "valor_global": st.session_state["params"][p.code],
             **{
                 f"val_{m.code}": st.session_state["school_params"][m.code][p.code]
-                for m in FIVE_SCHOOLS_LIST
+                for m in ACTIVE_MODELS_LIST
             },
             "minimo": p.min_val,
             "maximo": p.max_val,
@@ -690,7 +694,7 @@ def get_audit_pack_excel_bytes() -> bytes:
         ss_json = json.dumps(st.session_state["steady_state"], sort_keys=True)
         sp_clean = {
             m.code: st.session_state["school_params"].get(m.code, st.session_state["params"])
-            for m in FIVE_SCHOOLS_LIST
+            for m in ACTIVE_MODELS_LIST
         }
         sp_json = json.dumps(sp_clean, sort_keys=True)
         digest = hashlib.sha256(
@@ -798,27 +802,10 @@ with st.sidebar:
 
     all_model_codes = list(MODEL_REGISTRY_V3.keys())
 
-    st.markdown("### 🏛️ Escuelas Macroeconómicas")
-    if st.button("🏛️ Seleccionar las 5 Escuelas", use_container_width=True, help="Activar simultáneamente las 5 escuelas principales"):
-        st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
-        save_v3_state()
-        st.rerun()
-
-    selected_codes = st.multiselect(
-        "Escuelas Económicas Activas:",
-        options=all_model_codes,
-        default=st.session_state["selected_schools"],
-        format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
-        help="Por defecto incluye las 5 escuelas de SPEC_TEORICA_AR.md. Podés agregar variantes M1 (Crawl-Cepo / FTPL).",
-        key="sb_multiselect_schools",
-    )
-    if not selected_codes:
-        st.warning("⚠️ Debe permanecer al menos una escuela seleccionada.")
-        selected_codes = st.session_state.get("selected_schools", [FIVE_SCHOOLS_LIST[0].code])
-    elif selected_codes != st.session_state["selected_schools"]:
-        st.session_state["selected_schools"] = selected_codes
-        save_v3_state()
-        st.rerun()
+    st.markdown("### 🏛️ Modelo Activo (Auditoría 1 a 1)")
+    st.session_state["selected_schools"] = ["TANK_AR"]
+    selected_codes = ["TANK_AR"]
+    st.info("🎯 **SOE-TANK (`TANK_AR`)**\n\nModo de un solo modelo activo. Consenso multi-escuela desactivado hasta completar la validación de frontera.")
 
     st.divider()
     st.markdown("### 🔭 Escenario Prospectivo")
@@ -842,12 +829,8 @@ with st.sidebar:
         help="9 trimestres desde el último trimestre completo cubren el horizonte prospectivo de dos años y cuarto (p. ej. 2026Q4–2028Q4).",
     )
 
-    consensus_mode = st.radio(
-        "Ponderación del Consenso:",
-        options=["Óptima BMA / Inv-MSE", "Equiponderada (1/K entre escuelas)"],
-        index=0,
-    )
-    st.caption("🏛️ *Memoria Temporal Modular:* La ventana de referencia y memoria histórica se configura de forma independiente en cada pestaña (Proyecciones, IRFs, Sandbox, Backtesting y Diagnóstico).")
+    consensus_mode = "Equiponderada (1/K entre escuelas)"
+    st.caption("🏛️ *Memoria Temporal Modular:* La ventana de referencia y memoria histórica se configura de forma independiente en cada pestaña.")
 
     st.divider()
     st.markdown("### 📅 Períodos, Frecuencia y Ejes")
@@ -921,7 +904,7 @@ with st.sidebar:
             _refresh_monthly_session_state()
             st.session_state["_df_hist_dirty"] = True
             st.session_state["df_priors"] = generate_default_priors_df()
-            st.session_state["selected_schools"] = [m.code for m in FIVE_SCHOOLS_LIST]
+            st.session_state["selected_schools"] = [m.code for m in ACTIVE_MODELS_LIST]
             st.session_state["active_scenario"] = "salida_cepo"
             st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
             st.session_state["cal_upload_digest"] = ""
@@ -1184,12 +1167,12 @@ if cons_df is not None and len(cons_df) >= 1:
         delta_color="off",
     )
     kpi2.metric(
-        f"Consenso PIB ({q_end_27} → {q_end_28})",
+        f"SOE-TANK PIB ({q_end_27} → {q_end_28})",
         f"{cons_df_vis.loc[q_end_27, 'pib_total']:.2f}% → {cons_df_vis.loc[q_end_28, 'pib_total']:.2f}%",
         delta=f"{cons_df_vis.loc[q_end_28, 'pib_total'] - last_hist_row['pib_total']:+.2f} pp vs {last_q_anchor}",
     )
     kpi3.metric(
-        f"Consenso IPC ({q_end_27} → {q_end_28})",
+        f"SOE-TANK IPC ({q_end_27} → {q_end_28})",
         f"{cons_df_vis.loc[q_end_27, 'ipc_total']:.1f}% → {cons_df_vis.loc[q_end_28, 'ipc_total']:.1f}%",
         delta=f"{cons_df_vis.loc[q_end_28, 'ipc_total'] - last_hist_row['ipc_total']:+.1f} pp vs {last_q_anchor}",
         delta_color="inverse",
@@ -1400,7 +1383,7 @@ with tabs[0]:
             log_macro_change("Proyecciones (Anclas)", "Modificación manual de anclas prospectivas")
             st.rerun()
 
-    ctl1, ctl2, ctl3 = st.columns([1.4, 1.2, 1.1])
+    ctl1, ctl2 = st.columns([1.4, 1.2])
     with ctl1:
         focus_var = st.selectbox(
             "Variable Macroeconómica a Inspeccionar en Detalle:",
@@ -1411,22 +1394,15 @@ with tabs[0]:
     with ctl2:
         fanchart_source = st.selectbox(
             "Bandas de Incertidumbre (Fan Chart 50% / 75% / 90%):",
-            options=["CONSENSO_BMA", "NINGUNA"] + list(comp_forecast["schools"].keys()),
+            options=list(comp_forecast["schools"].keys()) + ["NINGUNA"],
             format_func=lambda k: (
-                "Consenso Combinado Multi-Escuela (Varianza Intra + Inter)"
-                if k == "CONSENSO_BMA"
-                else ("Ocultar Bandas" if k == "NINGUNA" else comp_forecast["schools"][k]["model"].short_name)
+                "Ocultar Bandas" if k == "NINGUNA" else comp_forecast["schools"][k]["model"].short_name
             ),
         )
-    with ctl3:
-        max_tail = max(7, len(st.session_state["df_hist"]))
-        val_tail = min(12, max_tail)
-        hist_tail = st.slider("Trimestres Históricos Visibles:", 6, max_tail, val_tail, 1)
 
-    df_h_from_start = df_hist_disp[df_hist_disp["trimestre"].astype(str) >= str(hist_start_q)]
-    if len(df_h_from_start) == 0:
-        df_h_from_start = df_hist_disp.iloc[-hist_tail:]
-    df_h_sub = df_h_from_start.iloc[-min(len(df_h_from_start), max(hist_tail, len(df_h_from_start))):]
+    df_h_sub = df_hist_disp[df_hist_disp["trimestre"].astype(str) >= str(hist_start_q)]
+    if len(df_h_sub) == 0:
+        df_h_sub = df_hist_disp.iloc[-12:]
     q_hist_list = [str(q) for q in df_h_sub["trimestre"].tolist()]
     y_hist_vals = df_h_sub[focus_var].to_numpy(dtype=float)
     q_full_axis = q_hist_list + fut_quarters_vis
@@ -1493,7 +1469,7 @@ with tabs[0]:
             )
         )
 
-    if cons_df is not None:
+    if cons_df is not None and len(comp_forecast["schools"]) > 1:
         y_cons = np.concatenate([[last_val], cons_df.loc[fut_quarters_vis, focus_var].to_numpy(dtype=float)])
         fig_comp.add_trace(
             go.Scatter(
@@ -1666,23 +1642,17 @@ with tabs[0]:
                     key="p1_monthly_var_sel",
                 )
             with mc2:
-                m_source_opts = ["CONSENSO_BMA"] + list(comp_forecast["schools"].keys())
+                m_source_opts = list(comp_forecast["schools"].keys())
                 m_source = st.selectbox(
                     "Trayectoria Mensualizada:",
                     options=m_source_opts,
-                    format_func=lambda k: (
-                        "⭐ Consenso Ponderado BMA" if k == "CONSENSO_BMA" else comp_forecast["schools"][k]["model"].short_name
-                    ),
+                    format_func=lambda k: comp_forecast["schools"][k]["model"].short_name,
                     key="p1_monthly_src_sel",
                 )
             with mc3:
                 m_hist_tail = st.slider("Meses Históricos Visibles:", 12, 60, 24, 3, key="p1_monthly_tail")
 
-            df_q_target = (
-                cons_df
-                if m_source == "CONSENSO_BMA"
-                else comp_forecast["schools"][m_source]["forecast"]["df_mean_all"]
-            )
+            df_q_target = comp_forecast["schools"][m_source]["forecast"]["df_mean_all"]
             df_m_fc = disaggregate_quarterly_forecasts_to_monthly(
                 df_fc_quarterly=df_q_target,
                 df_monthly_hist=df_monthly_hist,
@@ -2266,16 +2236,16 @@ with tabs[2]:
                     float(check_stability(m, st.session_state["school_params"][m.code])["spectral_radius"]),
                     4,
                 )
-                for m in FIVE_SCHOOLS_LIST
+                for m in ACTIVE_MODELS_LIST
             }
             summary_map = cal_payload.get("summary_by_school", {})
             if summary_map:
                 mean_red = float(
-                    np.mean([float(summary_map[m.code]["rmse_reduction_pct"]) for m in FIVE_SCHOOLS_LIST if m.code in summary_map])
+                    np.mean([float(summary_map[m.code]["rmse_reduction_pct"]) for m in ACTIVE_MODELS_LIST if m.code in summary_map])
                 )
                 per_school_red = {
                     m.code: round(float(summary_map[m.code]["rmse_reduction_pct"]), 2)
-                    for m in FIVE_SCHOOLS_LIST
+                    for m in ACTIVE_MODELS_LIST
                     if m.code in summary_map
                 }
             else:
@@ -2359,10 +2329,10 @@ with tabs[2]:
 
     st.divider()
 
-    school_subtabs = st.tabs([f"{m.short_name}" for m in FIVE_SCHOOLS_LIST])
+    school_subtabs = st.tabs([f"{m.short_name}" for m in ACTIVE_MODELS_LIST])
     sb_ver = int(st.session_state.get("sandbox_ver", 0))
 
-    for idx_sm, s_model in enumerate(FIVE_SCHOOLS_LIST):
+    for idx_sm, s_model in enumerate(ACTIVE_MODELS_LIST):
         with school_subtabs[idx_sm]:
             s_code = s_model.code
             cur_sp = st.session_state["school_params"][s_code]
@@ -3198,7 +3168,7 @@ with tabs[3]:
                         continue
 
                     _res_step = get_cached_pseudo_oos(
-                        model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
+                        model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
                         df_hist=st.session_state["df_hist"],
                         memory_start=clean_mem,
                         cutoff_quarter=clean_cut,
@@ -3211,7 +3181,7 @@ with tabs[3]:
                         adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
                         credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
                     )
-                    _qpm_df = _res_step.dict_simulated_paths.get("QPM_AR")
+                    _qpm_df = _res_step.dict_simulated_paths.get("TANK_AR")
                     for _sc in ("eps_q", "eps_pi", "eps_y"):
                         if _sc not in _step_targets:
                             continue
@@ -3246,7 +3216,7 @@ with tabs[3]:
                     _audit_df_out = pd.DataFrame(_audit_rows)
 
             _oos_res_new = get_cached_pseudo_oos(
-                model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
+                model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
                 df_hist=st.session_state["df_hist"],
                 memory_start=clean_mem,
                 cutoff_quarter=clean_cut,
@@ -3283,7 +3253,7 @@ with tabs[3]:
         sim_paths_base = None
         if has_cf_shocks:
             base_res = get_cached_pseudo_oos(
-                model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
+                model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
                 df_hist=st.session_state["df_hist"],
                 memory_start=clean_mem,
                 cutoff_quarter=clean_cut,
@@ -3297,6 +3267,32 @@ with tabs[3]:
                 credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
             )
             sim_paths_base = base_res.dict_simulated_paths
+
+        # Descarga en Excel del experimento del Laboratorio OOS
+        try:
+            _xl_buf = io.BytesIO()
+            with pd.ExcelWriter(_xl_buf, engine="openpyxl") as _xl_writer:
+                if "TANK_AR" in sim_paths_oos:
+                    sim_paths_oos["TANK_AR"].to_excel(_xl_writer, sheet_name="Proyeccion_SOE_TANK")
+                if df_obs_win is not None and not df_obs_win.empty:
+                    df_obs_win.to_excel(_xl_writer, sheet_name="Observado")
+                if sim_paths_base and "TANK_AR" in sim_paths_base:
+                    sim_paths_base["TANK_AR"].to_excel(_xl_writer, sheet_name="Baseline_Sin_Shocks")
+                if df_metrics_oos is not None and not df_metrics_oos.empty:
+                    df_metrics_oos.to_excel(_xl_writer, sheet_name="Metricas_OOS", index=False)
+                if _active_bundle.get("audit_df") is not None:
+                    _active_bundle["audit_df"].to_excel(_xl_writer, sheet_name="Auditoria_Secuencial", index=False)
+                if cf_custom_shocks:
+                    pd.DataFrame.from_dict(cf_custom_shocks, orient="index").to_excel(_xl_writer, sheet_name="Shocks_Cargados")
+            st.download_button(
+                label="📥 Descargar Estimaciones del Laboratorio (.xlsx)",
+                data=_xl_buf.getvalue(),
+                file_name=f"laboratorio_oos_SOE_TANK_{clean_cut}_H{sel_horizon}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="btn_dl_oos_excel",
+            )
+        except Exception as _xl_err:
+            st.warning(f"No se pudo generar el Excel del laboratorio: {_xl_err}")
 
         if has_cf_shocks and cf_custom_shocks:
             shock_summary_list = []
@@ -3312,8 +3308,8 @@ with tabs[3]:
             )
 
             if sim_paths_base:
-                cons_oos_q = pd.concat([sim_paths_oos[m.code] for m in FIVE_SCHOOLS_LIST if m.code in sim_paths_oos]).groupby(level=0).mean()
-                cons_base_q = pd.concat([sim_paths_base[m.code] for m in FIVE_SCHOOLS_LIST if m.code in sim_paths_base]).groupby(level=0).mean()
+                cons_oos_q = pd.concat([sim_paths_oos[m.code] for m in ACTIVE_MODELS_LIST if m.code in sim_paths_oos]).groupby(level=0).mean()
+                cons_base_q = pd.concat([sim_paths_base[m.code] for m in ACTIVE_MODELS_LIST if m.code in sim_paths_base]).groupby(level=0).mean()
                 q1_target = oos_sim_quarters[0]
                 if q1_target in cons_oos_q.index and q1_target in cons_base_q.index:
                     d_pi_val = float(cons_oos_q.loc[q1_target, "pi_anual"] - cons_base_q.loc[q1_target, "pi_anual"])
@@ -3363,13 +3359,13 @@ with tabs[3]:
         with c_ch_s:
             sel_oos_schools = st.multiselect(
                 "Escuelas Proyectadas en la Ventana Ciega:",
-                options=[m.code for m in FIVE_SCHOOLS_LIST],
-                default=[m.code for m in FIVE_SCHOOLS_LIST],
+                options=[m.code for m in ACTIVE_MODELS_LIST],
+                default=[m.code for m in ACTIVE_MODELS_LIST],
                 format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
                 key="oos_chart_schools",
             )
             if not sel_oos_schools:
-                sel_oos_schools = [m.code for m in FIVE_SCHOOLS_LIST]
+                sel_oos_schools = [m.code for m in ACTIVE_MODELS_LIST]
 
         sel_oos_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_oos_key)
         quarters_win = list(df_obs_win.index)
@@ -3419,7 +3415,7 @@ with tabs[3]:
             # Proyecciones ciegas / contrafácticas de cada escuela (a la derecha del corte)
             val_cutoff = float(df_obs_win.loc[clean_cut, sel_oos_key])
 
-            for m_obj in FIVE_SCHOOLS_LIST:
+            for m_obj in ACTIVE_MODELS_LIST:
                 if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
                     sim_df_m = sim_paths_oos[m_obj.code]
                     y_proj = [val_cutoff] + [
@@ -3459,7 +3455,7 @@ with tabs[3]:
         else:
             # Modo Desvío Teórico Puro: Delta = y_shock - y_base
             y_title_lbl = f"Δ {sel_oos_spec['label']} (Desvío neto respecto al baseline)"
-            for m_obj in FIVE_SCHOOLS_LIST:
+            for m_obj in ACTIVE_MODELS_LIST:
                 if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
                     sim_df_m = sim_paths_oos[m_obj.code]
                     base_df_m = sim_paths_base[m_obj.code] if (sim_paths_base and m_obj.code in sim_paths_base) else sim_df_m
@@ -3603,7 +3599,7 @@ with tabs[3]:
             sim_paths_base=sim_paths_base,
             custom_shocks=cf_custom_shocks,
             target_steady_states=target_steady_states,
-            active_schools=[m.code for m in FIVE_SCHOOLS_LIST],
+            active_schools=[m.code for m in ACTIVE_MODELS_LIST],
         )
 
         with st.expander("📑 Dictamen Clínico y Resumen Ejecutivo del Escenario (Listo para Copiar)", expanded=True):
@@ -3618,7 +3614,7 @@ with tabs[3]:
         else:
             df_dl_list = []
             for m_code, s_df in sim_paths_oos.items():
-                if m_code in [m.code for m in FIVE_SCHOOLS_LIST]:
+                if m_code in [m.code for m in ACTIVE_MODELS_LIST]:
                     sub = s_df.copy()
                     sub["escuela"] = m_code
                     sub["trimestre"] = sub.index
@@ -3688,7 +3684,7 @@ with tabs[3]:
         )
 
         bt_res = bt_engine_hist.run(
-            models=FIVE_SCHOOLS_LIST,
+            models=ACTIVE_MODELS_LIST,
             base_params=st.session_state["params"],
             school_params=st.session_state["school_params"],
         )
@@ -3740,13 +3736,13 @@ with tabs[3]:
         with bt_ctl2:
             sel_bt_schools = st.multiselect(
                 "Escuelas Visibles en la Superposición:",
-                options=[m.code for m in FIVE_SCHOOLS_LIST],
-                default=[m.code for m in FIVE_SCHOOLS_LIST],
+                options=[m.code for m in ACTIVE_MODELS_LIST],
+                default=[m.code for m in ACTIVE_MODELS_LIST],
                 format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
                 key="hist_chart_schools",
             )
             if not sel_bt_schools:
-                sel_bt_schools = [m.code for m in FIVE_SCHOOLS_LIST]
+                sel_bt_schools = [m.code for m in ACTIVE_MODELS_LIST]
 
         sel_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_bt_key)
         fig_bt_main = go.Figure()
@@ -3760,7 +3756,7 @@ with tabs[3]:
                 marker=dict(size=6),
             )
         )
-        for m_obj in FIVE_SCHOOLS_LIST:
+        for m_obj in ACTIVE_MODELS_LIST:
             if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
                 fig_bt_main.add_trace(
                     go.Scatter(
@@ -3805,7 +3801,7 @@ with tabs[3]:
                     row=r_i,
                     col=c_i,
                 )
-                for m_obj in FIVE_SCHOOLS_LIST:
+                for m_obj in ACTIVE_MODELS_LIST:
                     if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
                         fig_bt_grid.add_trace(
                             go.Scatter(
@@ -3967,7 +3963,7 @@ with tabs[3]:
             with col_diag_s:
                 sel_diag_school = st.selectbox(
                     "Seleccionar Escuela Económica a Diagnosticar:",
-                    options=[m.code for m in FIVE_SCHOOLS_LIST],
+                    options=[m.code for m in ACTIVE_MODELS_LIST],
                     format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
                     key="asist_diag_school_sel",
                 )
@@ -4354,120 +4350,123 @@ with tabs[4]:
 # ==============================================================================
 with tabs[5]:
     st.subheader("🏆 Torneo Fuera de Muestra de Escuelas Económicas y Combinación Óptima BMA")
-    st.caption(
-        "Ejecuta simultáneamente el filtrado de Kalman hasta la fecha de corte y evalúa la capacidad predictiva "
-        "a ciegas sobre las escuelas activas, reportando RMSE, MAE, U de Theil, Log-Marginal Likelihood "
-        "y el Pronóstico Combinado BMA ponderado por la inversa del MSE."
-    )
-
-    q_all_hist = [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
-    valid_cutoffs = q_all_hist[8:-2]
-    default_cut_idx = valid_cutoffs.index("2024Q1") if "2024Q1" in valid_cutoffs else len(valid_cutoffs) // 2
-
-    tn_c1, tn_c2 = st.columns([1.1, 1.3])
-    with tn_c1:
-        cutoff_sel = st.selectbox(
-            "Trimestre de Corte de Entrenamiento (Holdout posterior):",
-            options=valid_cutoffs,
-            index=default_cut_idx,
-        )
-    with tn_c2:
-        bt_var_sel = st.selectbox(
-            "Variable para Gráfico 'Consenso vs. Escuelas' y Métricas:",
-            options=[
-                "pib_total", "ipc_total", "tcr", "brecha_ccl",
-                "tasa_bcra", "embi", "fisc_primario", "salario_real", "reservas_netas_var",
-            ],
-            index=1,
-            format_func=lambda c: OBS_LABELS[c],
+    if len(ACTIVE_MODELS_LIST) <= 1:
+        st.info("🎯 **Torneo BMA desactivado en modo de un solo modelo (`SOE-TANK`).** Se reactivará cuando se incorporen más escuelas al laboratorio.")
+    else:
+        st.caption(
+            "Ejecuta simultáneamente el filtrado de Kalman hasta la fecha de corte y evalúa la capacidad predictiva "
+            "a ciegas sobre las escuelas activas, reportando RMSE, MAE, U de Theil, Log-Marginal Likelihood "
+            "y el Pronóstico Combinado BMA ponderado por la inversa del MSE."
         )
 
-    tn_out = (
-        tournament_ref
-        if cutoff_sel == "2024Q1"
-        else get_cached_school_tournament(
-            model_codes=active_codes,
-            df_full=st.session_state["df_hist"],
-            params=st.session_state["params"],
-            steady_state=st.session_state["steady_state"],
-            cutoff_quarter=cutoff_sel,
-            school_params=st.session_state["school_params"],
-        )
-    )
+        q_all_hist = [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
+        valid_cutoffs = q_all_hist[8:-2]
+        default_cut_idx = valid_cutoffs.index("2024Q1") if "2024Q1" in valid_cutoffs else len(valid_cutoffs) // 2
 
-    q_bt_conn = [tn_out["cutoff_quarter"]] + tn_out["test_quarters"]
-    _s_train = tn_out["df_train"][bt_var_sel].dropna()
-    last_train_v = float(_s_train.iloc[-1]) if not _s_train.empty else 0.0
+        tn_c1, tn_c2 = st.columns([1.1, 1.3])
+        with tn_c1:
+            cutoff_sel = st.selectbox(
+                "Trimestre de Corte de Entrenamiento (Holdout posterior):",
+                options=valid_cutoffs,
+                index=default_cut_idx,
+            )
+        with tn_c2:
+            bt_var_sel = st.selectbox(
+                "Variable para Gráfico 'Consenso vs. Escuelas' y Métricas:",
+                options=[
+                    "pib_total", "ipc_total", "tcr", "brecha_ccl",
+                    "tasa_bcra", "embi", "fisc_primario", "salario_real", "reservas_netas_var",
+                ],
+                index=1,
+                format_func=lambda c: OBS_LABELS[c],
+            )
 
-    fig_tn = go.Figure()
-    fig_tn.add_trace(
-        go.Scatter(
-            x=q_all_hist,
-            y=st.session_state["df_hist"][bt_var_sel].to_numpy(dtype=float),
-            mode="lines+markers",
-            name="Dato Real Observado (Historia)",
-            line=dict(color="#0f172a", width=3.4),
-            marker=dict(size=6),
-        )
-    )
-    for s_code, s_bt_info in tn_out["school_bt"].items():
-        mdl = s_bt_info["model"]
-        y_bt_s = np.concatenate([[last_train_v], s_bt_info["forecast"]["df_mean_all"][bt_var_sel].to_numpy(dtype=float)])
-        fig_tn.add_trace(
-            go.Scatter(
-                x=q_bt_conn,
-                y=y_bt_s,
-                mode="lines+markers",
-                name=mdl.short_name,
-                line=dict(color=mdl.color, width=2.2),
-                marker=dict(size=5),
+        tn_out = (
+            tournament_ref
+            if cutoff_sel == "2024Q1"
+            else get_cached_school_tournament(
+                model_codes=active_codes,
+                df_full=st.session_state["df_hist"],
+                params=st.session_state["params"],
+                steady_state=st.session_state["steady_state"],
+                cutoff_quarter=cutoff_sel,
+                school_params=st.session_state["school_params"],
             )
         )
 
-    y_bt_bma = np.concatenate([[last_train_v], tn_out["df_bma_bt"][bt_var_sel].to_numpy(dtype=float)])
-    fig_tn.add_trace(
-        go.Scatter(
-            x=q_bt_conn,
-            y=y_bt_bma,
-            mode="lines+markers",
-            name="⭐ Pronóstico Combinado BMA (Inversa MSE)",
-            line=dict(color="#111827", width=3.6, dash="dash"),
-            marker=dict(size=7, symbol="diamond"),
+        q_bt_conn = [tn_out["cutoff_quarter"]] + tn_out["test_quarters"]
+        _s_train = tn_out["df_train"][bt_var_sel].dropna()
+        last_train_v = float(_s_train.iloc[-1]) if not _s_train.empty else 0.0
+
+        fig_tn = go.Figure()
+        fig_tn.add_trace(
+            go.Scatter(
+                x=q_all_hist,
+                y=st.session_state["df_hist"][bt_var_sel].to_numpy(dtype=float),
+                mode="lines+markers",
+                name="Dato Real Observado (Historia)",
+                line=dict(color="#0f172a", width=3.4),
+                marker=dict(size=6),
+            )
         )
-    )
-    fig_tn.add_shape(
-        type="line", x0=tn_out["cutoff_quarter"], x1=tn_out["cutoff_quarter"], y0=0, y1=1, yref="paper",
-        line=dict(color="#64748b", width=2, dash="dot"),
-    )
-    fig_tn.add_annotation(
-        x=tn_out["cutoff_quarter"], y=1.03, yref="paper",
-        text=f"Corte Ciego: {tn_out['cutoff_quarter']} ({tn_out['n_holdout']} trim. evaluados)",
-        showarrow=False, font=dict(color="#475569", size=11),
-    )
-    fig_tn.update_layout(
-        height=430,
-        title=f"Consenso vs. Escuelas (Holdout Ciego desde {tn_out['cutoff_quarter']}): {OBS_LABELS[bt_var_sel]}",
-        template="plotly_white",
-        xaxis=dict(categoryorder="array", categoryarray=q_all_hist),
-        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
-    )
-    st.plotly_chart(fig_tn, use_container_width=True)
+        for s_code, s_bt_info in tn_out["school_bt"].items():
+            mdl = s_bt_info["model"]
+            y_bt_s = np.concatenate([[last_train_v], s_bt_info["forecast"]["df_mean_all"][bt_var_sel].to_numpy(dtype=float)])
+            fig_tn.add_trace(
+                go.Scatter(
+                    x=q_bt_conn,
+                    y=y_bt_s,
+                    mode="lines+markers",
+                    name=mdl.short_name,
+                    line=dict(color=mdl.color, width=2.2),
+                    marker=dict(size=5),
+                )
+            )
 
-    st.markdown("#### 🥇 Ranking Global de Escuelas Económicas (Evidencia Marginal Común y Pesos BMA)")
-    st.dataframe(tn_out["df_schools"], use_container_width=True, hide_index=True)
-
-    st.markdown(f"#### 📊 Métricas Detalladas para `{OBS_SHORT_LABELS[bt_var_sel]}` por Escuela")
-    df_var_m = tn_out["df_metrics"][tn_out["df_metrics"]["variable_code"] == bt_var_sel].drop(
-        columns=["model_code", "variable_code", "MSE"]
-    )
-    st.dataframe(df_var_m, use_container_width=True, hide_index=True)
-
-    with st.expander("Ver Matriz Completa de Métricas (Todas las Variables × Todas las Escuelas)"):
-        st.dataframe(
-            tn_out["df_metrics"].drop(columns=["model_code", "variable_code", "MSE"]),
-            use_container_width=True,
-            hide_index=True,
+        y_bt_bma = np.concatenate([[last_train_v], tn_out["df_bma_bt"][bt_var_sel].to_numpy(dtype=float)])
+        fig_tn.add_trace(
+            go.Scatter(
+                x=q_bt_conn,
+                y=y_bt_bma,
+                mode="lines+markers",
+                name="⭐ Pronóstico Combinado BMA (Inversa MSE)",
+                line=dict(color="#111827", width=3.6, dash="dash"),
+                marker=dict(size=7, symbol="diamond"),
+            )
         )
+        fig_tn.add_shape(
+            type="line", x0=tn_out["cutoff_quarter"], x1=tn_out["cutoff_quarter"], y0=0, y1=1, yref="paper",
+            line=dict(color="#64748b", width=2, dash="dot"),
+        )
+        fig_tn.add_annotation(
+            x=tn_out["cutoff_quarter"], y=1.03, yref="paper",
+            text=f"Corte Ciego: {tn_out['cutoff_quarter']} ({tn_out['n_holdout']} trim. evaluados)",
+            showarrow=False, font=dict(color="#475569", size=11),
+        )
+        fig_tn.update_layout(
+            height=430,
+            title=f"Consenso vs. Escuelas (Holdout Ciego desde {tn_out['cutoff_quarter']}): {OBS_LABELS[bt_var_sel]}",
+            template="plotly_white",
+            xaxis=dict(categoryorder="array", categoryarray=q_all_hist),
+            legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="left", x=0),
+        )
+        st.plotly_chart(fig_tn, use_container_width=True)
+
+        st.markdown("#### 🥇 Ranking Global de Escuelas Económicas (Evidencia Marginal Común y Pesos BMA)")
+        st.dataframe(tn_out["df_schools"], use_container_width=True, hide_index=True)
+
+        st.markdown(f"#### 📊 Métricas Detalladas para `{OBS_SHORT_LABELS[bt_var_sel]}` por Escuela")
+        df_var_m = tn_out["df_metrics"][tn_out["df_metrics"]["variable_code"] == bt_var_sel].drop(
+            columns=["model_code", "variable_code", "MSE"]
+        )
+        st.dataframe(df_var_m, use_container_width=True, hide_index=True)
+
+        with st.expander("Ver Matriz Completa de Métricas (Todas las Variables × Todas las Escuelas)"):
+            st.dataframe(
+                tn_out["df_metrics"].drop(columns=["model_code", "variable_code", "MSE"]),
+                use_container_width=True,
+                hide_index=True,
+            )
 
 
 # ==============================================================================
