@@ -142,8 +142,13 @@ class TANKArgentinaModel(BaseDSGEModel):
         G[0, 0] = 1.0
         F[0, 0] = -ay_lead_t
         H[0, 0] = -ay_lag_t
-        G[0, 1] = -0.20 * lam * (alpha_w / 0.28)              # ingreso laboral HtM ponderado por alpha_w
-        G[0, 7] = 0.68 * float(np.clip(p["alpha_r"], 0.08, 0.35))  # costo de crédito al consumo y capital de trabajo
+        hump_share = float(np.clip(p.get("hump_lag_share", 0.45), 0.0, 0.85))
+        w_is_coef = 0.20 * lam * (alpha_w / 0.28)
+        r_is_coef = 0.68 * float(np.clip(p["alpha_r"], 0.08, 0.35))
+        G[0, 1] = -(1.0 - hump_share) * w_is_coef               # ingreso laboral HtM contemporáneo
+        H[0, 1] = -hump_share * w_is_coef                       # ingreso laboral HtM rezagado (t-1)
+        G[0, 7] = (1.0 - hump_share) * r_is_coef                # costo de crédito contemporáneo
+        H[0, 7] = hump_share * r_is_coef                        # rezago de tasa real (hump-shaped t-1)
         G[0, 2] = 0.01 * (1.0 - lam)                          # incertidumbre de brecha frena gasto Ricardiano
         G[0, 4] = -aq_drag                                    # efecto hoja de balance en impacto
         H[0, 4] = 0.32 * aq_drag
