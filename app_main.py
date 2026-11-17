@@ -856,6 +856,23 @@ with st.sidebar:
         y_max_val = _yc2.number_input("Y Máx:", value=100.0, step=5.0, key="global_y_max")
 
     st.divider()
+    st.markdown("### 📈 Tendencia del PIB (`SOE-TANK`)")
+    endog_trend_on = st.checkbox(
+        "Tendencia Endógena / Histéresis (g_pot)",
+        value=bool(st.session_state.get("global_endog_trend_mode", False)),
+        key="global_endog_trend_mode",
+        help=(
+            "Desactivado (default): PIB converge al potencial fijo (pib_pot_growth). "
+            "Activado: el crecimiento tendencial g_pot se ajusta endógenamente por histéresis (scarring) "
+            "y se filtra en Kalman en todas las pestañas."
+        ),
+    )
+    if "TANK_AR" in st.session_state.get("school_params", {}):
+        st.session_state["school_params"]["TANK_AR"]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
+    if "params" in st.session_state:
+        st.session_state["params"]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
+
+    st.divider()
     st.markdown("### ⚡ Regímenes de Parámetros")
     preset_sel = st.selectbox(
         "Calibración Estructural Rápida:",

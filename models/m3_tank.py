@@ -10,7 +10,7 @@ from core.base_model import BaseDSGEModel
 
 TANK_STATES = [
     "y_gap", "w_real", "brecha", "pi", "q_gap",
-    "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext",
+    "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext", "g_pot",
 ]
 TANK_STATE_LABELS = {
     "y_gap": "Brecha del Producto Agregado (%)",
@@ -24,6 +24,7 @@ TANK_STATE_LABELS = {
     "embi": "Brecha Prima EMBI (100 pb)",
     "fisc": "Impulso Fiscal Primario (% PIB)",
     "tot_ext": "Brecha Términos de Intercambio (%)",
+    "g_pot": "Tendencia Potencial Endógena (Histéresis %)",
 }
 TANK_OBS = [
     "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
@@ -267,6 +268,22 @@ class TANKArgentinaModel(BaseDSGEModel):
         G[10, 10], H[10, 10] = 1.0, -rho_ext_eff
         M[10, 9] = -1.0  # eps_tot
 
+        # ----------------------------------------------------------------------
+        # Ec 11: Tendencia Potencial Endógena / Histéresis (Aguiar-Gopinath / Scarring)
+        # g_pot_t = rho_g * g_pot_{t-1} + eta_scarring * y_gap_{t-1}
+        # Cuando endog_trend_active <= 0.5 queda desacoplado (comportamiento estándar).
+        # ----------------------------------------------------------------------
+        endog_on = float(p.get("endog_trend_active", 0.0)) > 0.5
+        rho_g = float(np.clip(p.get("rho_g_pot", 0.86), 0.55, 0.89))
+        eta_scar = float(np.clip(p.get("eta_scarring", 0.25), 0.0, 0.45))
+        G[11, 11] = 1.0
+        if endog_on:
+            H[11, 11] = -rho_g
+            H[11, 0] = -eta_scar
+            M[11, 0] = -0.25 * eta_scar
+        else:
+            H[11, 11] = -0.50
+
         Sigma_eps = np.diag([
             p["sig_y"] ** 2,
             p["sig_w"] ** 2,
@@ -288,8 +305,11 @@ class TANKArgentinaModel(BaseDSGEModel):
         D = np.zeros(self.n_obs)
 
         phi_y_ia = float(p.get("phi_y_ia", 1.0))
+        endog_on = float(p.get("endog_trend_active", 0.0)) > 0.5
         # 0: pib_total
         D[0], Z[0, 0] = float(steady_state["pib_pot_growth"]), phi_y_ia
+        if endog_on:
+            Z[0, 11] = 1.0
         # 1: salario_real
         D[1], Z[1, 1] = float(steady_state["salario_real_eq"]), 1.0
         # 2: brecha_ccl

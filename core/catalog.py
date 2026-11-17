@@ -32,6 +32,8 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("alpha_fisc", "Multiplicador de Impulso Fiscal", "1. Demanda Agregada (IS)", 0.28, 0.02, 0.80, 0.02, "Gamma", 0.28, 0.10, True, "Traspaso del impulso fiscal primario a la demanda interna."),
     ParamSpec("alpha_ext", "Elasticidad a Términos de Intercambio", "1. Demanda Agregada (IS)", 0.16, 0.02, 0.50, 0.02, "Gamma", 0.16, 0.06, False, "Impacto del ciclo externo sobre la demanda agregada."),
     ParamSpec("hump_lag_share", "Rezago Transmisión IS (Hump-Shaped)", "1. Demanda Agregada (IS)", 0.45, 0.0, 0.85, 0.05, "Beta", 0.45, 0.15, True, "Fracción del impacto de tasa real y salario real que pega con 1 trimestre de rezago (t-1). 0 = instantáneo; >0.45 = valle desplazado a t+1/t+2."),
+    ParamSpec("rho_g_pot", "Persistencia Tendencia Endógena (g_pot)", "1. Demanda Agregada (IS)", 0.86, 0.55, 0.89, 0.02, "Beta", 0.86, 0.08, False, "Persistencia trimestral de la tendencia potencial endógena (requiere check 'Tendencia Endógena PIB' activo)."),
+    ParamSpec("eta_scarring", "Histéresis / Scarring del PIB", "1. Demanda Agregada (IS)", 0.25, 0.05, 0.45, 0.05, "Gamma", 0.25, 0.10, False, "Arrastre de la brecha pasada (y_{t-1}) sobre la tendencia potencial g_pot (requiere check 'Tendencia Endógena PIB' activo)."),
     ParamSpec("phi_y_ia", "Sensibilidad Interanual PIB", "1. Demanda Agregada (IS)", 1.0, 0.50, 4.0, 0.10, "Gamma", 1.0, 0.25, False, "Factor de escala para proyectar la brecha de producto trimestral sobre el crecimiento interanual del PIB."),
 
     # Bloque 2: Oferta y Precios (Phillips)
@@ -253,7 +255,7 @@ SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
     },
     "TANK_AR": {
         "1. Inercia Inflacionaria y Pass-Through": ["theta_calvo", "omega_index", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
-        "2. Dinámica Salarial y Fricciones Laborales": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "hump_lag_share", "phi_y_ia"],
+        "2. Dinámica Salarial y Fricciones Laborales": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "hump_lag_share", "rho_g_pot", "eta_scarring", "phi_y_ia"],
         "3. Sector Externo y Reservas": ["elas_imp_y", "chi_costo", "eta_x_q", "alpha_ext", "alpha_q"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
