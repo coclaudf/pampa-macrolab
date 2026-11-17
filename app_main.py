@@ -3183,15 +3183,11 @@ with tabs[3]:
 
             if st.button("▶ Ejecutar Simulación Secuencial", type="primary", key="btn_run_cond_seq"):
                 _shock_code = cond_var_choice.split(" ")[0]
-                _seq_shocks = {
-                    _m: {_sk: np.array(_sv, dtype=float).copy() for _sk, _sv in _sd.items()}
-                    for _m, _sd in cf_custom_shocks.items()
-                    if isinstance(_sd, dict)
+                _seq_shocks: Dict[int, Dict[str, float]] = {
+                    int(_step): {str(_sk): float(_sv) for _sk, _sv in _sd.items() if str(_sk) != _shock_code}
+                    for _step, _sd in (cf_custom_shocks or {}).items()
                 }
-                for _m in _seq_shocks:
-                    if _shock_code not in _seq_shocks[_m]:
-                        _seq_shocks[_m][_shock_code] = np.zeros(sel_horizon, dtype=float)
-                    _seq_shocks[_m][_shock_code][:] = 0.0
+                _seq_shocks = {_step: _sd for _step, _sd in _seq_shocks.items() if _sd}
 
                 _audit_exp, _audit_obj, _audit_surp = [], [], []
                 _anchor_tcr = float(
@@ -3211,7 +3207,7 @@ with tabs[3]:
                         horizon=sel_horizon,
                         base_params=st.session_state["params"],
                         school_params=st.session_state["school_params"],
-                        custom_shocks=_seq_shocks,
+                        custom_shocks=_seq_shocks if _seq_shocks else None,
                         target_steady_states=target_steady_states,
                         steady_state=st.session_state["steady_state"],
                         adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
@@ -3220,13 +3216,16 @@ with tabs[3]:
                     _qpm_df = _res_step.dict_simulated_paths.get("QPM_AR")
                     if _qpm_df is not None and len(_qpm_df) > _h:
                         if _shock_code == "eps_q":
-                            _prev_tcr = _anchor_tcr if _h == 0 else float(_qpm_df["tcr"].iloc[_h - 1])
-                            _curr_tcr = float(_qpm_df["tcr"].iloc[_h])
+                            _col_q = "rer" if "rer" in _qpm_df.columns else "tcr"
+                            _prev_tcr = _anchor_tcr if _h == 0 else float(_qpm_df[_col_q].iloc[_h - 1])
+                            _curr_tcr = float(_qpm_df[_col_q].iloc[_h])
                             _exp_val = ((_curr_tcr / _prev_tcr) - 1.0) * 100.0 if _prev_tcr > 0 else 0.0
                         elif _shock_code == "eps_pi":
-                            _exp_val = float(_qpm_df["ipc_total"].iloc[_h])
+                            _col_pi = "pi_anual" if "pi_anual" in _qpm_df.columns else "ipc_total"
+                            _exp_val = float(_qpm_df[_col_pi].iloc[_h])
                         else:
-                            _exp_val = float(_qpm_df["pib_total"].iloc[_h])
+                            _col_y = "y_growth" if "y_growth" in _qpm_df.columns else "pib_total"
+                            _exp_val = float(_qpm_df[_col_y].iloc[_h])
                     else:
                         _exp_val = 0.0
 
@@ -3234,8 +3233,9 @@ with tabs[3]:
                     if pd.notna(_raw_obj):
                         _obj_f = float(_raw_obj)
                         _surp = _obj_f - _exp_val
-                        for _m in _seq_shocks:
-                            _seq_shocks[_m][_shock_code][_h] = _surp
+                        if _h not in _seq_shocks:
+                            _seq_shocks[_h] = {}
+                        _seq_shocks[_h][_shock_code] = float(_surp)
                         _audit_obj.append(round(_obj_f, 2))
                         _audit_surp.append(round(_surp, 2))
                     else:
