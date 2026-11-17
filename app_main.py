@@ -3147,6 +3147,112 @@ with tabs[3]:
                         step_ss[c_code] = float(col_vals[r_idx])
                     target_steady_states[h_idx] = step_ss
 
+        with st.expander("🔄 Modo Trayectoria Condicional (Reprocesamiento Secuencial Trimestre a Trimestre)", expanded=False):
+            st.caption(
+                "Cargá los valores objetivo observados/deseados trimestre a trimestre (por ejemplo, variación % trimestral del TC). "
+                "Al ejecutar, el modelo recalcula las expectativas tras cada shock y deduce automáticamente la **sorpresa neta** de cada trimestre."
+            )
+            use_cond_seq = st.checkbox(
+                "Activar Modo Trayectoria Condicional (reemplaza el shock seleccionado con sorpresas netas secuenciales)",
+                value=st.session_state.get("cf_cond_seq_active", False),
+                key="cf_cond_seq_active",
+            )
+            cond_var_choice = st.selectbox(
+                "Variable / Shock Condicional:",
+                options=[
+                    "eps_q — Variación % Trimestral TCR (tcr)",
+                    "eps_pi — Inflación Anualizada (ipc_total)",
+                    "eps_y — Crecimiento PIB i.a. (pib_total)",
+                ],
+                key="cf_cond_var_choice",
+            )
+            if "cf_cond_targets_df" not in st.session_state or list(st.session_state["cf_cond_targets_df"].columns) != ["Concepto"] + oos_sim_quarters:
+                _init_cond = {"Concepto": ["Objetivo Trimestral (vacío = sin shock)"]}
+                for _qn in oos_sim_quarters:
+                    _init_cond[_qn] = [np.nan]
+                st.session_state["cf_cond_targets_df"] = pd.DataFrame(_init_cond)
+
+            edited_cond_df = st.data_editor(
+                st.session_state["cf_cond_targets_df"],
+                use_container_width=True,
+                hide_index=True,
+                disabled=["Concepto"],
+                key="cf_cond_data_editor",
+            )
+            st.session_state["cf_cond_targets_df"] = edited_cond_df
+
+            if st.button("▶ Ejecutar Simulación Secuencial", type="primary", key="btn_run_cond_seq"):
+                _shock_code = cond_var_choice.split(" ")[0]
+                _seq_shocks = {k: np.array(v, dtype=float).copy() for k, v in cf_custom_shocks.items()}
+                if _shock_code not in _seq_shocks:
+                    _seq_shocks[_shock_code] = np.zeros(sel_horizon, dtype=float)
+                _seq_shocks[_shock_code][:] = 0.0
+
+                _audit_exp, _audit_obj, _audit_surp = [], [], []
+                _anchor_tcr = float(
+                    st.session_state["df_hist"]
+                    .loc[st.session_state["df_hist"]["trimestre"].astype(str) == str(clean_cut), "tcr"]
+                    .iloc[-1]
+                )
+
+                for _h in range(sel_horizon):
+                    _qn = oos_sim_quarters[_h]
+                    _raw_obj = edited_cond_df[_qn].iloc[0]
+                    _res_step = get_cached_pseudo_oos(
+                        model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
+                        df_hist=st.session_state["df_hist"],
+                        memory_start=clean_mem,
+                        cutoff_quarter=clean_cut,
+                        horizon=sel_horizon,
+                        base_params=st.session_state["params"],
+                        school_params=st.session_state["school_params"],
+                        custom_shocks=_seq_shocks,
+                        target_steady_states=target_steady_states,
+                        steady_state=st.session_state["steady_state"],
+                        adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
+                        credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
+                    )
+                    _qpm_df = _res_step.dict_simulated_paths.get("QPM_AR")
+                    if _qpm_df is not None and len(_qpm_df) > _h:
+                        if _shock_code == "eps_q":
+                            _prev_tcr = _anchor_tcr if _h == 0 else float(_qpm_df["tcr"].iloc[_h - 1])
+                            _curr_tcr = float(_qpm_df["tcr"].iloc[_h])
+                            _exp_val = ((_curr_tcr / _prev_tcr) - 1.0) * 100.0 if _prev_tcr > 0 else 0.0
+                        elif _shock_code == "eps_pi":
+                            _exp_val = float(_qpm_df["ipc_total"].iloc[_h])
+                        else:
+                            _exp_val = float(_qpm_df["pib_total"].iloc[_h])
+                    else:
+                        _exp_val = 0.0
+
+                    _audit_exp.append(round(_exp_val, 2))
+                    if pd.notna(_raw_obj):
+                        _obj_f = float(_raw_obj)
+                        _surp = _obj_f - _exp_val
+                        _seq_shocks[_shock_code][_h] = _surp
+                        _audit_obj.append(round(_obj_f, 2))
+                        _audit_surp.append(round(_surp, 2))
+                    else:
+                        _audit_obj.append(np.nan)
+                        _audit_surp.append(0.0)
+
+                _audit_dict = {"Métrica": ["Esperado Actualizado (Base)", "Objetivo Cargado", "Sorpresa Neta Inyectada"]}
+                for _h, _qn in enumerate(oos_sim_quarters):
+                    _audit_dict[_qn] = [_audit_exp[_h], _audit_obj[_h], _audit_surp[_h]]
+                st.session_state["cf_cond_audit_df"] = pd.DataFrame(_audit_dict)
+                st.session_state["cf_cond_shocks_override"] = _seq_shocks
+                st.success("✅ Simulación secuencial ejecutada. Sorpresas netas actualizadas trimestre a trimestre.")
+
+            if use_cond_seq and "cf_cond_audit_df" in st.session_state:
+                st.markdown("**📋 Auditoría de Expectativas y Sorpresas Netas:**")
+                st.dataframe(st.session_state["cf_cond_audit_df"], use_container_width=True, hide_index=True)
+
+        _active_oos_shocks = (
+            st.session_state["cf_cond_shocks_override"]
+            if (use_cond_seq and "cf_cond_shocks_override" in st.session_state)
+            else cf_custom_shocks
+        )
+
         # Simulación contrafáctica con los shocks inyectados y caché reactiva
         oos_res = get_cached_pseudo_oos(
             model_codes=tuple(m.code for m in FIVE_SCHOOLS_LIST),
@@ -3156,7 +3262,7 @@ with tabs[3]:
             horizon=sel_horizon,
             base_params=st.session_state["params"],
             school_params=st.session_state["school_params"],
-            custom_shocks=cf_custom_shocks,
+            custom_shocks=_active_oos_shocks,
             target_steady_states=target_steady_states,
             steady_state=st.session_state["steady_state"],
             adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
