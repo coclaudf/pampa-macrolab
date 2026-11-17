@@ -95,7 +95,7 @@ class SOEMultisectorModel(BaseDSGEModel):
         gamma_T = 0.38  # Ponderación de bienes transables en la canasta general de precios
 
         ay_sum = p["alpha_y_lag"] + p["alpha_y_lead"]
-        ay_scale = 0.54 / ay_sum if ay_sum > 0.54 else 0.60
+        ay_scale = 0.62 / ay_sum if ay_sum > 0.62 else 1.0
         ay_lag = p["alpha_y_lag"] * ay_scale
         ay_lead = p["alpha_y_lead"] * ay_scale
 

@@ -4,7 +4,12 @@
 **Rama Activa:** `main`  
 **Versión del Sistema:** `PAMPA-MacroLab v3.5` (Edición Argentina — Estándar INDEC Cuadro 8, Equilibrios Empíricos y Frecuencia Dual)  
 **Última Actualización:** Noviembre de 2026  
-**Estado de Tests:** **25/25 tests pasando** (`tests/test_macrolab_v3.py`)
+**Estado de Tests:** **25/25 tests pasando** (`tests/test_macrolab_v3.py`) + `AppTest` (`OOS_LAB_RUN_OK`)
+
+### Registro Reciente (Noviembre 2026)
+- **Persistencia empírica de brecha de producto (`m1_qpm.py` / `m2_soe_multisector.py`):** Se relajó el tope `ay_scale` de `0.58 → 0.75` en `QPM_AR` y de `0.54 → 0.62` en `SOE_MULTI` con base en la persistencia empírica AR(1) del PIB (`~0.687` muestra completa), evitando rebotes artificiales en V en un solo trimestre y preservando la convergencia asintótica `T+16 < 0.40`.
+- **Laboratorio OOS con ejecución diferida y ajuste secuencial de expectativas (`app_main.py`):** La Subpestaña 2 de Pestaña 4 ya no recalcula al editar celdas; incorpora el botón único **`▶ Ejecutar Simulación del Laboratorio`** y el check **`🔄 Ajuste Secuencial Automático de Expectativas`**, que interpreta valores cargados en `eps_q`, `eps_pi` o `eps_y` como objetivos totales y deduce paso a paso las sorpresas netas recalculando expectativas tras cada trimestre previo (con tabla de auditoría).
+- **Controles globales de frecuencia, períodos y ejes (`app_main.py`):** Selector global Trimestral / Mensual (Anualizada i.a. y Mensualizada m/m), inicio de historia visible, fin de proyección visible (reflejado en tarjetas KPI) y rango manual de eje Y.
 
 ---
 

@@ -91,7 +91,8 @@ class QPMModel(BaseDSGEModel):
         M = np.zeros((n, k))
 
         ay_sum = p["alpha_y_lag"] + p["alpha_y_lead"]
-        ay_scale = 0.58 / ay_sum if ay_sum > 0.58 else 0.65
+        # Persistencia empírica de brecha/PIB sin compresión excesiva, preservando convergencia asintótica T+16
+        ay_scale = 0.75 / ay_sum if ay_sum > 0.75 else 1.0
         ay_lag = p["alpha_y_lag"] * ay_scale
         ay_lead = p["alpha_y_lead"] * ay_scale
 
