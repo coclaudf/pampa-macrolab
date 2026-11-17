@@ -138,7 +138,7 @@ class TANKArgentinaModel(BaseDSGEModel):
         # Al devaluar, la caída de w_real destruye c_h2m, contrayendo el PIB (Díaz-Alejandro)
         # ----------------------------------------------------------------------
         ay_lead_t = float(np.clip(0.70 * (1.0 - lam) * p["alpha_y_lead"], 0.06, 0.18))
-        ay_lag_t = float(np.clip(0.70 * ((1.0 - lam) * p["alpha_y_lag"] + 0.20 * lam), 0.20, 0.36))
+        ay_lag_t = float(np.clip(0.88 * p["alpha_y_lag"] + 0.16 * lam, 0.40, 0.60))
         G[0, 0] = 1.0
         F[0, 0] = -ay_lead_t
         H[0, 0] = -ay_lag_t
