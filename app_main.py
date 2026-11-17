@@ -3144,11 +3144,12 @@ with tabs[3]:
             _audit_df_out = None
 
             if seq_expect_mode and cf_custom_shocks:
+                _seq_channels = ("eps_e", "eps_q", "eps_pi", "eps_y", "eps_w")
                 _seq_shocks: Dict[int, Dict[str, float]] = {
                     int(_step): {
                         str(_sk): float(_sv)
                         for _sk, _sv in _sd.items()
-                        if str(_sk) not in ("eps_q", "eps_pi", "eps_y")
+                        if str(_sk) not in _seq_channels
                     }
                     for _step, _sd in cf_custom_shocks.items()
                 }
@@ -3163,7 +3164,7 @@ with tabs[3]:
                 for _h in range(sel_horizon):
                     _qn = oos_sim_quarters[_h]
                     _step_targets = cf_custom_shocks.get(_h, {})
-                    _has_seq_target = any(_k in _step_targets for _k in ("eps_q", "eps_pi", "eps_y"))
+                    _has_seq_target = any(_k in _step_targets for _k in _seq_channels)
                     if not _has_seq_target:
                         continue
 
@@ -3182,13 +3183,13 @@ with tabs[3]:
                         credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
                     )
                     _qpm_df = _res_step.dict_simulated_paths.get("TANK_AR")
-                    for _sc in ("eps_q", "eps_pi", "eps_y"):
+                    for _sc in _seq_channels:
                         if _sc not in _step_targets:
                             continue
                         _obj_f = float(_step_targets[_sc])
                         _exp_val = 0.0
                         if _qpm_df is not None and len(_qpm_df) > _h:
-                            if _sc == "eps_q":
+                            if _sc in ("eps_e", "eps_q"):
                                 _col_q = "rer" if "rer" in _qpm_df.columns else "tcr"
                                 _prev_tcr = _anchor_tcr if _h == 0 else float(_qpm_df[_col_q].iloc[_h - 1])
                                 _curr_tcr = float(_qpm_df[_col_q].iloc[_h])
@@ -3196,6 +3197,9 @@ with tabs[3]:
                             elif _sc == "eps_pi":
                                 _col_pi = "pi_anual" if "pi_anual" in _qpm_df.columns else "ipc_total"
                                 _exp_val = float(_qpm_df[_col_pi].iloc[_h])
+                            elif _sc == "eps_w":
+                                _col_w = "w_real" if "w_real" in _qpm_df.columns else "salario_real"
+                                _exp_val = float(_qpm_df[_col_w].iloc[_h])
                             else:
                                 _col_y = "y_growth" if "y_growth" in _qpm_df.columns else "pib_total"
                                 _exp_val = float(_qpm_df[_col_y].iloc[_h])
