@@ -124,7 +124,7 @@ class TANKArgentinaModel(BaseDSGEModel):
         theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
         chi_j = 0.45 * float(np.clip(p.get("chi_costo", p.get("chi_j_bop", 0.048)), 0.020, 0.100))
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
-        aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, -0.08))
+        aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, 0.15))
 
         rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
         phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
