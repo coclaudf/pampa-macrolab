@@ -32,13 +32,19 @@
     "sig_fisc": 0.85
   },
   "steady_state": {
-    "pib_pot_growth": 2.4,
-    "pi_meta": 18.0,
-    "tcr_eq": 100.0,
+    "pib_pot_growth": 2.2,
+    "pib_prim_pot": 3.6,
+    "pib_dom_pot": 1.8,
+    "pi_meta": 14.0,
+    "pi_reg_eq": 15.0,
+    "tcr_eq": 116.7,
+    "brecha_eq": 5.0,
     "r_neutral": 4.5,
-    "embi_eq": 650.0,
-    "superavit_eq": 1.2,
-    "tot_eq": 100.0
+    "embi_eq": 550.0,
+    "superavit_eq": 1.35,
+    "tot_eq": 136.8,
+    "salario_real_eq": 2.0,
+    "reservas_var_eq": 1.2
   },
   "priors_config": [
     {

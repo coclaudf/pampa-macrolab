@@ -1409,6 +1409,13 @@ class TestPampaMacroLabV3(unittest.TestCase):
             horizon=9,
         )
         cons_fc = comp_fc["consensus_mean"]
+        # Verificar convexidad exacta del consenso respecto a las escuelas individuales (P1)
+        school_ipc_26q4 = [
+            float(out["forecast"]["df_mean_all"].loc["2026Q4", "ipc_total"])
+            for out in comp_fc["schools"].values()
+        ]
+        self.assertGreaterEqual(float(cons_fc.loc["2026Q4", "ipc_total"]), min(school_ipc_26q4) - 1e-8)
+        self.assertLessEqual(float(cons_fc.loc["2026Q4", "ipc_total"]), max(school_ipc_26q4) + 1e-8)
         # Verificar pisos de dominio económico post-proyección (EMBI >= 150 pb, Brecha >= 0%)
         self.assertGreaterEqual(float(cons_fc["embi"].min()), 150.0)
         self.assertGreaterEqual(float(cons_fc["brecha_ccl"].min()), 0.0)
@@ -1421,6 +1428,10 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(len(df_m_fc), 27)  # 9 trimestres * 3 meses
         row_oct = df_m_fc[df_m_fc["fecha"] == "2026-10"].iloc[0]
         self.assertEqual(row_oct["origen"], "Observado (Trim. Parcial)")
+        # No contaminar fila observada parcial con EMAE invertido del modelo si Base_de_datos tiene NaN (P3)
+        raw_oct_emae = df_m[df_m["fecha"] == "2026-10"]["emae_yoy"].iloc[0]
+        if pd.isna(raw_oct_emae):
+            self.assertTrue(pd.isna(row_oct["emae_yoy"]))
         self.assertTrue(pd.notna(row_oct["rem_ipc_exp"]))
         self.assertTrue(pd.notna(row_oct["dif_vs_rem_pp"]))
 

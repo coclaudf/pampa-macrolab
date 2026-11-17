@@ -463,8 +463,8 @@ def init_v3_state() -> None:
             is_legacy_ss = (
                 saved.get("steady_state_version") != STEADY_STATE_VERSION
                 and isinstance(saved_ss, dict)
-                and abs(float(saved_ss.get("tot_eq", 102.0)) - 102.0) < 0.5
-                and abs(float(saved_ss.get("tcr_eq", 100.0)) - 100.0) < 0.5
+                and float(saved_ss.get("tot_eq", 100.0)) < 115.0
+                and float(saved_ss.get("tcr_eq", 100.0)) < 105.0
             )
             if is_legacy_ss:
                 st.session_state["steady_state"] = STEADY_STATE_DEFAULTS.copy()
@@ -2499,7 +2499,7 @@ with tabs[3]:
                 "o calibrar libremente las magnitudes trimestre a trimestre en la matriz inferior."
             )
             b_pr1, b_pr2, b_pr3, b_pr4, b_pr5, b_pr6 = st.columns(6)
-            if b_pr1.button("🇦🇷 Plan Dic-2023", key="cf_btn_pr1", use_container_width=True, help="Devaluación + Ajuste Fiscal -4.5% + Ancla Brecha -25% + Anclas Observadas"):
+            if b_pr1.button("🇦🇷 Plan Dic-2023 (Ex-Post)", key="cf_btn_pr1", use_container_width=True, help="Evaluación contrafáctica: Devaluación + Ajuste Fiscal -4.5% + Brecha -25% + Anclas Ex-Post Observadas 2024 (desmarcar 'Usar Anclas de Régimen' para modo Ex-Ante puro)"):
                 if clean_cut >= "2023Q4":
                     t_q, t_fisc, t_b, t_i = 0.0, -4.5, -25.0, 0.0
                     p_msg = "Corte >= 2023Q4: eps_q=0.0 (devaluación ya capturada en datos), eps_fisc=-4.5, eps_b=-25.0, eps_i=0.0"

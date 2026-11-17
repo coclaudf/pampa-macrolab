@@ -690,7 +690,9 @@ def disaggregate_quarterly_forecasts_to_monthly(
         for f in out_df["fecha"]
     ]
 
-    # Si ya existen observaciones reales en el primer trimestre parcial (ej. 2026-10), preservarlas y marcarlas
+    # Si ya existen observaciones reales en el primer trimestre parcial (ej. 2026-10), preservarlas y marcarlas;
+    # si un indicador mensual aún no fue publicado (NaN en Base_de_datos.csv, p. ej. EMAE), dejar NaN y no
+    # contaminar la fila "Observado (Trim. Parcial)" con valores invertidos del modelo.
     for idx_r, f_str in enumerate(out_df["fecha"]):
         if f_str in obs_by_fecha.index:
             r_obs = obs_by_fecha.loc[f_str]
@@ -699,6 +701,8 @@ def disaggregate_quarterly_forecasts_to_monthly(
                         "salario_real_yoy", "tcr", "brecha_ccl", "tasa_badlar", "embi", "tot", "reservas_var_m"):
                 if col in obs_by_fecha.columns and pd.notna(r_obs[col]):
                     out_df.loc[idx_r, col] = float(r_obs[col])
+                elif col in ("emae_yoy", "pib_nowcast_m"):
+                    out_df.loc[idx_r, col] = np.nan
 
     # Calcular IPC interanual encadenado desde el último índice observado hasta fin de horizonte
     anchor_idx_series = hist_anchor_sub[["fecha", "ipc_idx"]].dropna().tail(15)
