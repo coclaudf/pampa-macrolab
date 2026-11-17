@@ -31,7 +31,8 @@ El laboratorio tiene dos modos de trabajo en la matriz de shocks:
 
 | Canal | Qué representa | Qué cargar con **Secuencial OFF** (Sorpresa Directa) | Qué cargar con **Secuencial ON** (Valor Objetivo) |
 | :--- | :--- | :--- | :--- |
-| **`eps_e`** / **`eps_q`** | Tipo de cambio real / oficial (UIP) | Desvío en **pp trimestrales** sobre el TCR respecto al base (no i.a., no anualizado). | **Variación % trimestral** del TCR/TCN respecto al trimestre inmediato anterior (ej. `12.7`, `-1.2`, `6.4`). |
+| **`eps_e`** / **`eps_q`** *(Modo Real, default)* | Tipo de cambio real (UIP) | Desvío en **pp trimestrales** sobre el TCR respecto al base (no i.a., no anualizado). | **Variación % trimestral del TCR** respecto al trimestre inmediato anterior (ej. `12.7`, `-1.2`, `6.4`). |
+| **`eps_e`** / **`eps_q`** *(Con check `💵 TCN Nominal` ON)* | **Tipo de Cambio Nominal (TCN)** | *(Requiere Modo Secuencial ON)* | **Variación % trimestral del TCN oficial** respecto al trimestre anterior (ej. `7.8`, `-1.2`, `6.4`). El modelo la deflacta internamente con su propia inflación trimestral proyectada (`IPCq`) para deducir la sorpresa real sobre el TCR. |
 | **`eps_pi`** | Inflación (Curva de Phillips) | Desvío en **pp anualizados** respecto a la inflación esperada del modelo. | **Inflación trimestral anualizada (%)** objetivo/observada (ej. `35.3`, `43.5`). |
 | **`eps_y`** | Actividad / PIB | Desvío en **pp** de la brecha del producto. | **Crecimiento del PIB i.a. (%)** objetivo/observado (ej. `2.18`, `-1.62`). |
 | **`eps_w`** *(Modo Real, default)* | Salario Real / Paritaria | Desvío en **pp** de variación real interanual del salario. | **Variación i.a. del Salario Real (%)** objetivo/observada (ej. `4.38`, `-0.55`, `-4.69`). |
