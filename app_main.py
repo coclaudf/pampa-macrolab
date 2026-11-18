@@ -4851,15 +4851,39 @@ with tabs[7]:
         jump_c = m_c2.slider("Escala Salto:", 0.15, 0.80, 0.35, 0.05, disabled=not do_mcmc)
 
         est_rows = st.session_state["df_priors"][st.session_state["df_priors"]["estimar"] == True]
-        _b_q0 = str(st.session_state["df_hist"]["trimestre"].iloc[0]) if not st.session_state["df_hist"].empty else "-"
-        _b_q1 = str(st.session_state["df_hist"]["trimestre"].iloc[-1]) if not st.session_state["df_hist"].empty else "-"
+        _b_qs = [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()] if not st.session_state["df_hist"].empty else []
+        if _b_qs:
+            _def_b_start_idx = _b_qs.index("2024Q1") if "2024Q1" in _b_qs else 0
+            bw_c1, bw_c2 = st.columns(2)
+            bayes_q_start = bw_c1.selectbox(
+                "Inicio Ventana Muestral:",
+                options=_b_qs,
+                index=_def_b_start_idx,
+                key="v3_bayes_q_start",
+            )
+            bayes_q_end = bw_c2.selectbox(
+                "Fin Ventana Muestral:",
+                options=_b_qs,
+                index=len(_b_qs) - 1,
+                key="v3_bayes_q_end",
+            )
+            _df_hist_bayes = st.session_state["df_hist"][
+                (st.session_state["df_hist"]["trimestre"].astype(str) >= str(bayes_q_start))
+                & (st.session_state["df_hist"]["trimestre"].astype(str) <= str(bayes_q_end))
+            ].reset_index(drop=True)
+        else:
+            bayes_q_start, bayes_q_end = "-", "-"
+            _df_hist_bayes = st.session_state["df_hist"]
+
         st.caption(
             f"Observables nativas de `{target_bayes_model.short_name}`: **`M={target_bayes_model.n_obs}`** | "
-            f"Parámetros activos: **`{len(est_rows)}`** | Ventana muestral: **`{_b_q0}–{_b_q1}`** (ajustable en Pestaña 9)."
+            f"Parámetros activos: **`{len(est_rows)}`** | Ventana activa: **`{bayes_q_start}–{bayes_q_end}`** ({len(_df_hist_bayes)} trimestres)."
         )
         if st.button("🚀 Ejecutar Estimación Bayesiana", type="primary", use_container_width=True):
             if len(est_rows) == 0:
                 st.warning("Selecciona al menos un parámetro en la tabla de priors.")
+            elif len(_df_hist_bayes) < 4:
+                st.warning("Seleccioná una ventana muestral válida de al menos 4 trimestres (Inicio <= Fin).")
             else:
                 specs_b = [
                     {
@@ -4880,7 +4904,7 @@ with tabs[7]:
                     est_specs=specs_b,
                     base_params=st.session_state["school_params"].get(target_bayes_code, st.session_state["params"]),
                     model=target_bayes_model,
-                    df_hist=st.session_state["df_hist"],
+                    df_hist=_df_hist_bayes,
                     ss=st.session_state["steady_state"],
                     n_draws=int(n_draws_mcmc),
                     burn_in_frac=0.30,
@@ -4889,8 +4913,10 @@ with tabs[7]:
                     progress_bar=p_bar,
                     status_text=s_txt,
                 )
+                res_b["sample_window"] = f"{bayes_q_start}–{bayes_q_end}"
+                res_b["n_quarters"] = int(len(_df_hist_bayes))
                 p_bar.progress(1.0)
-                s_txt.success(f"✅ Estimación completada en {time.time() - t_start:.1f}s")
+                s_txt.success(f"✅ Estimación completada en {time.time() - t_start:.1f}s ({bayes_q_start}–{bayes_q_end})")
                 st.session_state["bayes_results_v3"] = res_b
                 save_v3_state()
 
