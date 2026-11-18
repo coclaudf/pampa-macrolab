@@ -1,0 +1,124 @@
+# Guía Completa de Uso — PAMPA-MacroLab v3.5
+
+Esta guía documenta el funcionamiento integral de **PAMPA-MacroLab v3.5** (`app_main.py`), con foco especial en el **Laboratorio Condicional Out-of-Sample (OOS)**, el nuevo **condicionamiento por variable**, la **Estimación Bayesiana por ventana muestral** y ejemplos numéricos reales calculados sobre **`TANK_MS`** con la calibración de referencia (`bayes_map_TANK_MS_(1).json` + `eta_x_q = 0.22`).
+
+---
+
+## 1. Arquitectura de Modelos y Selector Lateral
+
+En la barra lateral izquierda elegís el modo de trabajo:
+* **`TANK_MS` (por defecto — `3B. TANK-2S`):** Modelo Two-Agent New Keynesian Multisectorial. Desdobla el PIB según el VAB en:
+  * **Sector No Transable (`y_dom`, 78% del VAB):** gobernado por salario real de hogares *Hand-to-Mouth* (`lambda_htm`), tasa real ex-ante con rezagos *hump-shaped* (`alpha_r`, `hump_lag_share`), impulso fiscal (`alpha_fisc`), hoja de balance en impacto (`alpha_q` en `t=0`) y un canal rezagado de competitividad / sustitución importadora (`-0.70 * eta_x_q` en `t-1`).
+  * **Sector Transable Agro / Energía / Minería (`y_prim`, 22% del VAB):** gobernado por términos de intercambio (`theta_tot_prim`), tipo de cambio real rezagado y oferta sectorial (`eps_agro`).
+* **`TANK_AR` (`3. TANK-AR`):** Modelo agregado anterior (útil como *benchmark* contra el cual medir la ganancia explicativa de desdoblar el VAB).
+* **`Comparar Ambos`:** Corre ambos modelos en paralelo en todas las pestañas y exporta comparativos conjuntos.
+
+---
+
+## 2. Mapa de Pestañas de PAMPA-MacroLab v3.5
+
+| Pestaña | Función Principal | Cuándo usarla |
+| :--- | :--- | :--- |
+| **1. Proyecciones** | Proyección prospectiva desde el último dato completo con *fan charts*, escenarios base/alternativos e impulsos condicionales futuros. | Para armar escenarios hacia adelante (`2026Q4–2028Q4`). |
+| **2. IRFs y Política** | Funciones Impulso-Respuesta ante shocks unitarios (`eps_q`, `eps_i`, `eps_fisc`, `eps_tot`, `eps_agro`, etc.). | Para auditar signos, persistencia y mecanismos de transmisión. |
+| **3. Sandbox** | Edición manual de parámetros estructurales, semáforo de estabilidad (`rho < 0.85`), **3 stress-tests canónicos** (`fx_jump_10`, `rate_hike_500bp`, `fiscal_exp_15gdp`) e **importación/exportación de `.json`**. | Para ajustar parámetros (ej. `eta_x_q = 0.22`), validar stress-tests y guardar calibraciones. |
+| **4. Laboratorio OOS** | Simulación *pseudo out-of-sample* desde un trimestre de corte histórico (ej. `2025Q3`, horizonte `H=6`) con condicionamiento variable por variable y descarga a Excel. | Para testear el modelo contra la realidad observada y evaluar escenarios condicionales. |
+| **5. Backtest** | Evaluación in-sample histórica (`U de Theil`, `RMSE`, descomposición `UM/US/UC`). | Para medir ajuste histórico agregado. |
+| **6. Transable / No-T** | Comparativo sectorial `pib_agro_min` vs. `pib_no_transable`. | Para analizar la dualidad productiva argentina. |
+| **7. Kalman** | Descomposición histórica de estados latentes y shocks estructurales. | Para entender qué shocks explicaron cada trimestre pasado. |
+| **8. Bayesiano** | Estimación MAP + MCMC con **selector de ventana muestral (`Inicio` / `Fin`)** y exportación directa a `.json` (Media Posterior / Moda MAP) sin pisar el Sandbox. | Para estimar parámetros sobre un régimen específico (ej. `2024Q3–2026Q3` excluyendo `2024Q1`). |
+| **9. Datos** | Inspección y actualización del dataset maestro (`dataset_maestro_ar.csv`). | Para revisar series observadas y fechas de corte. |
+
+---
+
+## 3. Cómo usar el Laboratorio Condicional OOS (Pestaña 4)
+
+### 3.1. Configuración Inicial
+1. Elegí **Trimestre de Corte (`cutoff`)** (por ejemplo `2025Q3`), **Horizonte (`H`)** (ej. `6` trimestres: `2025Q4–2027Q1`) y **Inicio de Memoria** (`2024Q1`).
+2. En **Matriz de Shocks e Impulsos**, la tabla tiene ahora una columna **`¿Condicional?`** al lado de `Canal`.
+
+### 3.2. Regla de la Columna `¿Condicional?`
+Cada fila se comporta de forma independiente según su checkbox:
+* **Checkbox TILDADO (`True`):** Todo valor **distinto de `0`** que ingreses en un trimestre se interpreta como el **dato observado o proyección propia** para esa variable. El laboratorio corre trimestre a trimestre (`h = 0, 1, ..., H-1`), compara tu dato contra lo que esperaba el modelo actualizado hasta `h-1`, deduce automáticamente la **sorpresa neta** (`Objetivo - Esperado`) y la inyecta antes de pasar al trimestre siguiente.
+  * *Nota:* Las celdas en `0.0` (o vacías) no condicionan ese trimestre; el modelo proyecta endógenamente.
+* **Checkbox DESTILDADO (`False`):** El valor ingresado se inyecta directamente como **shock estructural puro** (innovación).
+
+### 3.3. Tabla de Unidades por Canal
+
+| Canal | Qué representa | Unidad si **`¿Condicional?` = TILDADO** (Dato / Objetivo) | Unidad si **`¿Condicional?` = DESTILDADO** (Shock puro) |
+| :--- | :--- | :--- | :--- |
+| **`eps_e`** | Tipo de Cambio Oficial | **% variación trimestral nominal** del dólar oficial (el modelo lo deflacta por su IPC trimestral). | Shock nominal directo (no recomendado sin tildar). |
+| **`eps_q`** | Tipo de Cambio Real | **% variación trimestral del TCR** real. | Salto exógeno de TCR (`pp`). |
+| **`eps_w`** | Salarios | **% variación trimestral nominal** del salario (el modelo lo deflacta por IPCq y encadena 4 trimestres). | Shock salarial real (`pp`). |
+| **`eps_pi`** | Inflación | **IPC total (% i.a.)**. | Shock de costos / puja inflacionaria (`pp`). |
+| **`eps_y`** | Actividad Agregada | **PIB total (% i.a.)**. | Shock demanda interna no transable (`pp`). |
+| **`eps_agro`** | Sector Transable (Agro/Energía/Min.) | **PIB Agro/Energía/Minería (% i.a.)** (`pib_agro_min`). | Shock de oferta sectorial (`pp`). |
+| **`eps_i`** | Tasa de Política BCRA | **Tasa BCRA (% TNA)** (ej. `29.85`). | Innovación de tasa respecto a regla de Taylor (`pp`). |
+| **`eps_embi`** | Riesgo País EMBI | **Nivel EMBI en pb** (ej. `553`), convertido internamente a `100 pb`. | Innovación EMBI (`100 pb`, ej. `+1.5`). |
+| **`eps_b`** | Brecha Cambiaria CCL | **Brecha CCL (%)** (ej. `5.0`). | Shock de brecha (`pp`). |
+| **`eps_res`** | Reservas Netas (RIN) | **Flujo de reservas (USD MM)**. | Shock financiero / reservas (`USD MM`). |
+| **`eps_fisc`** | Resultado Fiscal Primario | **Superávit/Déficit primario (% PIB)** (signo invertido internamente: mayor superávit = menor impulso). | Impulso fiscal expansivo (`% PIB`). |
+| **`eps_tot`** | Términos de Intercambio | **Índice TdI** (nivel). | Shock de TdI (`%`). |
+| **`eps_cost`** | **Tarifas / Energía / Petróleo (Precios)** | *Sin observable directo en dataset; si se tilda pasa como shock puro.* | **Incidencia directa en IPC i.a. (`pp`)**: `+10` suma `+10 pp` a `eps_pi` y `-1.8 pp` a `eps_y`. |
+
+> [!TIP]
+> **Buenas prácticas econométricas:**
+> * No tildes simultáneamente variables atadas por una misma ecuación de política si no querés sobre-restringir el modelo (por ejemplo, si ya condicionás `eps_e`, `eps_w` y `eps_agro`, dejá que `eps_pi`, `eps_y` e `eps_i` respondan endógenamente).
+> * Nunca cargues `Δtasa` observada como shock puro en `eps_i` destildado: la regla de Taylor ya ajusta la tasa endógenamente cuando baja la inflación; restarle además `Δtasa` duplica el relajamiento monetario.
+
+---
+
+## 4. Ejemplos Reales con `TANK_MS` (Calibración de Referencia)
+
+Todos los cálculos siguientes están verificados sobre **`TANK_MS`** usando la calibración de referencia (**`bayes_map_TANK_MS_(1).json`** + **`eta_x_q = 0.22`**), que presenta:
+* **Radio espectral:** `rho = 0.8100` (`< 0.85`), determinancia Blanchard-Kahn válida (`True`).
+* **Stress-tests:** **`3/3` aprobados** (`fx_jump_10`, `rate_hike_500bp`, `fiscal_exp_15gdp`).
+
+### Ejemplo 1: Test OOS Completo `2025Q3–H6` (TCN, Salarios y Tarifas)
+
+**Configuración cargada en la matriz (`cutoff = 2025Q3`, `H = 6`):**
+* **`eps_e` (`¿Condicional?` = ✅):** `7.8` (`25Q4`), `-1.2` (`26Q1`), `-0.6` (`26Q2`), `6.4` (`26Q3`), `1.6` (`26Q4`)
+* **`eps_w` (`¿Condicional?` = ✅):** `5.3` (`25Q4`), `6.6` (`26Q1`), `8.7` (`26Q2`), `4.7` (`26Q3`), `5.0` (`26Q4`)
+* **`eps_cost` (`¿Condicional?` = ❌):** `4.0` (`25Q4`), `10.0` (`26Q1`) *(incidencia tarifaria en pp IPC i.a.)*
+
+**Cómo calcula el motor secuencial (`Auditoria_Secuencial` real):**
+
+| Trimestre | Canal | Esperado Modelo | Cálculo Interno (Nom → Real) | Objetivo Real | Sorpresa Neta Inyectada |
+| :--- | :--- | :---: | :--- | :---: | :---: |
+| `2025Q4` | `eps_e` | `-1.35%` | `TCN +7.80% / IPCq +7.73%` | `+0.07%` | **`+1.41 pp`** |
+| `2025Q4` | `eps_w` | `+7.80%` | `Nom +5.30% / IPCq +7.73%` (encadenado 4T) | `+3.72%` | **`-4.08 pp`** |
+| `2026Q1` | `eps_e` | `-0.63%` | `TCN -1.20% / IPCq +9.27%` | `-9.59%` | **`-8.96 pp`** |
+| `2026Q1` | `eps_w` | `+4.36%` | `Nom +6.60% / IPCq +9.27%` (encadenado 4T) | `-1.43%` | **`-5.79 pp`** |
+| `2026Q2` | `eps_e` | `+0.99%` | `TCN -0.60% / IPCq +7.68%` | `-7.69%` | **`-8.68 pp`** |
+| `2026Q2` | `eps_w` | `+4.53%` | `Nom +8.70% / IPCq +7.68%` (encadenado 4T) | `-2.54%` | **`-7.07 pp`** |
+| `2026Q3` | `eps_e` | `+2.45%` | `TCN +6.40% / IPCq +6.65%` | `-0.23%` | **`-2.68 pp`** |
+| `2026Q3` | `eps_w` | `+4.10%` | `Nom +4.70% / IPCq +6.65%` (encadenado 4T) | `-5.50%` | **`-9.60 pp`** |
+
+**Resultados OOS reales (`TANK_MS` vs. Observado y `TANK_AR`):**
+* **Métricas globales `TANK_MS` (`🟢 Sólido`):** `Theil U1 = 0.1350` (vs. `0.1900` en `TANK_AR`), `Theil U2 = 0.6677` (vs. `0.8204`), `RMSE Normalizado = 0.938`, `Acierto Dirección = 83.3%`, **`RMSE PIB = 0.76`** (vs. `1.89` en `TANK_AR`).
+* **Trayectoria proyectada de `TANK_MS`:**
+  * `2025Q4`: PIB `+2.75%` (obs `+2.18%`) | IPC `35.09%` (obs `35.33%`) | Salario Real `+3.11%`
+  * `2026Q1`: PIB `+1.94%` (obs `+2.41%`) | IPC `40.02%` (obs `43.46%`) | TCR `106.57` (obs `108.75`)
+  * `2026Q2`: PIB `+1.55%` (obs `+1.97%`) | IPC `31.94%` (obs `29.93%`) | TCR `100.29` (obs `102.34`)
+  * `2026Q3`: **PIB `-0.35%`** (obs `-1.62%` — captura el cambio de signo recesivo, mientras `TANK_AR` queda en `+1.86%`) | Salario Real **`-4.37%`** (obs `-4.69%`)
+
+---
+
+### Ejemplo 2: Condicionamiento Sectorial en `eps_agro` (Sector Transable Agro / Energía / Minería)
+
+Supongamos que en el escenario base (`cutoff = 2025Q3`, sin shocks), el modelo proyecta que el VAB Transable (`pib_agro_min`) crecerá **`+5.51%` i.a. en `2026Q4`**, pero vos estimás por datos de producción energética/agropecuaria que crecerá **`+10.00%` i.a.**
+
+1. Tildás **`¿Condicional?`** en la fila **`eps_agro`**.
+2. Cargás **`10.0`** en la columna `2026Q4`.
+3. Al presionar **Ejecutar**, el modelo:
+   * Detecta `Esperado = 5.51%` vs. `Objetivo = 10.00%` → deduce una sorpresa neta de **`+4.49 pp`**.
+   * Lleva `pib_agro_min` exactamente a **`10.00%`** en `2026Q4` (y por persistencia sectorial `0.65`, lo eleva a **`8.44%`** en `2027Q1` frente a `5.52%` del baseline).
+   * Como `y_prim` pesa `22%` del VAB (`omega_prim = 0.22`), el **PIB agregado (`y_growth`)** sube de **`2.88% → 3.88%`** (`+1.00 pp`) en `2026Q4` y de **`2.70% → 3.37%`** en `2027Q1`.
+
+---
+
+## 5. Flujo Recomendado para Estimación Bayesiana (Pestaña 8)
+
+1. Seleccioná **`Inicio Ventana Muestral = 2024Q3`** (o `2024Q4`) y **`Fin Ventana Muestral = 2026Q3`** para aislar el régimen macroeconómico vigente y evitar que el outlier de dic-2023 / `2024Q1` (`428.5%` i.a.) infle las varianzas.
+2. Destildá los parámetros de volatilidad (`sig_*`) y estimá un subconjunto estructural acotado (por ej. `theta_calvo`, `omega_index`, `kappa_q`, `alpha_r`, `alpha_y_lag`, `lambda_htm`, `rho_w`, `theta_w_q`, `theta_tot_prim`).
+3. Usá **`📥 Exportar Moda MAP (.json)`** para descargar el archivo sin pisar tu sesión actual, probalo en el Sandbox (Pestaña 3) verificando `3/3` stress-tests y `rho < 0.85`, y validalo en el Laboratorio OOS (Pestaña 4).
