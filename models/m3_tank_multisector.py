@@ -150,7 +150,7 @@ class TANKMultisectorArgentinaModel(BaseDSGEModel):
         H[0, 7] = hump_share * r_is_coef
         G[0, 2] = 0.01 * (1.0 - lam)
         G[0, 4] = -aq_drag
-        H[0, 4] = 0.32 * aq_drag
+        H[0, 4] = 0.32 * aq_drag - 0.70 * theta_x  # t=0 hoja de balance (aq_drag); t-1 competitividad/sustitución importadora
         G[0, 9] = -(1.0 + 0.45 * lam) * float(np.clip(p["alpha_fisc"], 0.12, 0.40))
         M[0, 0] = -1.0  # eps_y (demanda interna no transable)
 
