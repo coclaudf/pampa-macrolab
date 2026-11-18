@@ -1089,6 +1089,38 @@ def get_cached_pseudo_oos(
     )
 
 
+@st.cache_data(show_spinner=False)
+def get_cached_pseudo_oos_extended(
+    model_codes: Tuple[str, ...],
+    df_hist: pd.DataFrame,
+    memory_start: str,
+    cutoff_quarter: str,
+    horizon: int,
+    base_params: Dict[str, float],
+    school_params: Dict[str, Dict[str, float]],
+    custom_shocks: Optional[Dict[int, Dict[str, float]]],
+    target_steady_states: Optional[Dict[int, Dict[str, float]]],
+    steady_state: Dict[str, float],
+    adaptive_anchors: bool = False,
+    credibility_weight: float = 1.0,
+) -> Tuple[Any, Dict[str, pd.DataFrame]]:
+    models = [MODEL_REGISTRY_V3[c] for c in model_codes]
+    engine = BacktestEngine(df_hist, steady_state=steady_state)
+    res = engine.run_pseudo_out_of_sample(
+        models_list=models,
+        memory_start=memory_start,
+        cutoff_quarter=cutoff_quarter,
+        horizon=horizon,
+        base_params=base_params,
+        school_params=school_params,
+        custom_shocks=custom_shocks,
+        target_steady_states=target_steady_states,
+        adaptive_anchors=adaptive_anchors,
+        credibility_weight=credibility_weight,
+    )
+    return res, dict(engine.last_oos_extended)
+
+
 active_codes: Tuple[str, ...] = tuple(st.session_state["selected_schools"])
 active_models: List[BaseDSGEModel] = [MODEL_REGISTRY_V3[c] for c in active_codes]
 active_scenario_key: str = st.session_state["active_scenario"]
@@ -3010,33 +3042,33 @@ with tabs[3]:
                 )
                 st.session_state["cf_enable_shocks"] = enable_custom_shocks
             with c_tgl2:
-                seq_expect_mode = st.checkbox(
-                    "🔄 Ajuste Secuencial Automático de Expectativas (deducir sorpresas netas)",
-                    value=st.session_state.get("cf_seq_expect_mode", False),
-                    key="cf_seq_expect_mode",
-                    help="Si está activo, al ejecutar el laboratorio los valores cargados en eps_e/eps_q (% ΔTCR), eps_pi (IPC), eps_y (PIB) o eps_w (Salario) se interpretan como objetivos totales y el modelo deduce automáticamente la sorpresa neta trimestre a trimestre.",
-                )
-                w_nom_mode = st.checkbox(
-                    "💵 Interpretar `eps_w` como Pauta Salarial Nominal (% Trimestral)",
-                    value=st.session_state.get("cf_w_nom_mode", False),
-                    key="cf_w_nom_mode",
-                    disabled=not seq_expect_mode,
-                    help="Requiere Ajuste Secuencial activo. Cargás el aumento nominal trimestral (ej. 3.03 para 1% mensual compuesto) y el modelo lo deflacta internamente con su propia inflación proyectada para deducir la sorpresa real en eps_w.",
-                )
-                e_nom_mode = st.checkbox(
-                    "💵 Interpretar `eps_e` como TCN Nominal (% Trimestral)",
-                    value=st.session_state.get("cf_e_nom_mode", False),
-                    key="cf_e_nom_mode",
-                    disabled=not seq_expect_mode,
-                    help="Requiere Ajuste Secuencial activo. Cargás la variación % trimestral del dólar oficial nominal (ej. 7.8, -1.2) y el modelo la deflacta internamente con su propia inflación trimestral para deducir la sorpresa real en TCR.",
+                st.info(
+                    "🔄 **Condicionamiento por Variable:** tildá **`¿Condicional?`** en cualquier fila para que "
+                    "el valor ingresado distinto de `0` se interprete como **dato observado / proyección propia** "
+                    "(el modelo deduce la sorpresa neta paso a paso). Si queda destildado, entra como **shock puro**."
                 )
                 st.caption("💡 Editá la matriz y las anclas tranquilo; el laboratorio solo recalcula cuando presionás **▶ Ejecutar Simulación del Laboratorio**.")
 
-            if "cf_shocks_editor_df" not in st.session_state or list(st.session_state["cf_shocks_editor_df"].columns[1:]) != oos_sim_quarters:
-                sh_matrix_data = {"Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS]}
+            _expected_sh_cols = ["Canal", "Condicional"] + list(oos_sim_quarters)
+            if (
+                "cf_shocks_editor_df" not in st.session_state
+                or list(st.session_state["cf_shocks_editor_df"].columns) != _expected_sh_cols
+            ):
+                _prev_sh_df = st.session_state.get("cf_shocks_editor_df")
+                _default_cond = [c[0] in ("eps_e", "eps_w") for c in CANONICAL_SHOCK_CHANNELS]
+                if _prev_sh_df is not None and "Condicional" in _prev_sh_df.columns and len(_prev_sh_df) == len(CANONICAL_SHOCK_CHANNELS):
+                    _default_cond = [bool(x) for x in _prev_sh_df["Condicional"].tolist()]
+                sh_matrix_data = {
+                    "Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS],
+                    "Condicional": _default_cond,
+                }
                 for h_idx, q_name in enumerate(oos_sim_quarters):
                     c_vals = []
                     for ch_code, _ in CANONICAL_SHOCK_CHANNELS:
+                        if _prev_sh_df is not None and q_name in _prev_sh_df.columns and len(_prev_sh_df) == len(CANONICAL_SHOCK_CHANNELS):
+                            _r_i = [c[0] for c in CANONICAL_SHOCK_CHANNELS].index(ch_code)
+                            c_vals.append(float(_prev_sh_df[q_name].iloc[_r_i]))
+                            continue
                         apply_val = False
                         if "Transitorio" in cf_pers and h_idx == 0: apply_val = True
                         elif "Corto Plazo" in cf_pers and h_idx in (0, 1): apply_val = True
@@ -3056,12 +3088,27 @@ with tabs[3]:
 
             edited_sh_df = st.data_editor(
                 st.session_state["cf_shocks_editor_df"],
+                column_config={
+                    "Canal": st.column_config.TextColumn("Canal", disabled=True),
+                    "Condicional": st.column_config.CheckboxColumn(
+                        "¿Condicional?",
+                        default=False,
+                        help="Tildado: el valor distinto de 0 se interpreta como dato observado/objetivo y el modelo deduce la sorpresa neta. Destildado: shock estructural puro.",
+                    ),
+                },
                 use_container_width=True,
                 hide_index=True,
                 disabled=["Canal"],
                 key="cf_shocks_data_editor",
             )
             st.session_state["cf_shocks_editor_df"] = edited_sh_df
+
+        cond_channels_set = {
+            CANONICAL_SHOCK_CHANNELS[ch_idx][0]
+            for ch_idx in range(len(CANONICAL_SHOCK_CHANNELS))
+            if bool(edited_sh_df["Condicional"].iloc[ch_idx])
+        }
+        seq_expect_mode = len(cond_channels_set) > 0
 
         cf_custom_shocks = None
         if enable_custom_shocks:
@@ -3305,7 +3352,14 @@ with tabs[3]:
                 key="cf_seq_ref_model",
             )
 
-        _run_ctx_key = (str(clean_cut), int(sel_horizon), str(clean_mem), tuple(active_codes), str(seq_ref_code))
+        _run_ctx_key = (
+            str(clean_cut),
+            int(sel_horizon),
+            str(clean_mem),
+            tuple(active_codes),
+            str(seq_ref_code),
+            tuple(sorted(cond_channels_set)),
+        )
         _c_btn_oos, _c_info_oos = st.columns([1.4, 2.6])
         run_oos_clicked = _c_btn_oos.button(
             "▶ Ejecutar Simulación del Laboratorio",
@@ -3314,7 +3368,8 @@ with tabs[3]:
             key="btn_run_oos_lab",
         )
         if seq_expect_mode:
-            _c_info_oos.info("🔄 **Ajuste Secuencial Activo:** al presionar **Ejecutar**, los valores cargados en `eps_q` (% ΔTCR), `eps_pi` (IPC) o `eps_y` (PIB) se tratarán como objetivos y se deducirá la sorpresa neta paso a paso.")
+            _cond_lbls = ", ".join(f"`{c}`" for c in sorted(cond_channels_set))
+            _c_info_oos.info(f"🔄 **Condicionamiento Activo en:** {_cond_lbls} — al presionar **Ejecutar**, los valores cargados distintos de `0` se tratarán como datos observados/objetivo.")
         else:
             _c_info_oos.caption("💡 Editá la matriz de shocks y anclas sin recálculos automáticos; presioná **▶ Ejecutar Simulación del Laboratorio** para proyectar.")
 
@@ -3326,12 +3381,12 @@ with tabs[3]:
             _audit_df_out = None
 
             if seq_expect_mode and cf_custom_shocks:
-                _seq_channels = ("eps_e", "eps_q", "eps_pi", "eps_y", "eps_w")
+                _cond_order = [c[0] for c in CANONICAL_SHOCK_CHANNELS if c[0] in cond_channels_set]
                 _seq_shocks: Dict[int, Dict[str, float]] = {
                     int(_step): {
                         str(_sk): float(_sv)
                         for _sk, _sv in _sd.items()
-                        if str(_sk) not in _seq_channels
+                        if str(_sk) not in cond_channels_set
                     }
                     for _step, _sd in cf_custom_shocks.items()
                 }
@@ -3357,14 +3412,26 @@ with tabs[3]:
                     _w_q_factors = [float(max(1.0 + _wv / 100.0, 0.2)) ** 0.25 for _wv in _w_tail3]
                 while len(_w_q_factors) < 3:
                     _w_q_factors.insert(0, 1.0)
+
+                _cond_obs_map = {
+                    "eps_pi": ("ipc_total", 1.0, "% i.a."),
+                    "eps_y": ("pib_total", 1.0, "% i.a."),
+                    "eps_agro": ("pib_agro_min", 1.0, "% i.a."),
+                    "eps_i": ("tasa_bcra", 1.0, "% TNA"),
+                    "eps_embi": ("embi", 0.01, "pb→100pb"),
+                    "eps_b": ("brecha_ccl", 1.0, "% brecha"),
+                    "eps_res": ("reservas_netas_var", 1.0, "USD MM"),
+                    "eps_fisc": ("fisc_primario", -1.0, "% PIB"),
+                    "eps_tot": ("tot", 1.0, "índice TdI"),
+                }
+
                 _audit_rows = []
                 for _h in range(sel_horizon):
                     _qn = oos_sim_quarters[_h]
                     _step_targets = cf_custom_shocks.get(_h, {})
-                    _has_seq_target = any(_k in _step_targets for _k in _seq_channels)
+                    _has_seq_target = any(_k in _step_targets for _k in _cond_order)
                     if not _has_seq_target:
-                        # Mantener cadena trimestral de salario real con expectativa del modelo
-                        _res_noop = get_cached_pseudo_oos(
+                        _res_noop, _ = get_cached_pseudo_oos_extended(
                             model_codes=active_codes,
                             df_hist=st.session_state["df_hist"],
                             memory_start=clean_mem,
@@ -3383,7 +3450,7 @@ with tabs[3]:
                         _w_q_factors.append(float(max(1.0 + _w_exp_noop / 100.0, 0.2)) ** 0.25)
                         continue
 
-                    _res_step = get_cached_pseudo_oos(
+                    _res_step, _ext_map_step = get_cached_pseudo_oos_extended(
                         model_codes=active_codes,
                         df_hist=st.session_state["df_hist"],
                         memory_start=clean_mem,
@@ -3398,55 +3465,65 @@ with tabs[3]:
                         credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
                     )
                     _qpm_df = _res_step.dict_simulated_paths.get(seq_ref_code)
-                    if "eps_w" not in _step_targets:
+                    _ext_df = _ext_map_step.get(seq_ref_code)
+                    if "eps_w" not in _step_targets or "eps_w" not in cond_channels_set:
                         _w_exp_skip = float(_qpm_df["w_real"].iloc[_h]) if (_qpm_df is not None and len(_qpm_df) > _h and "w_real" in _qpm_df.columns) else 0.0
                         _w_q_factors.append(float(max(1.0 + _w_exp_skip / 100.0, 0.2)) ** 0.25)
-                    for _sc in _seq_channels:
+
+                    for _sc in _cond_order:
                         if _sc not in _step_targets:
                             continue
                         _obj_f = float(_step_targets[_sc])
                         _exp_val = 0.0
                         _obj_eff = _obj_f
+                        _surp = _obj_f
                         _note_extra = ""
-                        if _qpm_df is not None and len(_qpm_df) > _h:
-                            if _sc in ("eps_e", "eps_q"):
-                                _col_q = "rer" if "rer" in _qpm_df.columns else "tcr"
-                                _prev_tcr = _anchor_tcr if _h == 0 else float(_qpm_df[_col_q].iloc[_h - 1])
-                                _curr_tcr = float(_qpm_df[_col_q].iloc[_h])
-                                _exp_val = ((_curr_tcr / _prev_tcr) - 1.0) * 100.0 if _prev_tcr > 0 else 0.0
-                                if e_nom_mode:
-                                    _pi_ann_h = float(_step_targets["eps_pi"]) if "eps_pi" in _step_targets else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
-                                    _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
-                                    _obj_eff = (((1.0 + _obj_f / 100.0) / _pi_q_fac) - 1.0) * 100.0
-                                    _note_extra = f"TCN {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
-                            elif _sc == "eps_pi":
-                                _col_pi = "pi_anual" if "pi_anual" in _qpm_df.columns else "ipc_total"
-                                _exp_val = float(_qpm_df[_col_pi].iloc[_h])
-                            elif _sc == "eps_w":
-                                _col_w = "w_real" if "w_real" in _qpm_df.columns else "salario_real"
-                                _exp_val = float(_qpm_df[_col_w].iloc[_h])
-                                if w_nom_mode:
-                                    _pi_ann_h = float(_step_targets["eps_pi"]) if "eps_pi" in _step_targets else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
-                                    _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
-                                    _dw_q_fac = (1.0 + _obj_f / 100.0) / _pi_q_fac
-                                    _w_q_factors.append(_dw_q_fac)
-                                    _prod4 = float(np.prod(_w_q_factors[-4:]))
-                                    _obj_eff = (_prod4 - 1.0) * 100.0
-                                    _note_extra = f"Nom {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
-                                else:
-                                    _w_q_factors.append(float(max(1.0 + _obj_f / 100.0, 0.2)) ** 0.25)
+                        _ch_label = _sc
+
+                        if _sc in ("eps_e", "eps_q") and _qpm_df is not None and len(_qpm_df) > _h:
+                            _col_q = "rer" if "rer" in _qpm_df.columns else "tcr"
+                            _prev_tcr = _anchor_tcr if _h == 0 else float(_qpm_df[_col_q].iloc[_h - 1])
+                            _curr_tcr = float(_qpm_df[_col_q].iloc[_h])
+                            _exp_val = ((_curr_tcr / _prev_tcr) - 1.0) * 100.0 if _prev_tcr > 0 else 0.0
+                            if _sc == "eps_e":
+                                _pi_ann_h = float(_step_targets["eps_pi"]) if ("eps_pi" in _step_targets and "eps_pi" in cond_channels_set) else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
+                                _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
+                                _obj_eff = (((1.0 + _obj_f / 100.0) / _pi_q_fac) - 1.0) * 100.0
+                                _note_extra = f"TCN {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
+                                _ch_label = "eps_e (Nom→Real)"
                             else:
-                                _col_y = "y_growth" if "y_growth" in _qpm_df.columns else "pib_total"
-                                _exp_val = float(_qpm_df[_col_y].iloc[_h])
-                        _surp = _obj_eff - _exp_val
+                                _ch_label = "eps_q (ΔTCR %)"
+                            _surp = _obj_eff - _exp_val
+                        elif _sc == "eps_w" and _qpm_df is not None and len(_qpm_df) > _h:
+                            _col_w = "w_real" if "w_real" in _qpm_df.columns else "salario_real"
+                            _exp_val = float(_qpm_df[_col_w].iloc[_h])
+                            _pi_ann_h = float(_step_targets["eps_pi"]) if ("eps_pi" in _step_targets and "eps_pi" in cond_channels_set) else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
+                            _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
+                            _dw_q_fac = (1.0 + _obj_f / 100.0) / _pi_q_fac
+                            _w_q_factors.append(_dw_q_fac)
+                            _prod4 = float(np.prod(_w_q_factors[-4:]))
+                            _obj_eff = (_prod4 - 1.0) * 100.0
+                            _note_extra = f"Nom {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
+                            _ch_label = "eps_w (Nom→Real)"
+                            _surp = _obj_eff - _exp_val
+                        elif _sc in _cond_obs_map and _ext_df is not None and len(_ext_df) > _h:
+                            _obs_c, _scale_s, _unit_s = _cond_obs_map[_sc]
+                            if _obs_c in _ext_df.columns:
+                                _exp_val = float(_ext_df[_obs_c].iloc[_h])
+                                _surp = (_obj_f - _exp_val) * _scale_s
+                                _note_extra = f"Obs: {_obs_c} ({_unit_s})"
+                        else:
+                            _note_extra = "Sin observable directo; shock puro"
+                            _surp = _obj_f
+
                         if _h not in _seq_shocks:
                             _seq_shocks[_h] = {}
                         _seq_shocks[_h][_sc] = float(_surp)
                         _audit_rows.append({
                             "Trimestre": _qn,
-                            "Canal": f"{_sc} (Nom→Real)" if ((_sc == "eps_w" and w_nom_mode) or (_sc in ("eps_e", "eps_q") and e_nom_mode)) else _sc,
+                            "Canal": _ch_label,
                             "Esperado Actualizado": round(_exp_val, 2),
-                            "Objetivo Cargado (Real)": round(_obj_eff, 2),
+                            "Objetivo Cargado": round(_obj_eff, 2),
                             "Sorpresa Neta Inyectada": round(_surp, 2),
                             "Detalle": _note_extra,
                         })

@@ -538,6 +538,7 @@ class BacktestEngine:
         self.end_quarter: str = self.quarters[-1]
         self.adaptive_anchors: List[Dict[str, float]] = self._build_adaptive_anchors()
         self.hist_steady_state: Dict[str, float] = self.adaptive_anchors[-1].copy()
+        self.last_oos_extended: Dict[str, pd.DataFrame] = {}
 
     def _build_adaptive_anchors(
         self,
@@ -1116,6 +1117,7 @@ class BacktestEngine:
         z_curr = z_post.copy()
         H_oos = len(oos_quarters)
         sim_oos = np.zeros((H_oos, len(KEY_OUTPUT_SPECS)))
+        ext_oos = np.zeros((H_oos, len(NUMERIC_OBS_COLUMNS)))
         dynamic_ss = dict(ss_cutoff)
 
         for step in range(H_oos):
@@ -1136,6 +1138,9 @@ class BacktestEngine:
             step_out = D_key_step + Z_key_step @ z_curr
             sim_oos[step, :] = step_out
 
+            Z_ext_step, D_ext_step, _ = model.extended_observable_matrix(p_m, ss_step)
+            ext_oos[step, :] = D_ext_step + Z_ext_step @ z_curr
+
             # Aprendizaje adaptativo de expectativas (Credibilidad FMI / Regla de Kalman):
             # Si la credibilidad es imperfecta (credibility_weight < 1.0) y la inflación simulada
             # sorprende al alza, las expectativas/anclas se desanclan gradualmente para el paso t+1.
@@ -1146,6 +1151,11 @@ class BacktestEngine:
                 k_gain = float(np.clip(0.35 * (1.0 - float(credibility_weight)), 0.0, 0.75))
                 dynamic_ss["pi_meta"] = float(np.clip(target_pi + k_gain * innov_pi, 5.0, 300.0))
 
+        self.last_oos_extended[model.code] = pd.DataFrame(
+            ext_oos,
+            index=oos_quarters,
+            columns=list(NUMERIC_OBS_COLUMNS),
+        )
         df_sim_oos = pd.DataFrame(
             sim_oos,
             index=oos_quarters,
