@@ -79,8 +79,8 @@ from data import (
 import io
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
 
-# Modelos activos: SOE-TANK (1 sector) + TANK-2S Multisectorial (VAB Transable + No Transable)
-ACTIVE_MODELS_LIST = [MODEL_REGISTRY_V3["TANK_AR"], MODEL_REGISTRY_V3["TANK_MS"]]
+# Modelos activos: TANK-2S Multisectorial (default) + SOE-TANK (1 sector)
+ACTIVE_MODELS_LIST = [MODEL_REGISTRY_V3["TANK_MS"], MODEL_REGISTRY_V3["TANK_AR"]]
 from scripts.calibrate_models import calibrate_all_schools
 from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
@@ -212,6 +212,10 @@ def _load_initial_regime_defaults() -> Tuple[Dict[str, float], Dict[str, Dict[st
                         school_p[m_code] = _sanitize_single_param_dict(
                             cal["school_params"][m_code], paradigm=m_obj.paradigm
                         )
+                    elif m_code == "TANK_MS" and isinstance(cal["school_params"].get("TANK_AR"), dict):
+                        school_p[m_code] = _sanitize_single_param_dict(
+                            cal["school_params"]["TANK_AR"], paradigm=m_obj.paradigm
+                        )
                     elif m_code in ("CRAWL_CEPO", "FTPL_AR") and isinstance(cal["school_params"].get("QPM_AR"), dict):
                         school_p[m_code] = _sanitize_single_param_dict(
                             cal["school_params"]["QPM_AR"], paradigm=m_obj.paradigm
@@ -232,6 +236,8 @@ def sync_models_in_memory() -> None:
     for m_code, m_obj in MODEL_REGISTRY_V3.items():
         if m_code in ("CRAWL_CEPO", "FTPL_AR") and m_code not in sp_map and "QPM_AR" in sp_map:
             eff = _sanitize_single_param_dict(sp_map["QPM_AR"], paradigm=m_obj.paradigm)
+        elif m_code == "TANK_MS" and m_code not in sp_map and "TANK_AR" in sp_map:
+            eff = _sanitize_single_param_dict(sp_map["TANK_AR"], paradigm=m_obj.paradigm)
         else:
             eff = _sanitize_single_param_dict(sp_map.get(m_code, base_p), paradigm=m_obj.paradigm)
         sp_map[m_code] = eff
@@ -435,7 +441,7 @@ def save_v3_state() -> None:
     payload = {
         "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "steady_state_version": STEADY_STATE_VERSION,
-        "selected_schools": st.session_state.get("selected_schools", [m.code for m in ACTIVE_MODELS_LIST]),
+        "selected_schools": st.session_state.get("selected_schools", ["TANK_MS"]),
         "active_scenario": st.session_state.get("active_scenario", "salida_cepo"),
         "global_memory_start": st.session_state.get("global_memory_start", "2024Q1"),
         "regime_memory_mode": st.session_state.get(
@@ -461,7 +467,7 @@ def save_v3_state() -> None:
 
 
 def init_v3_state() -> None:
-    default_school_codes = [m.code for m in ACTIVE_MODELS_LIST]
+    default_school_codes = ["TANK_MS"]
     default_priors = generate_default_priors_df()
     st.session_state.setdefault("sandbox_ver", 0)
     st.session_state.setdefault("cal_upload_digest", "")
@@ -476,7 +482,8 @@ def init_v3_state() -> None:
             with open(STATE_V3_FILE, "r", encoding="utf-8") as f:
                 saved = json.load(f)
             st.session_state["selected_schools"] = [
-                c for c in saved.get("selected_schools", default_school_codes) if c in MODEL_REGISTRY_V3
+                c for c in saved.get("selected_schools", default_school_codes)
+                if c in ("TANK_MS", "TANK_AR")
             ] or default_school_codes
             st.session_state["active_scenario"] = (
                 saved.get("active_scenario", "salida_cepo")
@@ -494,7 +501,12 @@ def init_v3_state() -> None:
             raw_sp = saved.get("school_params", {})
             school_params_loaded: Dict[str, Dict[str, float]] = {}
             for m_code, m_obj in MODEL_REGISTRY_V3.items():
-                src_p = raw_sp.get(m_code, clean_p) if isinstance(raw_sp, dict) else clean_p
+                if isinstance(raw_sp, dict) and isinstance(raw_sp.get(m_code), dict):
+                    src_p = raw_sp[m_code]
+                elif m_code == "TANK_MS" and isinstance(raw_sp, dict) and isinstance(raw_sp.get("TANK_AR"), dict):
+                    src_p = raw_sp["TANK_AR"]
+                else:
+                    src_p = clean_p
                 school_params_loaded[m_code] = _sanitize_single_param_dict(src_p, m_obj.paradigm)
             st.session_state["school_params"] = school_params_loaded
             saved_ss = saved.get("steady_state", {})
@@ -606,6 +618,10 @@ def apply_uploaded_calibration_json(parsed: Dict[str, Any]) -> None:
             if m_code in sp_in and isinstance(sp_in[m_code], dict):
                 st.session_state["school_params"][m_code] = _sanitize_single_param_dict(
                     sp_in[m_code], m_obj.paradigm
+                )
+            elif m_code == "TANK_MS" and isinstance(sp_in.get("TANK_AR"), dict):
+                st.session_state["school_params"][m_code] = _sanitize_single_param_dict(
+                    sp_in["TANK_AR"], m_obj.paradigm
                 )
             elif m_code in ("CRAWL_CEPO", "FTPL_AR") and "QPM_AR" in sp_in:
                 st.session_state["school_params"][m_code] = _sanitize_single_param_dict(
@@ -802,10 +818,51 @@ with st.sidebar:
 
     all_model_codes = list(MODEL_REGISTRY_V3.keys())
 
-    st.markdown("### 🏛️ Modelo Activo (Auditoría 1 a 1)")
-    st.session_state["selected_schools"] = ["TANK_AR"]
-    selected_codes = ["TANK_AR"]
-    st.info("🎯 **SOE-TANK (`TANK_AR`)**\n\nModo de un solo modelo activo. Consenso multi-escuela desactivado hasta completar la validación de frontera.")
+    st.markdown("### 🏛️ Selector de Modelo Activo")
+    _model_mode_options = [
+        "🎯 TANK-2S Multisectorial (`TANK_MS` — Transable + No Transable)",
+        "👤 SOE-TANK (`TANK_AR` — PIB Agregado 1 Sector)",
+        "⚖️ Comparar Ambos (`TANK_MS` vs `TANK_AR`)",
+    ]
+    _mode_to_codes = {
+        _model_mode_options[0]: ["TANK_MS"],
+        _model_mode_options[1]: ["TANK_AR"],
+        _model_mode_options[2]: ["TANK_MS", "TANK_AR"],
+    }
+    if st.session_state.pop("_reset_sidebar_model_mode", False):
+        st.session_state["sidebar_model_mode"] = _model_mode_options[0]
+    elif (
+        "sidebar_model_mode" not in st.session_state
+        or st.session_state["sidebar_model_mode"] not in _model_mode_options
+    ):
+        _cur_sel_list = st.session_state.get("selected_schools", ["TANK_MS"])
+        if set(_cur_sel_list) == {"TANK_MS", "TANK_AR"}:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[2]
+        elif _cur_sel_list == ["TANK_AR"]:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[1]
+        else:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[0]
+
+    chosen_model_mode = st.radio(
+        "Modo de Modelado:",
+        options=_model_mode_options,
+        key="sidebar_model_mode",
+        help=(
+            "Elegí operar con TANK-2S Multisectorial solo (default, evolución de TANK_AR con VAB Transable y No Transable), "
+            "volver a SOE-TANK solo, o comparar ambos modelos en paralelo."
+        ),
+    )
+    selected_codes = _mode_to_codes[chosen_model_mode]
+    if selected_codes != st.session_state.get("selected_schools"):
+        st.session_state["selected_schools"] = selected_codes
+        save_v3_state()
+
+    if selected_codes == ["TANK_MS"]:
+        st.info("🎯 **TANK-2S Multisectorial (`TANK_MS`)**\n\nEvolución de `TANK_AR` con VAB Transable (22%) + No Transable HtM (78%). Calibración y pruebas individuales activas.")
+    elif selected_codes == ["TANK_AR"]:
+        st.info("👤 **SOE-TANK (`TANK_AR`)**\n\nModelo de PIB agregado (1 sector) seleccionado. Alterná a `TANK_MS` o compará ambos arriba.")
+    else:
+        st.info("⚖️ **Modo Comparativo (`TANK_MS` vs `TANK_AR`)**\n\nAmbos modelos corren en paralelo en Proyecciones, IRFs, Sandbox, Backtesting, OOS Lab y Torneo BMA.")
 
     st.divider()
     st.markdown("### 🔭 Escenario Prospectivo")
@@ -856,7 +913,7 @@ with st.sidebar:
         y_max_val = _yc2.number_input("Y Máx:", value=100.0, step=5.0, key="global_y_max")
 
     st.divider()
-    st.markdown("### 📈 Tendencia del PIB (`SOE-TANK`)")
+    st.markdown("### 📈 Tendencia del PIB (`TANK`)")
     endog_trend_on = st.checkbox(
         "Tendencia Endógena / Histéresis (g_pot)",
         value=bool(st.session_state.get("global_endog_trend_mode", False)),
@@ -883,7 +940,7 @@ with st.sidebar:
         apply_global_param_updates(REGIME_PRESETS[preset_sel])
         st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
         save_v3_state()
-        st.toast(f"Régimen '{preset_sel}' aplicado en las 5 escuelas.", icon="✅")
+        st.toast(f"Régimen '{preset_sel}' aplicado en los modelos activos.", icon="✅")
         st.rerun()
 
     st.divider()
@@ -922,7 +979,8 @@ with st.sidebar:
             _refresh_monthly_session_state()
             st.session_state["_df_hist_dirty"] = True
             st.session_state["df_priors"] = generate_default_priors_df()
-            st.session_state["selected_schools"] = [m.code for m in ACTIVE_MODELS_LIST]
+            st.session_state["selected_schools"] = ["TANK_MS"]
+            st.session_state["_reset_sidebar_model_mode"] = True
             st.session_state["active_scenario"] = "salida_cepo"
             st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
             st.session_state["cal_upload_digest"] = ""
@@ -1184,13 +1242,21 @@ if cons_df is not None and len(cons_df) >= 1:
         delta=f"TCR {last_hist_row['tcr']:.1f} | Brecha {last_hist_row['brecha_ccl']:.1f}%",
         delta_color="off",
     )
+    kpi_prefix = (
+        "TANK-2S"
+        if active_codes == ("TANK_MS",)
+        else ("SOE-TANK" if active_codes == ("TANK_AR",) else "Consenso")
+    )
+    _pib_delta_str = f"{cons_df_vis.loc[q_end_28, 'pib_total'] - last_hist_row['pib_total']:+.2f} pp vs {last_q_anchor}"
+    if "TANK_MS" in active_codes and "pib_agro_min" in cons_df_vis.columns and "pib_no_transable" in cons_df_vis.columns:
+        _pib_delta_str += f" (T {cons_df_vis.loc[q_end_28, 'pib_agro_min']:.1f}% | NT {cons_df_vis.loc[q_end_28, 'pib_no_transable']:.1f}%)"
     kpi2.metric(
-        f"SOE-TANK PIB ({q_end_27} → {q_end_28})",
+        f"{kpi_prefix} PIB ({q_end_27} → {q_end_28})",
         f"{cons_df_vis.loc[q_end_27, 'pib_total']:.2f}% → {cons_df_vis.loc[q_end_28, 'pib_total']:.2f}%",
-        delta=f"{cons_df_vis.loc[q_end_28, 'pib_total'] - last_hist_row['pib_total']:+.2f} pp vs {last_q_anchor}",
+        delta=_pib_delta_str,
     )
     kpi3.metric(
-        f"SOE-TANK IPC ({q_end_27} → {q_end_28})",
+        f"{kpi_prefix} IPC ({q_end_27} → {q_end_28})",
         f"{cons_df_vis.loc[q_end_27, 'ipc_total']:.1f}% → {cons_df_vis.loc[q_end_28, 'ipc_total']:.1f}%",
         delta=f"{cons_df_vis.loc[q_end_28, 'ipc_total'] - last_hist_row['ipc_total']:+.1f} pp vs {last_q_anchor}",
         delta_color="inverse",
@@ -2008,6 +2074,51 @@ with tabs[1]:
     )
     st.plotly_chart(fig_irf, use_container_width=True)
 
+    if "TANK_MS" in comp_forecast["schools"]:
+        st.markdown("##### 🌾 Descomposición Sectorial de Actividad (`TANK_MS` — VAB Transable 22% vs. No Transable 78%)")
+        _sec_vars = ["pib_total", "pib_agro_min", "pib_no_transable"]
+        _fig_sec_irf = make_subplots(
+            rows=1,
+            cols=3,
+            subplot_titles=[f"Δ {OBS_SHORT_LABELS[v]}" for v in _sec_vars],
+            horizontal_spacing=0.06,
+        )
+        for s_code, s_bundle in comp_forecast["schools"].items():
+            mdl = s_bundle["model"]
+            sol = s_bundle["solution"]
+            p_school = s_bundle.get("params", st.session_state["school_params"].get(s_code, st.session_state["params"]))
+            Z_all, _, _ = mdl.extended_observable_matrix(p_school, st.session_state["steady_state"])
+            if irf_shock_dict:
+                eps_vec = map_semantic_shocks_to_model(irf_shock_dict, mdl.shock_names)
+                irf_states = compute_composite_irf(sol, eps_vec, irf_h)
+            else:
+                irf_states = np.zeros((irf_h, mdl.n_states))
+            irf_obs_all = irf_states @ Z_all.T
+            for idx_v, v_name in enumerate(_sec_vars):
+                col_j = NUMERIC_OBS_COLUMNS.index(v_name)
+                _fig_sec_irf.add_trace(
+                    go.Scatter(
+                        x=t_irf,
+                        y=irf_obs_all[:, col_j],
+                        mode="lines+markers",
+                        name=mdl.short_name,
+                        line=dict(color=mdl.color, width=2.4),
+                        marker=dict(size=5),
+                        showlegend=(idx_v == 0),
+                    ),
+                    row=1,
+                    col=idx_v + 1,
+                )
+        for idx_v in range(len(_sec_vars)):
+            _fig_sec_irf.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", row=1, col=idx_v + 1)
+        _fig_sec_irf.update_layout(
+            height=290,
+            template="plotly_white",
+            legend=dict(orientation="h", yanchor="bottom", y=1.06, xanchor="left", x=0),
+            margin=dict(l=25, r=25, t=60, b=20),
+        )
+        st.plotly_chart(_fig_sec_irf, use_container_width=True, key="fig_irf_sectoral_tank_ms")
+
     # --------------------------------------------------------------------------
     # Panel Explicativo Conceptual: Mecanismos Estructuralistas y Escuelas Macroeconómicas
     # --------------------------------------------------------------------------
@@ -2018,11 +2129,7 @@ with tabs[1]:
         irf_school_inspect = st.selectbox(
             "Seleccionar Escuela Económica para Inspección Conceptual:",
             options=list(comp_forecast["schools"].keys()),
-            index=(
-                list(comp_forecast["schools"].keys()).index("PK_SFC")
-                if "PK_SFC" in comp_forecast["schools"]
-                else 0
-            ),
+            index=0,
             format_func=lambda c: comp_forecast["schools"][c]["model"].name,
             key="irf_school_conceptual_select",
         )
@@ -2159,6 +2266,40 @@ with tabs[1]:
             """,
             unsafe_allow_html=True,
         )
+    elif irf_school_inspect == "TANK_MS":
+        st.markdown(
+            """
+            <div style="background-color: #fff7ed; border-left: 5px solid #ea580c; padding: 16px 20px; border-radius: 8px; border: 1px solid #ffedd5; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #9a3412; margin-bottom: 8px;">
+                    🌾👥 Escuela 3B: TANK-2S Multisectorial (`TANK_MS` — VAB Transable 22% + No Transable HtM 78%)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Descomposición Sectorial Exacta sobre Microfundamentos TANK:</b><br>
+                            Evolución directa de <code>TANK_AR</code> (<code>N=13, M=12, K=11</code>) que particiona la actividad real en
+                            <b>VAB Transable Primario (Agro/Energía/Minería, \(\\omega_{\\text{prim}} = 22\\%\))</b> y
+                            <b>VAB No Transable Doméstico (Industria/Comercio/Construcción/Servicios, \(78\\%\))</b>,
+                            cumpliendo la identidad contable exacta \(\\hat{y}_t = (1-\\omega_{\\text{prim}})\\hat{y}_t^{\\text{dom}} + \\omega_{\\text{prim}}\\hat{y}_t^{\\text{prim}} + g_{\\text{pot},t}\).
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Bloque No Transable con Hogares Hand-to-Mouth (\(\\lambda_{\\text{htm}}\\)) y Precios Calvo-Galí-Gertler:</b><br>
+                            El \(78\\%\) urbano del VAB absorbe los shocks de tasa real (\(-r_{\\text{is}}\\)), ingreso laboral Hand-to-Mouth (\(w\\_real_t\)), impulso fiscal y tipo de cambio real, preservando el canal de devaluación contractiva de <i>Díaz-Alejandro (1963)</i> y la persistencia inflacionaria (\(\\theta_{\\text{calvo}}, \\omega_{\\text{index}}\\)).
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>3. Bloque Transable (Agro/Vaca Muerta/Minería) Desacoplado de la Tasa Local:</b><br>
+                            El sector primario exportador (\(\\hat{y}_t^{\\text{prim}}\)) responde a los Términos de Intercambio (\\(\\theta_{\\text{tot,prim}} \\widehat{tot}_t\\)), la competitividad real rezagada (\\(\\hat{q}_{t-1}\\)) y perturbaciones sectoriales propias (\\(\\varepsilon_t^{\\text{agro}}\\)), sin responder a la tasa de interés doméstica.
+                        </li>
+                        <li>
+                            <b>4. Cierre Externo Sectorial e Histéresis de Tendencia (<code>g_pot</code>):</b><br>
+                            La acumulación de reservas netas combina las exportaciones primarias (\(+0.28\\hat{y}_t^{\\text{prim}}\)) con la compresión importadora impulsada por la demanda interna no transable (\(-0.20\\eta_m\\hat{y}_t^{\\text{dom}}\)), y soporta histéresis tendencial compartida cuando <code>g_pot</code> está activo en la barra lateral.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
     elif irf_school_inspect == "HANK_LITE":
         st.markdown(
             """
@@ -2196,9 +2337,9 @@ with tabs[1]:
 # PESTAÑA 3: SANDBOX INTERACTIVO DE CALIBRACIÓN PARAMÉTRICA POR ESCUELA
 # ==============================================================================
 with tabs[2]:
-    st.subheader("🎛️ Sandbox Interactivo de Calibración Paramétrica Multi-Escuela")
+    st.subheader("🎛️ Sandbox Interactivo de Calibración Paramétrica por Modelo")
     st.caption(
-        "Modifica en memoria los parámetros estructurales de cada una de las 5 escuelas macroeconómicas "
+        "Modifica en memoria los parámetros estructurales de los modelos activos "
         "y audita su efecto inmediato sobre estabilidad Blanchard-Kahn/Lyapunov, funciones impulso-respuesta (IRFs), "
         "proyecciones 2026Q4–2028Q4 y desempeño histórico."
     )
@@ -2254,16 +2395,15 @@ with tabs[2]:
                     float(check_stability(m, st.session_state["school_params"][m.code])["spectral_radius"]),
                     4,
                 )
-                for m in ACTIVE_MODELS_LIST
+                for m in active_models
             }
             summary_map = cal_payload.get("summary_by_school", {})
-            if summary_map:
-                mean_red = float(
-                    np.mean([float(summary_map[m.code]["rmse_reduction_pct"]) for m in ACTIVE_MODELS_LIST if m.code in summary_map])
-                )
+            _red_vals = [float(summary_map[m.code]["rmse_reduction_pct"]) for m in active_models if m.code in summary_map]
+            if _red_vals:
+                mean_red = float(np.mean(_red_vals))
                 per_school_red = {
                     m.code: round(float(summary_map[m.code]["rmse_reduction_pct"]), 2)
-                    for m in ACTIVE_MODELS_LIST
+                    for m in active_models
                     if m.code in summary_map
                 }
             else:
@@ -2278,7 +2418,7 @@ with tabs[2]:
                 "per_school_red": per_school_red,
             }
             save_v3_state()
-            st.toast("Calibración optimizada (2024–2026) cargada en las 5 escuelas.", icon="⚡")
+            st.toast("Calibración optimizada (2024–2026) cargada en los modelos activos.", icon="⚡")
             st.rerun()
         except Exception as exc:
             st.error(f"Error al cargar la calibración optimizada 2024–2026: {exc}")
@@ -2312,7 +2452,7 @@ with tabs[2]:
             st.session_state["cal_upload_digest"] = ""
             st.session_state["calibrated_regime_banner"] = None
             save_v3_state()
-            st.toast("Calibración empírica de fábrica restablecida en las 5 escuelas.", icon="🔄")
+            st.toast("Calibración empírica de fábrica restablecida en los modelos activos.", icon="🔄")
             st.rerun()
 
     with act_c2:
@@ -2347,10 +2487,10 @@ with tabs[2]:
 
     st.divider()
 
-    school_subtabs = st.tabs([f"{m.short_name}" for m in ACTIVE_MODELS_LIST])
+    school_subtabs = st.tabs([f"{m.short_name}" for m in active_models])
     sb_ver = int(st.session_state.get("sandbox_ver", 0))
 
-    for idx_sm, s_model in enumerate(ACTIVE_MODELS_LIST):
+    for idx_sm, s_model in enumerate(active_models):
         with school_subtabs[idx_sm]:
             s_code = s_model.code
             cur_sp = st.session_state["school_params"][s_code]
@@ -2502,7 +2642,7 @@ with tabs[3]:
         st.caption(
             "Permite seleccionar **cualquier trimestre histórico** como fecha de corte e inyectar "
             "**shocks de política económica o eventos exógenos** (salto cambiario, ajuste fiscal, suba de tasas, sequía, brecha) "
-            "con magnitudes y persistencias personalizadas, contrastando las respuestas dinámicas de las 5 escuelas "
+            "con magnitudes y persistencias personalizadas, contrastando las respuestas dinámicas de los modelos activos "
             "frente a la **realidad observada de la economía argentina (INDEC / BCRA)**."
         )
 
@@ -3155,7 +3295,17 @@ with tabs[3]:
                         step_ss[c_code] = float(col_vals[r_idx])
                     target_steady_states[h_idx] = step_ss
 
-        _run_ctx_key = (str(clean_cut), int(sel_horizon), str(clean_mem))
+        seq_ref_code = active_codes[0]
+        if len(active_codes) > 1 and seq_expect_mode:
+            seq_ref_code = st.selectbox(
+                "Modelo de referencia para deducir sorpresas secuenciales:",
+                options=list(active_codes),
+                index=0,
+                format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
+                key="cf_seq_ref_model",
+            )
+
+        _run_ctx_key = (str(clean_cut), int(sel_horizon), str(clean_mem), tuple(active_codes), str(seq_ref_code))
         _c_btn_oos, _c_info_oos = st.columns([1.4, 2.6])
         run_oos_clicked = _c_btn_oos.button(
             "▶ Ejecutar Simulación del Laboratorio",
@@ -3215,7 +3365,7 @@ with tabs[3]:
                     if not _has_seq_target:
                         # Mantener cadena trimestral de salario real con expectativa del modelo
                         _res_noop = get_cached_pseudo_oos(
-                            model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
+                            model_codes=active_codes,
                             df_hist=st.session_state["df_hist"],
                             memory_start=clean_mem,
                             cutoff_quarter=clean_cut,
@@ -3228,13 +3378,13 @@ with tabs[3]:
                             adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
                             credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
                         )
-                        _df_noop = _res_noop.dict_simulated_paths.get("TANK_AR")
+                        _df_noop = _res_noop.dict_simulated_paths.get(seq_ref_code)
                         _w_exp_noop = float(_df_noop["w_real"].iloc[_h]) if (_df_noop is not None and len(_df_noop) > _h) else 0.0
                         _w_q_factors.append(float(max(1.0 + _w_exp_noop / 100.0, 0.2)) ** 0.25)
                         continue
 
                     _res_step = get_cached_pseudo_oos(
-                        model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
+                        model_codes=active_codes,
                         df_hist=st.session_state["df_hist"],
                         memory_start=clean_mem,
                         cutoff_quarter=clean_cut,
@@ -3247,7 +3397,7 @@ with tabs[3]:
                         adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
                         credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
                     )
-                    _qpm_df = _res_step.dict_simulated_paths.get("TANK_AR")
+                    _qpm_df = _res_step.dict_simulated_paths.get(seq_ref_code)
                     if "eps_w" not in _step_targets:
                         _w_exp_skip = float(_qpm_df["w_real"].iloc[_h]) if (_qpm_df is not None and len(_qpm_df) > _h and "w_real" in _qpm_df.columns) else 0.0
                         _w_q_factors.append(float(max(1.0 + _w_exp_skip / 100.0, 0.2)) ** 0.25)
@@ -3306,7 +3456,7 @@ with tabs[3]:
                     _audit_df_out = pd.DataFrame(_audit_rows)
 
             _oos_res_new = get_cached_pseudo_oos(
-                model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
+                model_codes=active_codes,
                 df_hist=st.session_state["df_hist"],
                 memory_start=clean_mem,
                 cutoff_quarter=clean_cut,
@@ -3343,7 +3493,7 @@ with tabs[3]:
         sim_paths_base = None
         if has_cf_shocks:
             base_res = get_cached_pseudo_oos(
-                model_codes=tuple(m.code for m in ACTIVE_MODELS_LIST),
+                model_codes=active_codes,
                 df_hist=st.session_state["df_hist"],
                 memory_start=clean_mem,
                 cutoff_quarter=clean_cut,
@@ -3361,17 +3511,22 @@ with tabs[3]:
         # Descarga en Excel del experimento del Laboratorio OOS
         try:
             _xl_buf = io.BytesIO()
+            _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_AR": "Proyeccion_SOE_TANK"}
+            _xl_base_names = {"TANK_MS": "Baseline_TANK_2S", "TANK_AR": "Baseline_SOE_TANK"}
             with pd.ExcelWriter(_xl_buf, engine="openpyxl") as _xl_writer:
-                if "TANK_AR" in sim_paths_oos:
-                    sim_paths_oos["TANK_AR"].to_excel(_xl_writer, sheet_name="Proyeccion_SOE_TANK")
-                if "TANK_MS" in sim_paths_oos:
-                    sim_paths_oos["TANK_MS"].to_excel(_xl_writer, sheet_name="Proyeccion_TANK_2S")
+                for _m in active_models:
+                    if _m.code in sim_paths_oos:
+                        sim_paths_oos[_m.code].to_excel(
+                            _xl_writer, sheet_name=_xl_proj_names.get(_m.code, f"Proyeccion_{_m.code}")[:31]
+                        )
                 if df_obs_win is not None and not df_obs_win.empty:
                     df_obs_win.to_excel(_xl_writer, sheet_name="Observado")
-                if sim_paths_base and "TANK_AR" in sim_paths_base:
-                    sim_paths_base["TANK_AR"].to_excel(_xl_writer, sheet_name="Baseline_Sin_Shocks")
-                if sim_paths_base and "TANK_MS" in sim_paths_base:
-                    sim_paths_base["TANK_MS"].to_excel(_xl_writer, sheet_name="Baseline_TANK_2S")
+                if sim_paths_base:
+                    for _m in active_models:
+                        if _m.code in sim_paths_base:
+                            sim_paths_base[_m.code].to_excel(
+                                _xl_writer, sheet_name=_xl_base_names.get(_m.code, f"Baseline_{_m.code}")[:31]
+                            )
                 if df_metrics_oos is not None and not df_metrics_oos.empty:
                     df_metrics_oos.to_excel(_xl_writer, sheet_name="Metricas_OOS", index=False)
                 if _active_bundle.get("audit_df") is not None:
@@ -3381,7 +3536,7 @@ with tabs[3]:
             st.download_button(
                 label="📥 Descargar Estimaciones del Laboratorio (.xlsx)",
                 data=_xl_buf.getvalue(),
-                file_name=f"laboratorio_oos_SOE_TANK_{clean_cut}_H{sel_horizon}.xlsx",
+                file_name=f"laboratorio_oos_{'_'.join(active_codes)}_{clean_cut}_H{sel_horizon}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key="btn_dl_oos_excel",
             )
@@ -3397,13 +3552,13 @@ with tabs[3]:
             sh_str = " | ".join(shock_summary_list)
             cf_pers_name = cf_pers.split('(')[0].strip() if "cf_pers" in locals() else "Personalizado"
             st.info(
-                f"🔬 **Experimento Contrafáctico Activo:** Evaluando la respuesta de las 5 escuelas macroeconómicas "
+                f"🔬 **Experimento Contrafáctico Activo:** Evaluando la respuesta de los modelos activos "
                 f"frente a la realidad observada con los siguientes shocks: {sh_str} ({cf_pers_name})."
             )
 
             if sim_paths_base:
-                cons_oos_q = pd.concat([sim_paths_oos[m.code] for m in ACTIVE_MODELS_LIST if m.code in sim_paths_oos]).groupby(level=0).mean()
-                cons_base_q = pd.concat([sim_paths_base[m.code] for m in ACTIVE_MODELS_LIST if m.code in sim_paths_base]).groupby(level=0).mean()
+                cons_oos_q = pd.concat([sim_paths_oos[m.code] for m in active_models if m.code in sim_paths_oos]).groupby(level=0).mean()
+                cons_base_q = pd.concat([sim_paths_base[m.code] for m in active_models if m.code in sim_paths_base]).groupby(level=0).mean()
                 q1_target = oos_sim_quarters[0]
                 if q1_target in cons_oos_q.index and q1_target in cons_base_q.index:
                     d_pi_val = float(cons_oos_q.loc[q1_target, "pi_anual"] - cons_base_q.loc[q1_target, "pi_anual"])
@@ -3412,7 +3567,8 @@ with tabs[3]:
                     d_rer_val = float(cons_oos_q.loc[q1_target, "rer"] - cons_base_q.loc[q1_target, "rer"])
                     d_nfa_val = float(cons_oos_q.loc[q1_target, "delta_nfa"] - cons_base_q.loc[q1_target, "delta_nfa"])
 
-                    st.markdown(f"##### ⚡ Impacto Neto Inmediato del Shock en `{q1_target}` (Consenso vs Baseline)")
+                    _oos_imp_lbl = "Consenso" if len(active_models) > 1 else active_models[0].short_name
+                    st.markdown(f"##### ⚡ Impacto Neto Inmediato del Shock en `{q1_target}` ({_oos_imp_lbl} vs Baseline)")
                     m_c1, m_c2, m_c3, m_c4, m_c5 = st.columns(5)
                     m_c1.metric("Δ Inflación (T+1)", f"{d_pi_val:+.2f} pp", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'pi_anual']:.1f}%", delta_color="inverse")
                     m_c2.metric("Δ PIB Crecimiento (T+1)", f"{d_y_val:+.2f} pp", delta=f"Nivel: {cons_oos_q.loc[q1_target, 'y_growth']:.1f}%")
@@ -3453,13 +3609,13 @@ with tabs[3]:
         with c_ch_s:
             sel_oos_schools = st.multiselect(
                 "Escuelas Proyectadas en la Ventana Ciega:",
-                options=[m.code for m in ACTIVE_MODELS_LIST],
-                default=[m.code for m in ACTIVE_MODELS_LIST],
+                options=list(active_codes),
+                default=list(active_codes),
                 format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
-                key="oos_chart_schools",
+                key=f"oos_chart_schools_{'_'.join(active_codes)}",
             )
             if not sel_oos_schools:
-                sel_oos_schools = [m.code for m in ACTIVE_MODELS_LIST]
+                sel_oos_schools = list(active_codes)
 
         sel_oos_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_oos_key)
         quarters_win = list(df_obs_win.index)
@@ -3509,7 +3665,7 @@ with tabs[3]:
             # Proyecciones ciegas / contrafácticas de cada escuela (a la derecha del corte)
             val_cutoff = float(df_obs_win.loc[clean_cut, sel_oos_key])
 
-            for m_obj in ACTIVE_MODELS_LIST:
+            for m_obj in active_models:
                 if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
                     sim_df_m = sim_paths_oos[m_obj.code]
                     y_proj = [val_cutoff] + [
@@ -3549,7 +3705,7 @@ with tabs[3]:
         else:
             # Modo Desvío Teórico Puro: Delta = y_shock - y_base
             y_title_lbl = f"Δ {sel_oos_spec['label']} (Desvío neto respecto al baseline)"
-            for m_obj in ACTIVE_MODELS_LIST:
+            for m_obj in active_models:
                 if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
                     sim_df_m = sim_paths_oos[m_obj.code]
                     base_df_m = sim_paths_base[m_obj.code] if (sim_paths_base and m_obj.code in sim_paths_base) else sim_df_m
@@ -3693,7 +3849,7 @@ with tabs[3]:
             sim_paths_base=sim_paths_base,
             custom_shocks=cf_custom_shocks,
             target_steady_states=target_steady_states,
-            active_schools=[m.code for m in ACTIVE_MODELS_LIST],
+            active_schools=list(active_codes),
         )
 
         with st.expander("📑 Dictamen Clínico y Resumen Ejecutivo del Escenario (Listo para Copiar)", expanded=True):
@@ -3708,7 +3864,7 @@ with tabs[3]:
         else:
             df_dl_list = []
             for m_code, s_df in sim_paths_oos.items():
-                if m_code in [m.code for m in ACTIVE_MODELS_LIST]:
+                if m_code in active_codes:
                     sub = s_df.copy()
                     sub["escuela"] = m_code
                     sub["trimestre"] = sub.index
@@ -3765,7 +3921,7 @@ with tabs[3]:
 
         st.subheader(f"📊 Backtesting y Validación Histórica Condicionada ({tab4_bt_mem_start} – {end_q_hist})")
         st.caption(
-            f"Evalúa retrospectivamente la precisión empírica de las 5 escuelas macroeconómicas sobre el período "
+            f"Evalúa retrospectivamente la precisión empírica de los modelos activos sobre el período "
             f"{tab4_bt_mem_start}–{end_q_hist} condicionando en factores externos y de política exógena, desglosando RMSE, "
             f"Coeficiente U de Theil (Sesgo UM + Varianza US + Covarianza UC = 1) y correlación dinámica contemporánea."
         )
@@ -3778,7 +3934,7 @@ with tabs[3]:
         )
 
         bt_res = bt_engine_hist.run(
-            models=ACTIVE_MODELS_LIST,
+            models=active_models,
             base_params=st.session_state["params"],
             school_params=st.session_state["school_params"],
         )
@@ -3830,13 +3986,13 @@ with tabs[3]:
         with bt_ctl2:
             sel_bt_schools = st.multiselect(
                 "Escuelas Visibles en la Superposición:",
-                options=[m.code for m in ACTIVE_MODELS_LIST],
-                default=[m.code for m in ACTIVE_MODELS_LIST],
+                options=list(active_codes),
+                default=list(active_codes),
                 format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
-                key="hist_chart_schools",
+                key=f"hist_chart_schools_{'_'.join(active_codes)}",
             )
             if not sel_bt_schools:
-                sel_bt_schools = [m.code for m in ACTIVE_MODELS_LIST]
+                sel_bt_schools = list(active_codes)
 
         sel_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_bt_key)
         fig_bt_main = go.Figure()
@@ -3850,7 +4006,7 @@ with tabs[3]:
                 marker=dict(size=6),
             )
         )
-        for m_obj in ACTIVE_MODELS_LIST:
+        for m_obj in active_models:
             if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
                 fig_bt_main.add_trace(
                     go.Scatter(
@@ -3895,7 +4051,7 @@ with tabs[3]:
                     row=r_i,
                     col=c_i,
                 )
-                for m_obj in ACTIVE_MODELS_LIST:
+                for m_obj in active_models:
                     if m_obj.code in sel_bt_schools and m_obj.code in sim_by_school:
                         fig_bt_grid.add_trace(
                             go.Scatter(
@@ -3982,7 +4138,9 @@ with tabs[3]:
             st.plotly_chart(fig_theil, use_container_width=True, key="hist_plotly_theil")
 
         with c_full_matrix:
-            st.markdown("**Matriz Completa (5 Escuelas × 6 Variables Clave = 30 Evaluaciones)**")
+            st.markdown(
+                f"**Matriz Completa ({len(active_models)} Modelo(s) × 6 Variables Clave = {len(active_models) * 6} Evaluaciones)**"
+            )
             df_all_bt_disp = df_bt_metrics.drop(columns=["model_code", "key"], errors="ignore")
             st.dataframe(
                 style_backtest_dataframe(df_all_bt_disp),
@@ -4057,7 +4215,7 @@ with tabs[3]:
             with col_diag_s:
                 sel_diag_school = st.selectbox(
                     "Seleccionar Escuela Económica a Diagnosticar:",
-                    options=[m.code for m in ACTIVE_MODELS_LIST],
+                    options=list(active_codes),
                     format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
                     key="asist_diag_school_sel",
                 )
@@ -4195,7 +4353,7 @@ with tabs[4]:
             '</div>'
             '<div style="font-size:0.84rem; color:#334155; margin-top:4px;">'
             'Consolida en 6 hojas auditables las métricas RMSE y U de Theil (2020Q1–2026Q3), series observadas vs. simuladas, '
-            'IRFs a 16 trimestres (Shock Cambiario +10%, Tasa +500 pb, Gasto +1.5% PIB) y el sendero base 2026Q4–2028Q4 de las 5 escuelas.'
+            'IRFs a 16 trimestres (Shock Cambiario +10%, Tasa +500 pb, Gasto +1.5% PIB) y el sendero base 2026Q4–2028Q4 de los modelos activos.'
             '</div></div>',
             unsafe_allow_html=True,
         )
@@ -4298,7 +4456,7 @@ with tabs[4]:
                                 st.dataframe(pd.DataFrame(diag_st_p_rows), use_container_width=True, hide_index=True)
     else:
         st.success(
-            "#### 🟢 Consistencia Dinámica Verificada en las 5 Escuelas Macroeconómicas (3/3 Shocks Aprobados)\n\n"
+            "#### 🟢 Consistencia Dinámica Verificada en los Modelos Activos (3/3 Shocks Aprobados)\n\n"
             "• **Shock 1 (Salto Cambiario +10%):** Se valida la devaluación contractiva (efecto Díaz-Alejandro, 1963), "
             "con histéresis salarial estricta sin rebote espurio y compresión importadora con acumulación neta de reservas externas.\n\n"
             "• **Shock 2 (Suba de Tasa +500 pb):** Se valida una postura real ex-ante contractiva (Principio de Taylor), "
@@ -4444,8 +4602,11 @@ with tabs[4]:
 # ==============================================================================
 with tabs[5]:
     st.subheader("🏆 Torneo Fuera de Muestra de Escuelas Económicas y Combinación Óptima BMA")
-    if len(ACTIVE_MODELS_LIST) <= 1:
-        st.info("🎯 **Torneo BMA desactivado en modo de un solo modelo (`SOE-TANK`).** Se reactivará cuando se incorporen más escuelas al laboratorio.")
+    if len(active_models) <= 1:
+        st.info(
+            f"🎯 **Torneo BMA en pausa en modo de un solo modelo (`{active_models[0].short_name}`).** "
+            "Seleccioná **\"⚖️ Comparar Ambos (`TANK_MS` vs `TANK_AR`)\"** en el selector de la barra lateral para correr el Torneo BMA y comparar pesos óptimos."
+        )
     else:
         st.caption(
             "Ejecuta simultáneamente el filtrado de Kalman hasta la fecha de corte y evalúa la capacidad predictiva "
@@ -4668,9 +4829,12 @@ with tabs[7]:
             save_v3_state()
 
     with by_c2:
+        _bayes_opts = list(MODEL_REGISTRY_V3.keys())
+        _bayes_def_idx = _bayes_opts.index(active_codes[0]) if (active_codes and active_codes[0] in _bayes_opts) else 0
         target_bayes_code = st.selectbox(
             "Escuela Objetivo a Estimar:",
-            options=list(MODEL_REGISTRY_V3.keys()),
+            options=_bayes_opts,
+            index=_bayes_def_idx,
             format_func=lambda c: MODEL_REGISTRY_V3[c].name,
         )
         target_bayes_model = MODEL_REGISTRY_V3[target_bayes_code]
@@ -4687,9 +4851,11 @@ with tabs[7]:
         jump_c = m_c2.slider("Escala Salto:", 0.15, 0.80, 0.35, 0.05, disabled=not do_mcmc)
 
         est_rows = st.session_state["df_priors"][st.session_state["df_priors"]["estimar"] == True]
+        _b_q0 = str(st.session_state["df_hist"]["trimestre"].iloc[0]) if not st.session_state["df_hist"].empty else "-"
+        _b_q1 = str(st.session_state["df_hist"]["trimestre"].iloc[-1]) if not st.session_state["df_hist"].empty else "-"
         st.caption(
             f"Observables nativas de `{target_bayes_model.short_name}`: **`M={target_bayes_model.n_obs}`** | "
-            f"Parámetros activos: **`{len(est_rows)}`**."
+            f"Parámetros activos: **`{len(est_rows)}`** | Ventana muestral: **`{_b_q0}–{_b_q1}`** (ajustable en Pestaña 9)."
         )
         if st.button("🚀 Ejecutar Estimación Bayesiana", type="primary", use_container_width=True):
             if len(est_rows) == 0:
@@ -4730,36 +4896,89 @@ with tabs[7]:
 
     if st.session_state.get("bayes_results_v3") is not None:
         rb = st.session_state["bayes_results_v3"]
+        est_code = rb.get("model_code", "TANK_MS")
         st.divider()
         b1, b2, b3, b4 = st.columns(4)
-        b1.metric("Escuela Estimada", rb.get("model_code", "QPM_AR"))
+        b1.metric("Escuela Estimada", est_code)
         b2.metric("Log-Posterior MAP", f"{rb['map_log_post']:.2f}")
         b3.metric("Log-MDD Laplace", f"{rb['laplace_mdd']:.2f}")
         b4.metric("Log-MDD Harmonic Mean", f"{rb.get('harmonic_mean_mdd', rb['laplace_mdd']):.2f}")
 
         ap1, ap2 = st.columns(2)
         if ap1.button("🎯 Aplicar Media Posterior a Escuela / Global", use_container_width=True):
-            est_code = rb.get("model_code", "QPM_AR")
             upd = {r_s["codigo"]: float(r_s["media_posterior"]) for r_s in rb["summary"]}
             if est_code in st.session_state["school_params"]:
                 st.session_state["school_params"][est_code].update(upd)
                 sync_models_in_memory()
+                log_macro_change("Bayesiano", f"Media Posterior aplicada a {est_code} ({len(upd)} parámetros)")
             else:
-                apply_global_param_updates(upd)
+                apply_global_param_updates(upd, source_name="Bayesiano (Media Posterior)")
             st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
             save_v3_state()
+            st.toast(f"Media Posterior aplicada a {est_code} en el Sandbox.", icon="🎯")
             st.rerun()
         if ap2.button("📍 Aplicar Moda MAP a Escuela / Global", use_container_width=True):
-            est_code = rb.get("model_code", "QPM_AR")
             upd = {r_s["codigo"]: float(r_s["moda_posterior_map"]) for r_s in rb["summary"]}
             if est_code in st.session_state["school_params"]:
                 st.session_state["school_params"][est_code].update(upd)
                 sync_models_in_memory()
+                log_macro_change("Bayesiano", f"Moda MAP aplicada a {est_code} ({len(upd)} parámetros)")
             else:
-                apply_global_param_updates(upd)
+                apply_global_param_updates(upd, source_name="Bayesiano (Moda MAP)")
             st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
             save_v3_state()
+            st.toast(f"Moda MAP aplicada a {est_code} en el Sandbox.", icon="📍")
             st.rerun()
+
+        def _build_bayes_export_json(stat_col: str) -> bytes:
+            upd_b = {r_s["codigo"]: float(r_s[stat_col]) for r_s in rb["summary"]}
+            target_m_obj = MODEL_REGISTRY_V3.get(est_code)
+            target_paradigm = target_m_obj.paradigm if target_m_obj else "DSGE"
+            base_school_p = dict(
+                st.session_state["school_params"].get(est_code, st.session_state["params"])
+            )
+            base_school_p.update(upd_b)
+            school_payload = {
+                m.code: _sanitize_single_param_dict(
+                    base_school_p if m.code == est_code else st.session_state["school_params"].get(m.code, st.session_state["params"]),
+                    paradigm=m.paradigm,
+                )
+                for m in ACTIVE_MODELS_LIST
+            }
+            if est_code not in school_payload:
+                school_payload[est_code] = _sanitize_single_param_dict(base_school_p, paradigm=target_paradigm)
+            payload_b = {
+                "suite": "PAMPA-MacroLab v3.0 (Calibración Bayesiana)",
+                "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "target_model": est_code,
+                "estimator": stat_col,
+                "global_params": _sanitize_single_param_dict(
+                    {**st.session_state["params"], **upd_b}, "DSGE"
+                ),
+                "steady_state": st.session_state["steady_state"],
+                "school_params": school_payload,
+            }
+            return json.dumps(payload_b, indent=2, ensure_ascii=False).encode("utf-8")
+
+        dl_b1, dl_b2 = st.columns(2)
+        dl_b1.download_button(
+            label=f"📥 Exportar Media Posterior {est_code} (.json)",
+            data=_build_bayes_export_json("media_posterior"),
+            file_name=f"bayes_media_{est_code}.json",
+            mime="application/json",
+            use_container_width=True,
+            key="btn_dl_bayes_mean_json",
+            help="Descarga un JSON compatible con el cargador del Sandbox (Pestaña 3) sin sobrescribir tu calibración actual.",
+        )
+        dl_b2.download_button(
+            label=f"📥 Exportar Moda MAP {est_code} (.json)",
+            data=_build_bayes_export_json("moda_posterior_map"),
+            file_name=f"bayes_map_{est_code}.json",
+            mime="application/json",
+            use_container_width=True,
+            key="btn_dl_bayes_map_json",
+            help="Descarga un JSON compatible con el cargador del Sandbox (Pestaña 3) sin sobrescribir tu calibración actual.",
+        )
 
         st.dataframe(pd.DataFrame(rb["summary"]), use_container_width=True, hide_index=True)
 
@@ -5013,6 +5232,10 @@ with tabs[9]:
 
     st.markdown(r"**Escuela 3 — TANK-AR con Agentes Hand-to-Mouth y Devaluación Contractiva** ($N=11, M=9, \lambda \in [0.35, 0.55]$):")
     st.latex(r"\hat{w}_t = \rho_w\hat{w}_{t-1} - \theta_w(\hat{q}_t - 0.30\hat{q}_{t-1}) + \psi_y \hat{y}_t - 0.08\hat{\pi}_t + \varepsilon_t^w, \qquad \hat{c}_t^H = \hat{w}_t + \hat{y}_t")
+
+    st.markdown(r"**Escuela 3B — TANK-2S Multisectorial (`TANK_MS`, VAB Transable + No Transable)** ($N=13, M=12, K=11, \omega_{\text{prim}}=0.22$):")
+    st.latex(r"\hat{y}_t = (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t}, \qquad \hat{y}_t^{\text{prim}} = \rho_{\text{prim}}\hat{y}_{t-1}^{\text{prim}} + \theta_{\text{tot,prim}}\widehat{tot}_t + 0.12\hat{q}_{t-1} + \varepsilon_t^{\text{agro}}")
+    st.latex(r"\hat{y}_t^{\text{dom}} = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{dom}}] + \alpha_{y,\text{lag}}\hat{y}_{t-1}^{\text{dom}} + \alpha_{w,\text{HtM}}\hat{w}_t - \alpha_r\hat{r}_t + \alpha_{\text{fisc}}\widehat{fisc}_t + \varepsilon_t^y")
 
     st.markdown(r"**Escuela 4 — HANK-LITE-AR Liquidez en Pesos y Portafolio Bimonetario** ($N=13, M=9$):")
     st.latex(r"\hat{\pi}_t^{\text{core}} = \beta_{\text{lead}}\mathbb{E}_t[\hat{\pi}_{t+1}^{\text{core}}] + \omega_b\hat{\pi}_{t-1}^{\text{core}} + \gamma_{\text{gap}}\hat{y}_t + \gamma_{e,\text{eff}}(\hat{q}_t - 0.28\hat{q}_{t-1}) + \kappa_{b,\text{eff}}\Delta\hat{b}_t + \varepsilon_t^\pi")

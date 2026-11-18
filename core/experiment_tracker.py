@@ -266,7 +266,7 @@ def generate_scenario_executive_report(
 
     lines.extend([
         "",
-        "#### 2. Dispersión Estructural entre las 5 Escuelas Macroeconómicas",
+        "#### 2. Dispersión Estructural entre Modelos Activos",
     ])
 
     if school_pi_diff:
@@ -278,7 +278,7 @@ def generate_scenario_executive_report(
         lines.extend([
             f"- **Mayor Sensibilidad Inflacionaria:** `{max_pi_m}` con **{school_pi_diff[max_pi_m]:+.2f} pp** de salto en inflación en `{q1}`, debido a su mayor velocidad de propagación de costos.",
             f"- **Menor Sensibilidad Inflacionaria:** `{min_pi_m}` con **{school_pi_diff[min_pi_m]:+.2f} pp**, anclada por expectativas racionales y credibilidad de regla monetaria.",
-            f"- **Mayor Impacto Contractivo en PIB:** `{min_y_m}` con **{school_y_diff[min_y_m]:+.2f} pp** en `{q1}`, reflejando la vulnerabilidad del consumo bajo agentes con restricción de liquidez (*Hand-to-Mouth* en `TANK_AR`).",
+            f"- **Mayor Impacto Contractivo en PIB:** `{min_y_m}` con **{school_y_diff[min_y_m]:+.2f} pp** en `{q1}`, reflejando la vulnerabilidad del consumo bajo agentes con restricción de liquidez (*Hand-to-Mouth* en `{min_y_m}`).",
             f"- **Mayor Resiliencia de Actividad:** `{max_y_m}` con **{school_y_diff[max_y_m]:+.2f} pp**, exhibiendo menor sensibilidad contractiva inmediata.",
         ])
 

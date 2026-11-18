@@ -1449,6 +1449,110 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertTrue(bool(est_mask["pib_total"].iloc[-1]))
         self.assertTrue(bool(est_mask["ipc_total"].iloc[-1]))
 
+    def test_26_tank_ms_sectoral_identity_and_oos_parity(self):
+        """
+        Verifica paridad completa y consistencia contable de TANK_MS (Transable + No Transable):
+        1. Registro N=13, M=12, K=11 con observables sectoriales y eps_agro.
+        2. Estabilidad Blanchard-Kahn y 3/3 stress-tests bajo DEFAULT_PARAMS y calibración TANK_AR.
+        3. Identidad exacta de matriz de medición: omega * Z[pib_agro_min] + (1 - omega) * Z[pib_no_transable] == Z[pib_total].
+        4. IRFs diferenciales sectoriales (eps_agro / eps_tot vs eps_y / eps_i).
+        5. Ejecución limpia de BacktestEngine, Pseudo-OOS y run_comparative_forecasts junto a TANK_AR.
+        """
+        import json
+        from core.backtest import BacktestEngine
+        from core.diagnostics import check_stability, run_stress_tests
+        from core.forecasting import run_comparative_forecasts
+        from core.scenarios import SCENARIOS_2026Q4_2028Q4
+        from core.solver import compute_irf
+        from models import MODEL_REGISTRY_V3
+
+        self.assertIn("TANK_MS", MODEL_REGISTRY_V3)
+        self.assertIn("TANK_AR", MODEL_REGISTRY_V3)
+        m_ms = MODEL_REGISTRY_V3["TANK_MS"]
+        m_ar = MODEL_REGISTRY_V3["TANK_AR"]
+        self.assertEqual((m_ms.n_states, m_ms.n_obs, m_ms.n_shocks), (13, 12, 11))
+        self.assertIn("pib_agro_min", m_ms.obs_names)
+        self.assertIn("pib_no_transable", m_ms.obs_names)
+        self.assertIn("eps_agro", m_ms.shock_names)
+
+        cal_path = os.path.join(ROOT_DIR, "workspace_dsge_ar", "calibrated_regime_2026.json")
+        with open(cal_path, "r", encoding="utf-8") as f:
+            cal_payload = json.load(f)
+        p_cal_tank = cal_payload["school_params"]["TANK_AR"]
+
+        for p_set in (DEFAULT_PARAMS, p_cal_tank):
+            st_ms = check_stability(m_ms, p_set)
+            self.assertEqual(st_ms["semaphore"], "🟢 ESTABLE")
+            self.assertLess(float(st_ms["spectral_radius"]), 0.85)
+            sr_ms = run_stress_tests(m_ms, p_set, STEADY_STATE_DEFAULTS, horizon=8)
+            self.assertTrue(sr_ms["all_passed"], f"Stress fail en TANK_MS: {sr_ms}")
+
+        # Identidad sectorial exacta en matriz de medición Z bajo distintas escalas e histéresis
+        for endog_flag in (0.0, 1.0):
+            omega_test = 0.28
+            p_id = {
+                **p_cal_tank,
+                "omega_prim": omega_test,
+                "phi_y_ia": 1.8,
+                "endog_trend_active": endog_flag,
+            }
+            Z, _D = m_ms.measurement_matrix(p_id, STEADY_STATE_DEFAULTS)
+            idx_tot = m_ms.obs_names.index("pib_total")
+            idx_agro = m_ms.obs_names.index("pib_agro_min")
+            idx_nt = m_ms.obs_names.index("pib_no_transable")
+            np.testing.assert_allclose(
+                omega_test * Z[idx_agro, :] + (1.0 - omega_test) * Z[idx_nt, :],
+                Z[idx_tot, :],
+                atol=1e-12,
+            )
+
+        # Dinámica diferencial sectorial en IRF
+        sol_ms = m_ms.solve(p_cal_tank)
+        irf_agro = compute_irf(sol_ms, m_ms.shock_index("eps_agro"), 4.0, 8)
+        idx_y_dom = m_ms.state_names.index("y_dom")
+        idx_y_prim = m_ms.state_names.index("y_prim")
+        self.assertGreater(float(irf_agro[0, idx_y_prim]), 3.5)
+
+        irf_rate = compute_irf(sol_ms, m_ms.shock_index("eps_i"), 5.0, 8)
+        self.assertLess(float(irf_rate[0, idx_y_dom]), -0.1)
+        self.assertAlmostEqual(float(irf_rate[0, idx_y_prim]), 0.0, places=6)
+
+        # Backtest histórico, Pseudo-OOS y Proyección comparativa (TANK_MS + TANK_AR)
+        df_2426 = self.df_master[self.df_master["trimestre"] >= "2024Q1"].reset_index(drop=True)
+        bt = BacktestEngine(df_2426, STEADY_STATE_DEFAULTS, "2024Q1", "2026Q3")
+        bt_res = bt.run(
+            models=[m_ms, m_ar],
+            base_params=p_cal_tank,
+            school_params={"TANK_MS": p_cal_tank, "TANK_AR": p_cal_tank},
+        )
+        self.assertEqual(len(bt_res["df_ranking"]), 2)
+        self.assertFalse(bt_res["df_metrics"]["U de Theil"].isna().any())
+
+        oos = bt.run_pseudo_out_of_sample(
+            models_list=[m_ms],
+            memory_start="2024Q1",
+            cutoff_quarter="2025Q2",
+            horizon=4,
+            base_params=p_cal_tank,
+            school_params={"TANK_MS": p_cal_tank},
+        )
+        self.assertIn("TANK_MS", oos.dict_simulated_paths)
+        self.assertFalse(oos.df_metrics_oos["U de Theil OOS"].isna().any())
+
+        comp = run_comparative_forecasts(
+            models=[m_ms, m_ar],
+            df_hist=df_2426,
+            base_params=p_cal_tank,
+            steady_state=STEADY_STATE_DEFAULTS,
+            scenario=SCENARIOS_2026Q4_2028Q4["salida_cepo"],
+            horizon=9,
+            school_params={"TANK_MS": p_cal_tank, "TANK_AR": p_cal_tank},
+        )
+        df_ms_all = comp["schools"]["TANK_MS"]["forecast"]["df_mean_all"]
+        self.assertIn("pib_agro_min", df_ms_all.columns)
+        self.assertIn("pib_no_transable", df_ms_all.columns)
+        self.assertFalse(df_ms_all[["pib_total", "pib_agro_min", "pib_no_transable"]].isna().any().any())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

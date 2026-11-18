@@ -139,6 +139,13 @@ Desagrega el producto total $\hat{y}_t = \omega_{\text{prim}} \hat{y}_t^{\text{p
 - **Canal Díaz-Alejandro:** La devaluación nominal/real licúa el salario real inmediato, provocando una contracción transitoria del consumo agregado proporcional a $\lambda$.
 - **Phillips TANK:** Rigideces Calvo con costo marginal dependiente de salarios e insumos importados.
 
+### Modelo 3B: TANK-2S Multisectorial (`TANK_MS` — VAB Transable + No Transable)
+Evolución directa de `TANK-AR` ($N=13, M=12, K=11$) que desdobla la actividad real siguiendo la partición contable del VAB argentino ($\omega_{\text{prim}} = 0.22$):
+$$\hat{y}_t = (1 - \omega_{\text{prim}})\hat{y}_t^{\text{dom}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t}$$
+- **Sector No Transable Doméstico ($\hat{y}_t^{\text{dom}}$, 78% VAB):** Mantiene íntegramente la IS TANK con hogares *Hand-to-Mouth* ($\lambda$), rezagos *hump-shaped* de tasa real y salario real, impulso fiscal y efecto hoja de balance cambiario, sin recibir empuje directo de TdI.
+- **Sector Transable Primario ($\hat{y}_t^{\text{prim}}$, 22% VAB Agro/Energía/Minería):** Gobernado por persistencia sectorial ($\rho_{\text{prim}} = 0.65$), Términos de Intercambio ($\theta_{\text{tot,prim}}\widehat{tot}_t$), competitividad real rezagada ($0.12\hat{q}_{t-1}$) y perturbaciones de oferta/clima ($\varepsilon_t^{\text{agro}}$), insensible a la tasa de interés local.
+- **Identidad Contable Exacta en Observables (`measurement_matrix`):** Incorpora las 12 observables nativas (sumando `pib_agro_min` y `pib_no_transable`) verificando exactamente $\omega_{\text{prim}} Z_{\text{pib\_agro\_min}} + (1 - \omega_{\text{prim}}) Z_{\text{pib\_no\_transable}} = Z_{\text{pib\_total}}$ bajo cualquier escala `phi_y_ia` y con o sin histéresis tendencial (`g_pot`).
+
 ### Modelo 4: HANK-LITE-AR (Heterogeneidad de Liquidez y Bimonetarismo)
 - Espacio de estados extendido que incorpora Saldos Reales en Pesos ($\hat{m}_t$) y Dolarización de Portafolios / Brecha ($\hat{b}_t$).
 - Propensión Marginal a Consumir (MPC) asimétrica según liquidez; la devaluación licúa los activos líquidos nominales domésticos.

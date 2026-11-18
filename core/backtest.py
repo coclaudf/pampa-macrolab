@@ -566,7 +566,7 @@ class BacktestEngine:
         ss_base = self.steady_state
         p = {**DEFAULT_PARAMS, **(params or {})}
 
-        if school_code == "TANK_AR":
+        if school_code in ("TANK_AR", "TANK_MS"):
             delta_omega = 0.65 * (float(p.get("omega_index", 0.55)) - 0.55) + 0.35 * (
                 float(p.get("theta_calvo", 0.45)) - 0.45
             )
@@ -758,7 +758,7 @@ class BacktestEngine:
         stds_raw = np.nanstd(Y_all, axis=0)
         stds_raw = np.where(np.isfinite(stds_raw), stds_raw, 1.0)
         obs_stds = np.maximum(stds_raw, 0.5)
-        if model.code == "TANK_AR":
+        if model.code in ("TANK_AR", "TANK_MS"):
             d_om = float(p_m.get("omega_index", 0.55)) - 0.55
             d_pt = float(p_m.get("kappa_q", 0.26)) - 0.26
         elif model.code == "PK_SFC":

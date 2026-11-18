@@ -4,10 +4,11 @@
 **Rama Activa:** `main`  
 **Versión del Sistema:** `PAMPA-MacroLab v3.5` (Edición Argentina — Estándar INDEC Cuadro 8, Equilibrios Empíricos y Frecuencia Dual)  
 **Última Actualización:** Noviembre de 2026  
-**Estado de Tests:** **25/25 tests pasando** (`tests/test_macrolab_v3.py`) + `AppTest` (`SOE_TANK_ONLY_APPTEST_OK`)
+**Estado de Tests:** **26/26 tests pasando** (`tests/test_macrolab_v3.py`) + `AppTest` multi-modo (`TANK_MS`, `TANK_AR`, `Comparar Ambos`)
 
 ### Registro Reciente (Noviembre 2026)
-- **Respaldo y Modo Exclusivo `SOE-TANK` (`backups/app_main_17-11-26.py` & `app_main.py`):** Se guardó copia íntegra previa en `backups/app_main_17-11-26.py`. Se refuncionalizó `app_main.py` para operar únicamente con `SOE-TANK` (`TANK_AR`, `ACTIVE_MODELS_LIST = [TANK_AR]`), desactivando consenso multi-escuela y Torneo BMA, eliminando controles duplicados (`hist_tail`) y agregando botón de descarga en Excel (`.xlsx`) en el Laboratorio OOS (`Proyeccion_SOE_TANK`, `Observado`, `Baseline_Sin_Shocks`, `Metricas_OOS`, `Auditoria_Secuencial`, `Shocks_Cargados`). *Pendiente de auditoría con el usuario vía Excel:* revisar la velocidad de recuperación del PIB en `TANK_AR` (`ay_lag_t` acotado en `[0.20, 0.36]` en `models/m3_tank.py`) y el aporte real de las anclas/aprendizaje Kalman.
+- **Activación y Paridad Integral de `TANK_MS` (`models/m3_tank_multisector.py` & `app_main.py`):** Se activó el modelo **TANK-2S Multisectorial (`TANK_MS`, $N=13, M=12, K=11$)** como evolución natural de `TANK_AR` desdoblando el VAB en Transable Agro/Energía/Minería ($\omega_{\text{prim}}=22\%$) y No Transable HtM ($78\%$). En la barra lateral se incorporó un **Selector de Modelo Activo de 3 modos**: **`TANK_MS` solo (por defecto)**, **`TANK_AR` solo**, o **Comparar Ambos (`TANK_MS` vs `TANK_AR`)**, habilitando el Torneo BMA cuando ambos corren en paralelo. `TANK_MS` hereda automáticamente la calibración inicial vigente de `TANK_AR` (`calibrated_regime_2026.json` / `school_params`), con edición y persistencia independiente posterior. Se corrigió la identidad contable exacta de medición en `measurement_matrix()` ($\omega Z_{\text{agro}} + (1-\omega) Z_{\text{nt}} \equiv Z_{\text{pib}}$ bajo `phi_y_ia` y `g_pot`), la paridad en `core/backtest.py` (`_build_adaptive_anchors` y `simulate_school`), KPIs sectoriales en Tab 1, gráfico IRF sectorial de 3 paneles en Tab 2 y exportación Excel por modelo en Tab 4 OOS Lab.
+- **Respaldo y Modo Exclusivo `SOE-TANK` (`backups/app_main_17-11-26.py` & `app_main.py`):** Se guardó copia íntegra previa en `backups/app_main_17-11-26.py`. Se refuncionalizó `app_main.py` para operar con `SOE-TANK` (`TANK_AR`), eliminando controles duplicados (`hist_tail`) y agregando botón de descarga en Excel (`.xlsx`) en el Laboratorio OOS (`Observado`, `Metricas_OOS`, `Auditoria_Secuencial`, `Shocks_Cargados` y hojas por modelo). *Pendiente de auditoría con el usuario vía Excel:* revisar la velocidad de recuperación del PIB en `TANK_AR` / `TANK_MS` (`ay_lag_t`) y calibrar específicamente `TANK_MS` contra las series sectoriales `pib_agro_min` y `pib_no_transable`.
 - **Persistencia empírica de brecha de producto (`m1_qpm.py` / `m2_soe_multisector.py`):** Se relajó el tope `ay_scale` de `0.58 → 0.75` en `QPM_AR` y de `0.54 → 0.62` en `SOE_MULTI` con base en la persistencia empírica AR(1) del PIB (`~0.687` muestra completa), evitando rebotes artificiales en V en un solo trimestre y preservando la convergencia asintótica `T+16 < 0.40`.
 - **Laboratorio OOS con ejecución diferida y ajuste secuencial de expectativas (`app_main.py`):** La Subpestaña 2 de Pestaña 4 ya no recalcula al editar celdas; incorpora el botón único **`▶ Ejecutar Simulación del Laboratorio`** y el check **`🔄 Ajuste Secuencial Automático de Expectativas`**, que interpreta valores cargados en `eps_q`, `eps_pi` o `eps_y` como objetivos totales y deduce paso a paso las sorpresas netas recalculando expectativas tras cada trimestre previo (con tabla de auditoría).
 - **Controles globales de frecuencia, períodos y ejes (`app_main.py`):** Selector global Trimestral / Mensual (Anualizada i.a. y Mensualizada m/m), inicio de historia visible, fin de proyección visible (reflejado en tarjetas KPI) y rango manual de eje Y.
@@ -107,6 +108,7 @@ pampa-macrolab/
 │   ├── m1_qpm.py              # Escuela 1: QPM-AR (Semi-estructural estándar BCRA/FMI)
 │   ├── m2_soe_multisector.py  # Escuela 2: SOE-Multi (Economía pequeña abierta 3 sectores)
 │   ├── m3_tank.py             # Escuela 3: TANK-AR (Two-Agent New Keynesian)
+│   ├── m3_tank_multisector.py # Escuela 3B: TANK-2S Multisectorial (Transable + No Transable)
 │   ├── m4_hank_lite.py        # Escuela 4: HANK-Lite (Bimonetarismo y saldos reales)
 │   └── m5_pk_sfc_kalecki.py   # Escuela 5: PK-SFC (Estructuralista / CONGELADO — NO MODIFICAR)
 │
@@ -122,7 +124,7 @@ pampa-macrolab/
 │   └── calibration_report.md               # Reporte de calibración supervisada
 │
 ├── tests/                     # Suite de pruebas automatizadas
-│   └── test_macrolab_v3.py    # 25 pruebas unitarias exhaustivas (incluye puente mensual, Cuadro 8÷4 y NaNs)
+│   └── test_macrolab_v3.py    # 26 pruebas unitarias exhaustivas (incluye puente mensual, Cuadro 8÷4, NaNs y TANK_MS)
 │
 └── app_main.py                # Interfaz de usuario interactiva en Streamlit (10 pestañas + Vista Mensual)
 ```
@@ -173,13 +175,13 @@ Todo agente que trabaje con datos futuros debe conocer **exactamente** cómo se 
 
 1. **Entorno Virtual de Ejecución:**
    ```bash
-   /home/antigravity/.venv_audit/bin/python
-   /home/antigravity/.venv_audit/bin/pytest tests/test_macrolab_v3.py -v
+   .venv/bin/python
+   .venv/bin/pytest tests/test_macrolab_v3.py -v
    ```
-   Asegúrate de que los **25/25 tests** sigan pasando antes y después de cualquier cambio.
+   Asegúrate de que los **26/26 tests** sigan pasando antes y después de cualquier cambio.
 2. **Smoke Check Interactivo de la UI (Streamlit AppTest):**
    ```bash
-   /home/antigravity/.venv_audit/bin/python -c "from streamlit.testing.v1 import AppTest; at = AppTest.from_file('app_main.py', default_timeout=60).run(); assert not at.exception"
+   .venv/bin/python -c "from streamlit.testing.v1 import AppTest; at = AppTest.from_file('app_main.py', default_timeout=60).run(); assert not at.exception"
    ```
 3. **Reglas de Oro del Código:**
    - 🚫 **PROHIBIDO introducir `np.clip` o acotamientos ciegos en matrices estructurales** que dejen inertes los sliders de la interfaz.

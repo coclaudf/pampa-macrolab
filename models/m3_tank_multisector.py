@@ -339,9 +339,13 @@ class TANKMultisectorArgentinaModel(BaseDSGEModel):
         # 9: tot
         D[9], Z[9, 10] = float(steady_state["tot_eq"]), float(steady_state["tot_eq"]) / 100.0
         # 10: pib_agro_min (VAB Transable)
-        D[10], Z[10, 11] = float(steady_state.get("pib_prim_pot", 3.6)), 1.0
+        D[10], Z[10, 11] = float(steady_state.get("pib_prim_pot", 3.6)), phi_y_ia
+        if endog_on:
+            Z[10, 12] = 1.0
         # 11: pib_no_transable (VAB No Transable)
-        D[11], Z[11, 0] = float(steady_state.get("pib_dom_pot", 1.8)), 1.0
+        D[11], Z[11, 0] = float(steady_state.get("pib_dom_pot", 1.8)), phi_y_ia
+        if endog_on:
+            Z[11, 12] = 1.0
 
         return Z, D
 
