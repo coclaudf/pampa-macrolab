@@ -1553,6 +1553,135 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertIn("pib_no_transable", df_ms_all.columns)
         self.assertFalse(df_ms_all[["pib_total", "pib_agro_min", "pib_no_transable"]].isna().any().any())
 
+    def test_30_tank_3sector_industry_and_2phillips(self):
+        """Verifica el 3er modelo TANK_3S (Servicios + Industria + Primario y 2 Curvas de Phillips)."""
+        import json
+
+        self.assertIn("TANK_3S", MODEL_REGISTRY_V3)
+        m_3s = MODEL_REGISTRY_V3["TANK_3S"]
+        m_ms = MODEL_REGISTRY_V3["TANK_MS"]
+        m_ar = MODEL_REGISTRY_V3["TANK_AR"]
+
+        # 1. Dimensiones exactas (N=16, M=12, K=12)
+        self.assertEqual(m_3s.n_states, 16)
+        self.assertEqual(m_3s.n_obs, 12)
+        self.assertEqual(m_3s.n_shocks, 12)
+        for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi", "g_pot"):
+            self.assertIn(st_req, m_3s.state_names)
+        self.assertIn("eps_ind", m_3s.shock_names)
+
+        cal_path = os.path.join(ROOT_DIR, "workspace_dsge_ar", "calibrated_regime_2026.json")
+        with open(cal_path, "r", encoding="utf-8") as f:
+            cal_payload = json.load(f)
+        p_cal_tank = cal_payload["school_params"]["TANK_AR"]
+
+        # 2. Estabilidad Blanchard-Kahn/Lyapunov y 3/3 stress tests
+        for p_set in (DEFAULT_PARAMS, p_cal_tank):
+            st_3s = check_stability(m_3s, p_set)
+            self.assertEqual(st_3s["semaphore"], "🟢 ESTABLE")
+            self.assertLess(float(st_3s["spectral_radius"]), 0.85)
+            sr_3s = run_stress_tests(m_3s, p_set, STEADY_STATE_DEFAULTS, horizon=8)
+            self.assertTrue(sr_3s["all_passed"], f"Stress fail en TANK_3S: {sr_3s}")
+
+        # 3. Identidad contable exacta de 3 sectores en matriz Z (con y sin histéresis)
+        for endog_flag in (0.0, 1.0):
+            omega_prim_t = 0.24
+            omega_ind_t = 0.16
+            omega_serv_t = 1.0 - omega_prim_t - omega_ind_t
+            p_id = {
+                **p_cal_tank,
+                "omega_prim": omega_prim_t,
+                "omega_ind": omega_ind_t,
+                "phi_y_ia": 1.6,
+                "endog_trend_active": endog_flag,
+            }
+            Z, _D = m_3s.measurement_matrix(p_id, STEADY_STATE_DEFAULTS)
+            idx_tot = m_3s.obs_names.index("pib_total")
+            idx_agro = m_3s.obs_names.index("pib_agro_min")
+            idx_nt = m_3s.obs_names.index("pib_no_transable")
+            np.testing.assert_allclose(
+                omega_prim_t * Z[idx_agro, :] + (1.0 - omega_prim_t) * Z[idx_nt, :],
+                Z[idx_tot, :],
+                atol=1e-12,
+            )
+            idx_y_serv = m_3s.state_names.index("y_serv")
+            idx_y_ind = m_3s.state_names.index("y_ind")
+            idx_y_prim = m_3s.state_names.index("y_prim")
+            self.assertAlmostEqual(float(Z[idx_tot, idx_y_serv]), 1.6 * omega_serv_t, places=10)
+            self.assertAlmostEqual(float(Z[idx_tot, idx_y_ind]), 1.6 * omega_ind_t, places=10)
+            self.assertAlmostEqual(float(Z[idx_tot, idx_y_prim]), 1.6 * omega_prim_t, places=10)
+
+        # 4. Dinámica diferencial por sector y 2 Curvas de Phillips en IRFs
+        sol_3s = m_3s.solve(DEFAULT_PARAMS)
+        idx_y_serv = m_3s.state_names.index("y_serv")
+        idx_y_ind = m_3s.state_names.index("y_ind")
+        idx_y_prim = m_3s.state_names.index("y_prim")
+        idx_pi = m_3s.state_names.index("pi")
+        idx_pi_nt = m_3s.state_names.index("pi_nt")
+        idx_pi_t = m_3s.state_names.index("pi_t")
+
+        # 4a) Shock industrial puro: mueve y_ind en t=0, no afecta y_prim en t=0
+        irf_ind = compute_irf(sol_3s, m_3s.shock_index("eps_ind"), 4.0, 8)
+        self.assertGreater(float(irf_ind[0, idx_y_ind]), 3.0)
+        self.assertAlmostEqual(float(irf_ind[0, idx_y_prim]), 0.0, places=6)
+
+        # 4b) Shock monetario (+500 pb): contrae servicios e industria, deja intacto primario en t=0
+        irf_rate = compute_irf(sol_3s, m_3s.shock_index("eps_i"), 5.0, 8)
+        self.assertLess(float(irf_rate[0, idx_y_serv]), -0.1)
+        self.assertLess(float(irf_rate[0, idx_y_ind]), -0.1)
+        self.assertAlmostEqual(float(irf_rate[0, idx_y_prim]), 0.0, places=6)
+
+        # 4c) Shock cambiario (+10% TCR):
+        #     - Pass-through diferenciado: pi_t > pi_nt en impacto y ponderación exacta
+        #     - Industria: contracción en t=0 (insumos/HtM) + rebote competitivo en t=1 > y_serv[t=1]
+        irf_fx = compute_irf(sol_3s, m_3s.shock_index("eps_q"), 10.0, 8)
+        omega_cpi_t = float(DEFAULT_PARAMS.get("omega_cpi_t", 0.45))
+        self.assertGreater(float(irf_fx[0, idx_pi_t]), float(irf_fx[0, idx_pi_nt]))
+        self.assertAlmostEqual(
+            float(irf_fx[0, idx_pi]),
+            (1.0 - omega_cpi_t) * float(irf_fx[0, idx_pi_nt]) + omega_cpi_t * float(irf_fx[0, idx_pi_t]),
+            places=6,
+        )
+        self.assertLess(float(irf_fx[0, idx_y_ind]), 0.0)
+        self.assertGreater(float(irf_fx[1, idx_y_ind]), 0.0)
+        self.assertGreater(float(irf_fx[1, idx_y_ind]), float(irf_fx[1, idx_y_serv]))
+
+        # 5. Backtest histórico, Pseudo-OOS y Proyección comparativa de los 3 TANK
+        df_2426 = self.df_master[self.df_master["trimestre"] >= "2024Q1"].reset_index(drop=True)
+        bt = BacktestEngine(df_2426, STEADY_STATE_DEFAULTS, "2024Q1", "2026Q3")
+        bt_res = bt.run(
+            models=[m_3s, m_ms, m_ar],
+            base_params=p_cal_tank,
+            school_params={"TANK_3S": p_cal_tank, "TANK_MS": p_cal_tank, "TANK_AR": p_cal_tank},
+        )
+        self.assertEqual(len(bt_res["df_ranking"]), 3)
+        self.assertFalse(bt_res["df_metrics"]["U de Theil"].isna().any())
+
+        oos = bt.run_pseudo_out_of_sample(
+            models_list=[m_3s, m_ms],
+            memory_start="2024Q1",
+            cutoff_quarter="2025Q2",
+            horizon=4,
+            base_params=p_cal_tank,
+            school_params={"TANK_3S": p_cal_tank, "TANK_MS": p_cal_tank},
+        )
+        self.assertIn("TANK_3S", oos.dict_simulated_paths)
+        self.assertFalse(oos.df_metrics_oos["U de Theil OOS"].isna().any())
+
+        comp = run_comparative_forecasts(
+            models=[m_3s, m_ms, m_ar],
+            df_hist=df_2426,
+            base_params=p_cal_tank,
+            steady_state=STEADY_STATE_DEFAULTS,
+            scenario=SCENARIOS_2026Q4_2028Q4["salida_cepo"],
+            horizon=9,
+            school_params={"TANK_3S": p_cal_tank, "TANK_MS": p_cal_tank, "TANK_AR": p_cal_tank},
+        )
+        df_3s_all = comp["schools"]["TANK_3S"]["forecast"]["df_mean_all"]
+        self.assertIn("pib_agro_min", df_3s_all.columns)
+        self.assertIn("pib_no_transable", df_3s_all.columns)
+        self.assertFalse(df_3s_all[["pib_total", "pib_agro_min", "pib_no_transable"]].isna().any().any())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

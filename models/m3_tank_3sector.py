@@ -1,0 +1,447 @@
+r"""
+Escuela 3C (M3-3S): TANK-3S — Two-Agent New Keynesian 3 Sectores (Servicios + Industria + Primario)
+Desdobla la actividad en tres bloques productivos con curvas propias y Phillips sectoriales diferenciadas:
+  1. Sector No Transable Puro / Servicios y Construcción (y_serv, 63% VAB):
+     gobernado por salario real HtM, tasa real ex-ante hump-shaped, política fiscal y hoja de balance.
+  2. Sector Transable Industrial / Manufacturero (y_ind, 15% VAB):
+     compite con importaciones; altamente sensible al nivel rezagado del TCR real (sustitución importadora),
+     derrame de demanda doméstica (y_serv) y financiamiento de capital de trabajo (r_real).
+  3. Sector Transable Primario Agro / Energía / Minería (y_prim, 22% VAB):
+     tomador de precios internacionales, gobernado por TdI, TCR rezagado y oferta sectorial (eps_agro).
+
+Además desdobla la inflación en Curva de Phillips No Transable (pi_nt, mayor rigidez e indexación salarial,
+bajo pass-through directo) y Curva de Phillips Transable (pi_t, menor rigidez y alto pass-through cambiario),
+agregadas en la inflación total (pi).
+"""
+
+from typing import Dict, Tuple
+import numpy as np
+from core.base_model import BaseDSGEModel
+
+TANK_3S_STATES = [
+    "y_serv", "w_real", "brecha", "pi", "q_gap",
+    "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext",
+    "y_prim", "g_pot", "y_ind", "pi_nt", "pi_t",
+]
+TANK_3S_STATE_LABELS = {
+    "y_serv": "Brecha Producto Servicios / No Transable Puro (63% VAB, %)",
+    "w_real": "Brecha de Salario Real con Histéresis (%)",
+    "brecha": "Brecha Financiera CCL vs Oficial (pp)",
+    "pi": "Brecha Inflación Total (%)",
+    "q_gap": "Brecha TCR Oficial (%)",
+    "res_var": "Flujo de Reservas Netas RIN (USD MM)",
+    "i_nom": "Brecha Tasa BCRA (% TNA)",
+    "r_real": "Brecha Tasa Real Ex-Ante (%)",
+    "embi": "Brecha Prima EMBI (100 pb)",
+    "fisc": "Impulso Fiscal Primario (% PIB)",
+    "tot_ext": "Brecha Términos de Intercambio (%)",
+    "y_prim": "Brecha Producto Primario Agro/Energía/Minería (22% VAB, %)",
+    "g_pot": "Tendencia Potencial Endógena (Histéresis %)",
+    "y_ind": "Brecha Producto Industrial / Manufacturero (15% VAB, %)",
+    "pi_nt": "Inflación No Transable / Servicios (%)",
+    "pi_t": "Inflación Transable / Bienes (%)",
+}
+TANK_3S_OBS = [
+    "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
+    "reservas_netas_var", "tasa_bcra", "embi", "fisc_primario", "tot",
+    "pib_agro_min", "pib_no_transable",
+]
+TANK_3S_SHOCKS = [
+    "eps_y", "eps_w", "eps_b", "eps_pi", "eps_q",
+    "eps_res", "eps_i", "eps_embi", "eps_fisc", "eps_tot", "eps_agro", "eps_ind",
+]
+TANK_3S_SHOCK_LABELS = {
+    "eps_y": "Shock Demanda Interna Servicios / No Transable (%)",
+    "eps_w": "Shock Salarial Paritario / Costo Laboral (%)",
+    "eps_b": "Shock Brecha Cambiaria CCL (pp)",
+    "eps_pi": "Shock Costos / Puja Inflacionaria (pp)",
+    "eps_q": "Shock Cambiario / Devaluación Oficial (%)",
+    "eps_res": "Shock Cuenta Financiera / Reservas (USD MM)",
+    "eps_i": "Shock Tasa Política Monetaria BCRA (pp)",
+    "eps_embi": "Shock Prima Riesgo Soberano EMBI (100 pb)",
+    "eps_fisc": "Shock Impulso Fiscal Primario (% PIB)",
+    "eps_tot": "Shock Términos de Intercambio (%)",
+    "eps_agro": "Shock Oferta Agro / Energía / Minería (%)",
+    "eps_ind": "Shock Oferta / Competitividad Industrial (%)",
+}
+
+
+class TANK3SectorArgentinaModel(BaseDSGEModel):
+    def __init__(self):
+        super().__init__(
+            code="TANK_3S",
+            school_id="M3_TANK_3S",
+            short_name="3C. TANK-3S (Servicios + Industria + Primario)",
+            name="TANK-3S 3 Sectores (Servicios 63% + Industria 15% + Primario 22% y Phillips T/NT)",
+            description=(
+                "Extiende TANK-2S separando la Industria Manufacturera (15% VAB, sensible al TCR y sustitución importadora) "
+                "de Servicios No Transables puros (63% VAB) y Sector Primario (22% VAB), con Curvas de Phillips "
+                "diferenciadas para bienes transables y servicios no transables."
+            ),
+            color="#7c3aed",
+            state_names=TANK_3S_STATES,
+            state_labels=TANK_3S_STATE_LABELS,
+            obs_names=TANK_3S_OBS,
+            shock_names=TANK_3S_SHOCKS,
+            shock_labels=TANK_3S_SHOCK_LABELS,
+        )
+
+    def build_structural_matrices(
+        self, p: Dict[str, float]
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        p = self.get_params(p)
+        n, k = self.n_states, self.n_shocks
+        F = np.zeros((n, n))
+        G = np.zeros((n, n))
+        H = np.zeros((n, n))
+        M = np.zeros((n, k))
+
+        # ----------------------------------------------------------------------
+        # Participaciones sectoriales VAB (Servicios + Industria + Primario = 1)
+        # ----------------------------------------------------------------------
+        omega_prim = float(np.clip(p.get("omega_prim", 0.22), 0.10, 0.35))
+        omega_ind = float(np.clip(p.get("omega_ind", 0.15), 0.08, 0.25))
+        omega_serv = float(max(1.0 - omega_prim - omega_ind, 0.40))
+        # Renormalizar por seguridad numérica
+        w_sum = omega_serv + omega_ind + omega_prim
+        omega_serv /= w_sum
+        omega_ind /= w_sum
+        omega_prim /= w_sum
+
+        omega_cpi_t = float(np.clip(p.get("omega_cpi_t", 0.45), 0.30, 0.60))
+        omega_cpi_nt = 1.0 - omega_cpi_t
+
+        # ----------------------------------------------------------------------
+        # Parámetros microfundamentados Calvo (1983) - Galí & Gertler (1999)
+        # ----------------------------------------------------------------------
+        theta_calvo = float(np.clip(p.get("theta_calvo", 0.45), 0.30, 0.65))
+        omega_index = float(np.clip(p.get("omega_index", 0.55), 0.40, 0.75))
+        beta_disc = float(np.clip(p.get("beta_disc", 0.98), 0.90, 0.99))
+
+        den_cg = theta_calvo + omega_index * (1.0 - theta_calvo * (1.0 - beta_disc))
+        gamma_b_raw = omega_index / den_cg
+        gamma_f_raw = (beta_disc * theta_calvo) / den_cg
+        kappa_mc = ((1.0 - theta_calvo) * (1.0 - omega_index) * (1.0 - beta_disc * theta_calvo)) / den_cg
+
+        gamma_b = float(np.clip(0.44 + 0.48 * (gamma_b_raw - 0.45) + 0.06 * (p.get("beta_lag", 0.52) - 0.52), 0.43, 0.70))
+        gamma_f = float(np.clip(0.24 * gamma_f_raw * (p.get("beta_lead", 0.42) / 0.42), 0.04, 0.22))
+
+        alpha_imp = float(p.get("alpha_imp", 0.40))
+        alpha_w = float(np.clip(p.get("alpha_w", 0.28), 0.15, 0.50))
+        gamma_costo = float(np.clip(0.65 * p.get("kappa_q", 0.26), 0.10, 0.65))
+
+        kappa_y = float(np.clip(0.11 * p.get("kappa_y", 0.22), 0.018, 0.060))
+        kappa_w = 0.04 * kappa_mc * alpha_w
+        kappa_e = kappa_mc * alpha_imp + gamma_costo
+
+        # ----------------------------------------------------------------------
+        # Parámetros TANK, BoP, Industria y Política Monetaria
+        # ----------------------------------------------------------------------
+        lam = float(np.clip(p.get("lambda_htm", 0.45), 0.35, 0.55))
+        rho_w = float(np.clip(0.74 * p.get("rho_w", 0.70), 0.38, 0.56))
+        phi_e = float(np.clip(p.get("theta_w_q", 0.45), 0.30, 0.65))
+        phi_y = float(np.clip(p.get("gamma_w_y", 0.20), 0.04, 0.28))
+        rho_b = float(np.clip(p.get("rho_b", 0.62), 0.30, 0.68))
+        beta_ccl = float(np.clip(p.get("beta_ccl", 0.75), 0.50, 0.95))
+        ccl_scale = beta_ccl / 0.75
+
+        elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
+        s_m_bop = 0.20 * elas_imp
+        theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
+        eta_ind_q = float(np.clip(p.get("eta_ind_q", 0.38), 0.10, 0.75))
+        chi_j = 0.45 * float(np.clip(p.get("chi_costo", p.get("chi_j_bop", 0.048)), 0.020, 0.100))
+        theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
+        aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, 0.15))
+
+        rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
+        phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
+        rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
+        rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
+        rho_ext_eff = float(np.clip(1.08 * p["rho_ext"], 0.25, 0.82))
+
+        # ----------------------------------------------------------------------
+        # Ec 0: Curva IS Servicios / No Transable Puro (y_serv, 63% VAB)
+        # Gobernada por salario real HtM, tasa real hump-shaped, fiscal y hoja de balance en t=0.
+        # ----------------------------------------------------------------------
+        ay_lead_t = float(np.clip(0.70 * (1.0 - lam) * p["alpha_y_lead"], 0.06, 0.18))
+        ay_lag_t = float(np.clip(0.88 * p["alpha_y_lag"] + 0.16 * lam, 0.40, 0.60))
+        hump_share = float(np.clip(p.get("hump_lag_share", 0.45), 0.0, 0.85))
+        w_is_coef = 0.26 * lam * (alpha_w / 0.28)
+        r_is_coef = 0.72 * float(np.clip(p["alpha_r"], 0.08, 0.35))
+
+        G[0, 0] = 1.0
+        F[0, 0] = -ay_lead_t
+        H[0, 0] = -ay_lag_t
+        G[0, 1] = -(1.0 - hump_share) * w_is_coef
+        H[0, 1] = -hump_share * w_is_coef
+        G[0, 7] = (1.0 - hump_share) * r_is_coef
+        H[0, 7] = hump_share * r_is_coef
+        G[0, 2] = 0.01 * (1.0 - lam)
+        G[0, 4] = -aq_drag
+        H[0, 4] = 0.32 * aq_drag
+        G[0, 9] = -(1.0 + 0.45 * lam) * float(np.clip(p["alpha_fisc"], 0.12, 0.40))
+        M[0, 0] = -1.0  # eps_y (demanda servicios / no transable puro)
+
+        # ----------------------------------------------------------------------
+        # Ec 1: Salario Real (w_real) con Inercia Contractual e Histéresis
+        # Responde a la demanda laboral agregada de los 3 sectores.
+        # ----------------------------------------------------------------------
+        G[1, 1] = 1.0
+        H[1, 1] = -rho_w
+        G[1, 4] = phi_e
+        H[1, 4] = -0.24 * phi_e
+        G[1, 0] = -0.45 * phi_y * omega_serv
+        G[1, 13] = -0.45 * phi_y * omega_ind
+        G[1, 11] = -0.45 * phi_y * omega_prim
+        G[1, 7] = 0.32
+        G[1, 3], H[1, 3] = 0.04, -0.04
+        M[1, 1] = -1.0  # eps_w
+
+        # ----------------------------------------------------------------------
+        # Ec 2: Brecha Financiera CCL vs Oficial
+        # ----------------------------------------------------------------------
+        G[2, 2] = 1.0
+        H[2, 2] = -0.68 * rho_b
+        F[2, 2] = -0.10
+        G[2, 7] = 0.48 * ccl_scale
+        G[2, 8] = -0.65 * ccl_scale
+        G[2, 4] = 0.14 * ccl_scale
+        G[2, 9] = -0.22 * ccl_scale
+        M[2, 2] = -1.0  # eps_b
+
+        # ----------------------------------------------------------------------
+        # Ec 3: Identidad Inflación Total CPI (pi = (1 - omega_cpi_t)*pi_nt + omega_cpi_t*pi_t)
+        # ----------------------------------------------------------------------
+        G[3, 3] = 1.0
+        G[3, 14] = -omega_cpi_nt
+        G[3, 15] = -omega_cpi_t
+
+        # ----------------------------------------------------------------------
+        # Ec 4: UIP Oficial Administrada
+        # ----------------------------------------------------------------------
+        gq_eff = float(np.clip(0.38 * p["gamma_q_lead"], 0.19, 0.25))
+        grd = float(np.clip(p["gamma_r_diff"], 0.12, 0.45))
+        G[4, 4] = 1.0
+        F[4, 4] = -0.842 * gq_eff
+        H[4, 4] = -0.842 * (1.0 - gq_eff)
+        G[4, 7] = 0.08 * grd
+        G[4, 8] = -0.32 * grd
+        G[4, 2] = -0.004
+        M[4, 4] = -1.0  # eps_q
+
+        # ----------------------------------------------------------------------
+        # Ec 5: Sector Externo, Balanza Comercial y Cierre BoP con Curva J
+        # ----------------------------------------------------------------------
+        G[5, 5] = 1.0
+        H[5, 5] = -0.32
+        G[5, 0] = s_m_bop * omega_serv
+        G[5, 13] = s_m_bop * omega_ind * 1.15  # industria más intensiva en insumos importados
+        G[5, 11] = s_m_bop * omega_prim - 0.12
+        G[5, 4] = chi_j
+        H[5, 4] = -(chi_j + theta_x)
+        G[5, 1] = 0.04
+        G[5, 10] = -0.18
+        G[5, 8] = 0.12
+        G[5, 9] = 0.42
+        M[5, 5] = -1.0  # eps_res
+
+        # ----------------------------------------------------------------------
+        # Ec 6: Regla de Taylor BCRA (responde al PIB agregado de los 3 sectores)
+        # ----------------------------------------------------------------------
+        phi_y_eff = 0.008 * float(np.clip(p["phi_y"], 0.02, 0.60))
+        G[6, 6], H[6, 6] = 1.0, -rho_i_eff
+        F[6, 3] = -(1.0 - rho_i_eff) * phi_pi_eff
+        G[6, 0] = -(1.0 - rho_i_eff) * phi_y_eff * omega_serv
+        G[6, 13] = -(1.0 - rho_i_eff) * phi_y_eff * omega_ind
+        G[6, 11] = -(1.0 - rho_i_eff) * phi_y_eff * omega_prim
+        G[6, 4] = -(1.0 - rho_i_eff) * (0.005 * float(np.clip(p["phi_q"], 0.02, 0.60)))
+        M[6, 6] = -1.0  # eps_i
+
+        # ----------------------------------------------------------------------
+        # Ec 7: Ecuación de Fisher
+        # ----------------------------------------------------------------------
+        G[7, 7], G[7, 6], F[7, 3] = 1.0, -1.0, 1.0
+
+        # ----------------------------------------------------------------------
+        # Ec 8: Prima de Riesgo Soberano EMBI
+        # ----------------------------------------------------------------------
+        G[8, 8], H[8, 8] = 1.0, -rho_embi_eff
+        G[8, 9] = -0.14 * float(np.clip(p["eta_fisc_embi"], 0.05, 0.80))
+        G[8, 10] = p["eta_ext_embi"]
+        G[8, 5] = 0.015
+        M[8, 7] = -1.0  # eps_embi
+
+        # ----------------------------------------------------------------------
+        # Ec 9: Restricción Fiscal + Cuasifiscal Consolidada
+        # ----------------------------------------------------------------------
+        tau_a = 0.001 * p["tau_auto"]
+        G[9, 9], H[9, 9] = 1.0, -rho_fisc_eff
+        G[9, 0] = tau_a * omega_serv
+        G[9, 13] = tau_a * omega_ind
+        G[9, 11] = tau_a * omega_prim
+        H[9, 6] = -0.005 * theta_qf
+        H[9, 3] = 0.005 * theta_qf
+        M[9, 8] = -1.0  # eps_fisc
+
+        # ----------------------------------------------------------------------
+        # Ec 10: Términos de Intercambio
+        # ----------------------------------------------------------------------
+        G[10, 10], H[10, 10] = 1.0, -rho_ext_eff
+        M[10, 9] = -1.0  # eps_tot
+
+        # ----------------------------------------------------------------------
+        # Ec 11: Sector Transable Primario Agro / Energía / Minería (y_prim, 22% VAB)
+        # ----------------------------------------------------------------------
+        rho_prim = 0.65
+        theta_tot_prim = float(np.clip(p.get("theta_tot_prim", 0.35), 0.10, 0.65))
+        G[11, 11] = 1.0
+        H[11, 11] = -rho_prim
+        G[11, 10] = -theta_tot_prim
+        H[11, 4] = -0.14  # estímulo exportador rezagado del TCR real
+        M[11, 10] = -1.0  # eps_agro
+
+        # ----------------------------------------------------------------------
+        # Ec 12: Tendencia Potencial Endógena / Histéresis (g_pot)
+        # ----------------------------------------------------------------------
+        endog_on = float(p.get("endog_trend_active", 0.0)) > 0.5
+        rho_g = float(np.clip(p.get("rho_g_pot", 0.86), 0.55, 0.89))
+        eta_scar = float(np.clip(p.get("eta_scarring", 0.25), 0.0, 0.45))
+        G[12, 12] = 1.0
+        if endog_on:
+            H[12, 12] = -rho_g
+            H[12, 0] = -eta_scar * (omega_serv / (omega_serv + omega_ind))
+            H[12, 13] = -eta_scar * (omega_ind / (omega_serv + omega_ind))
+            M[12, 0] = -0.25 * eta_scar
+        else:
+            H[12, 12] = -0.50
+
+        # ----------------------------------------------------------------------
+        # Ec 13: Curva Sectorial Industria Manufacturera (y_ind, 15% VAB)
+        # Competidora de importaciones: fuerte canal de competitividad rezagada (eta_ind_q),
+        # derrame de demanda doméstica (y_serv), capital de trabajo (r_real) y hoja de balance t=0.
+        # ----------------------------------------------------------------------
+        rho_ind = 0.52
+        G[13, 13] = 1.0
+        H[13, 13] = -rho_ind
+        G[13, 0] = -0.28  # arrastre de demanda interna de servicios/mercado interno
+        G[13, 1] = -0.14 * lam * (alpha_w / 0.28)  # demanda HtM de bienes industriales
+        H[13, 1] = 0.06  # costo salarial real rezagado sobre competitividad industrial
+        G[13, 7] = 0.55 * r_is_coef  # financiamiento de capital de trabajo
+        G[13, 4] = -0.50 * aq_drag  # impacto hoja de balance en t=0
+        H[13, 4] = -eta_ind_q  # sustitución importadora / competitividad real en t-1
+        M[13, 11] = -1.0  # eps_ind
+
+        # ----------------------------------------------------------------------
+        # Ec 14: Curva de Phillips No Transable / Servicios (pi_nt)
+        # Mayor rigidez / indexación salarial, menor pass-through cambiario directo.
+        # ----------------------------------------------------------------------
+        gamma_b_nt = float(np.clip(1.06 * gamma_b, 0.45, 0.74))
+        gamma_f_nt = float(np.clip(0.90 * gamma_f, 0.04, 0.22))
+        kb_scale = float(np.clip(p.get("kappa_b", 0.18) / 0.18, 0.2, 2.5))
+        kappa_e_nt = 0.42 * kappa_e
+
+        G[14, 14] = 1.0
+        F[14, 14] = -gamma_f_nt
+        H[14, 14] = -gamma_b_nt
+        G[14, 0] = -1.15 * kappa_y
+        G[14, 1] = -1.35 * kappa_w
+        H[14, 1] = 0.10 * alpha_w
+        G[14, 4] = -1.00 * kappa_e_nt
+        H[14, 4] = 0.35 * kappa_e_nt
+        G[14, 2] = -0.008 * kb_scale
+        M[14, 3] = -1.0  # eps_pi (simétrico para preservar escala unitaria en pi)
+
+        # ----------------------------------------------------------------------
+        # Ec 15: Curva de Phillips Transable / Bienes (pi_t)
+        # Menor rigidez, alto pass-through cambiario directo y sensibilidad a brecha CCL.
+        # ----------------------------------------------------------------------
+        gamma_b_t = float(np.clip(0.88 * gamma_b, 0.36, 0.64))
+        gamma_f_t = float(np.clip(1.12 * gamma_f, 0.05, 0.25))
+        kappa_e_t = 1.70 * kappa_e
+
+        G[15, 15] = 1.0
+        F[15, 15] = -gamma_f_t
+        H[15, 15] = -gamma_b_t
+        G[15, 13] = -0.85 * kappa_y
+        G[15, 11] = -0.45 * kappa_y
+        G[15, 1] = -0.60 * kappa_w
+        H[15, 1] = 0.05 * alpha_w
+        G[15, 4] = -1.00 * kappa_e_t
+        H[15, 4] = 0.35 * kappa_e_t
+        G[15, 2] = -0.022 * kb_scale
+        M[15, 3] = -1.0  # eps_pi
+
+        Sigma_eps = np.diag([
+            p["sig_y"] ** 2,
+            p["sig_w"] ** 2,
+            p["sig_b"] ** 2,
+            p["sig_pi"] ** 2,
+            p["sig_q"] ** 2,
+            p["sig_res"] ** 2,
+            p["sig_i"] ** 2,
+            p["sig_embi"] ** 2,
+            p["sig_fisc"] ** 2,
+            p["sig_tot"] ** 2,
+            p.get("sig_agro", 2.8) ** 2,
+            p.get("sig_ind", 2.2) ** 2,
+        ])
+        return F, G, H, M, Sigma_eps
+
+    def measurement_matrix(
+        self, p: Dict[str, float], steady_state: Dict[str, float]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        Z = np.zeros((self.n_obs, self.n_states))
+        D = np.zeros(self.n_obs)
+
+        omega_prim = float(np.clip(p.get("omega_prim", 0.22), 0.10, 0.35))
+        omega_ind = float(np.clip(p.get("omega_ind", 0.15), 0.08, 0.25))
+        omega_serv = float(max(1.0 - omega_prim - omega_ind, 0.40))
+        w_sum = omega_serv + omega_ind + omega_prim
+        omega_serv /= w_sum
+        omega_ind /= w_sum
+        omega_prim /= w_sum
+        w_non_prim = max(omega_serv + omega_ind, 1e-6)
+
+        phi_y_ia = float(p.get("phi_y_ia", 1.0))
+        endog_on = float(p.get("endog_trend_active", 0.0)) > 0.5
+
+        # 0: pib_total = pib_pot + phi_y_ia * (omega_serv*y_serv + omega_ind*y_ind + omega_prim*y_prim) + g_pot
+        D[0] = float(steady_state["pib_pot_growth"])
+        Z[0, 0] = phi_y_ia * omega_serv
+        Z[0, 13] = phi_y_ia * omega_ind
+        Z[0, 11] = phi_y_ia * omega_prim
+        if endog_on:
+            Z[0, 12] = 1.0
+        # 1: salario_real
+        D[1], Z[1, 1] = float(steady_state["salario_real_eq"]), 1.0
+        # 2: brecha_ccl
+        D[2], Z[2, 2] = float(steady_state["brecha_eq"]), 1.0
+        # 3: ipc_total
+        D[3], Z[3, 3] = float(steady_state["pi_meta"]), 1.0
+        # 4: tcr
+        D[4], Z[4, 4] = float(steady_state["tcr_eq"]), float(steady_state["tcr_eq"]) / 100.0
+        # 5: reservas_netas_var
+        D[5], Z[5, 5] = float(steady_state["reservas_var_eq"]), 1.0
+        # 6: tasa_bcra
+        D[6], Z[6, 6] = float(steady_state["r_neutral"] + steady_state["pi_meta"]), 1.0
+        # 7: embi
+        D[7], Z[7, 8] = float(steady_state["embi_eq"]), 100.0
+        # 8: fisc_primario
+        D[8], Z[8, 9] = float(steady_state["superavit_eq"]), -1.0
+        # 9: tot
+        D[9], Z[9, 10] = float(steady_state["tot_eq"]), float(steady_state["tot_eq"]) / 100.0
+        # 10: pib_agro_min (VAB Transable Primario 22%)
+        D[10], Z[10, 11] = float(steady_state.get("pib_prim_pot", 3.6)), phi_y_ia
+        if endog_on:
+            Z[10, 12] = 1.0
+        # 11: pib_no_transable (VAB No Primario 78% = Servicios 63% + Industria 15%)
+        D[11] = float(steady_state.get("pib_dom_pot", 1.8))
+        Z[11, 0] = phi_y_ia * (omega_serv / w_non_prim)
+        Z[11, 13] = phi_y_ia * (omega_ind / w_non_prim)
+        if endog_on:
+            Z[11, 12] = 1.0
+
+        return Z, D
+
+
+M3TANK3SectorModel = TANK3SectorArgentinaModel

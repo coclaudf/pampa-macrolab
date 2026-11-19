@@ -475,9 +475,9 @@ def _rebase_state_vector(
             z_out[idx] += float(ss_from["pib_pot_growth"] - ss_to["pib_pot_growth"])
         elif st_name == "y_prim":
             z_out[idx] += float(ss_from["pib_prim_pot"] - ss_to["pib_prim_pot"])
-        elif st_name == "y_dom":
+        elif st_name in ("y_dom", "y_serv", "y_ind"):
             z_out[idx] += float(ss_from["pib_dom_pot"] - ss_to["pib_dom_pot"])
-        elif st_name in ("pi", "pi_core"):
+        elif st_name in ("pi", "pi_core", "pi_nt", "pi_t"):
             z_out[idx] += float(ss_from["pi_meta"] - ss_to["pi_meta"])
         elif st_name == "pi_reg":
             z_out[idx] += float(ss_from["pi_reg_eq"] - ss_to["pi_reg_eq"])

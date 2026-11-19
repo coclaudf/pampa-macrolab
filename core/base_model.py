@@ -174,6 +174,14 @@ class BaseDSGEModel:
             d = float(ss["pib_pot_growth"])
             if "y_gap" in s_idx:
                 row[s_idx["y_gap"]] = float(p.get("phi_y_ia", 1.0))
+            elif "y_serv" in s_idx and "y_ind" in s_idx and "y_prim" in s_idx:
+                phi_y = float(p.get("phi_y_ia", 1.0))
+                omega_i = float(np.clip(p.get("omega_ind", 0.15), 0.08, 0.25))
+                omega_s = max(1.0 - omega - omega_i, 0.40)
+                w_tot = omega_s + omega_i + omega
+                row[s_idx["y_serv"]] = phi_y * (omega_s / w_tot)
+                row[s_idx["y_ind"]] = phi_y * (omega_i / w_tot)
+                row[s_idx["y_prim"]] = phi_y * (omega / w_tot)
             elif "y_dom" in s_idx and "y_prim" in s_idx:
                 phi_y = float(p.get("phi_y_ia", 1.0))
                 row[s_idx["y_dom"]] = phi_y * (1.0 - omega)
@@ -193,7 +201,13 @@ class BaseDSGEModel:
                     row[s_idx["y_gap"]] = 0.22
         elif obs_col == "pib_no_transable":
             d = float(ss["pib_dom_pot"])
-            if "y_dom" in s_idx:
+            if "y_serv" in s_idx and "y_ind" in s_idx:
+                omega_i = float(np.clip(p.get("omega_ind", 0.15), 0.08, 0.25))
+                omega_s = max(1.0 - omega - omega_i, 0.40)
+                w_np = max(omega_s + omega_i, 1e-6)
+                row[s_idx["y_serv"]] = omega_s / w_np
+                row[s_idx["y_ind"]] = omega_i / w_np
+            elif "y_dom" in s_idx:
                 row[s_idx["y_dom"]] = 1.0
             elif "y_gap" in s_idx:
                 row[s_idx["y_gap"]] = 1.0 / max(1.0 - omega, 0.5)

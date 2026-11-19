@@ -79,8 +79,8 @@ from data import (
 import io
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
 
-# Modelos activos: TANK-2S Multisectorial (default) + SOE-TANK (1 sector)
-ACTIVE_MODELS_LIST = [MODEL_REGISTRY_V3["TANK_MS"], MODEL_REGISTRY_V3["TANK_AR"]]
+# Modelos activos: TANK-2S Multisectorial (default) + TANK-3S (3 Sectores + 2 Phillips) + SOE-TANK (1 sector)
+ACTIVE_MODELS_LIST = [MODEL_REGISTRY_V3["TANK_MS"], MODEL_REGISTRY_V3["TANK_3S"], MODEL_REGISTRY_V3["TANK_AR"]]
 from scripts.calibrate_models import calibrate_all_schools
 from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
@@ -212,7 +212,11 @@ def _load_initial_regime_defaults() -> Tuple[Dict[str, float], Dict[str, Dict[st
                         school_p[m_code] = _sanitize_single_param_dict(
                             cal["school_params"][m_code], paradigm=m_obj.paradigm
                         )
-                    elif m_code == "TANK_MS" and isinstance(cal["school_params"].get("TANK_AR"), dict):
+                    elif m_code in ("TANK_MS", "TANK_3S") and isinstance(cal["school_params"].get("TANK_MS"), dict):
+                        school_p[m_code] = _sanitize_single_param_dict(
+                            cal["school_params"]["TANK_MS"], paradigm=m_obj.paradigm
+                        )
+                    elif m_code in ("TANK_MS", "TANK_3S") and isinstance(cal["school_params"].get("TANK_AR"), dict):
                         school_p[m_code] = _sanitize_single_param_dict(
                             cal["school_params"]["TANK_AR"], paradigm=m_obj.paradigm
                         )
@@ -236,7 +240,9 @@ def sync_models_in_memory() -> None:
     for m_code, m_obj in MODEL_REGISTRY_V3.items():
         if m_code in ("CRAWL_CEPO", "FTPL_AR") and m_code not in sp_map and "QPM_AR" in sp_map:
             eff = _sanitize_single_param_dict(sp_map["QPM_AR"], paradigm=m_obj.paradigm)
-        elif m_code == "TANK_MS" and m_code not in sp_map and "TANK_AR" in sp_map:
+        elif m_code == "TANK_3S" and m_code not in sp_map and "TANK_MS" in sp_map:
+            eff = _sanitize_single_param_dict(sp_map["TANK_MS"], paradigm=m_obj.paradigm)
+        elif m_code in ("TANK_MS", "TANK_3S") and m_code not in sp_map and "TANK_AR" in sp_map:
             eff = _sanitize_single_param_dict(sp_map["TANK_AR"], paradigm=m_obj.paradigm)
         else:
             eff = _sanitize_single_param_dict(sp_map.get(m_code, base_p), paradigm=m_obj.paradigm)
@@ -483,7 +489,7 @@ def init_v3_state() -> None:
                 saved = json.load(f)
             st.session_state["selected_schools"] = [
                 c for c in saved.get("selected_schools", default_school_codes)
-                if c in ("TANK_MS", "TANK_AR")
+                if c in ("TANK_MS", "TANK_3S", "TANK_AR")
             ] or default_school_codes
             st.session_state["active_scenario"] = (
                 saved.get("active_scenario", "salida_cepo")
@@ -503,7 +509,9 @@ def init_v3_state() -> None:
             for m_code, m_obj in MODEL_REGISTRY_V3.items():
                 if isinstance(raw_sp, dict) and isinstance(raw_sp.get(m_code), dict):
                     src_p = raw_sp[m_code]
-                elif m_code == "TANK_MS" and isinstance(raw_sp, dict) and isinstance(raw_sp.get("TANK_AR"), dict):
+                elif m_code == "TANK_3S" and isinstance(raw_sp, dict) and isinstance(raw_sp.get("TANK_MS"), dict):
+                    src_p = raw_sp["TANK_MS"]
+                elif m_code in ("TANK_MS", "TANK_3S") and isinstance(raw_sp, dict) and isinstance(raw_sp.get("TANK_AR"), dict):
                     src_p = raw_sp["TANK_AR"]
                 else:
                     src_p = clean_p
@@ -619,7 +627,11 @@ def apply_uploaded_calibration_json(parsed: Dict[str, Any]) -> None:
                 st.session_state["school_params"][m_code] = _sanitize_single_param_dict(
                     sp_in[m_code], m_obj.paradigm
                 )
-            elif m_code == "TANK_MS" and isinstance(sp_in.get("TANK_AR"), dict):
+            elif m_code == "TANK_3S" and isinstance(sp_in.get("TANK_MS"), dict):
+                st.session_state["school_params"][m_code] = _sanitize_single_param_dict(
+                    sp_in["TANK_MS"], m_obj.paradigm
+                )
+            elif m_code in ("TANK_MS", "TANK_3S") and isinstance(sp_in.get("TANK_AR"), dict):
                 st.session_state["school_params"][m_code] = _sanitize_single_param_dict(
                     sp_in["TANK_AR"], m_obj.paradigm
                 )
@@ -821,13 +833,17 @@ with st.sidebar:
     st.markdown("### 🏛️ Selector de Modelo Activo")
     _model_mode_options = [
         "🎯 TANK-2S Multisectorial (`TANK_MS` — Transable + No Transable)",
+        "🏭 TANK-3S 3 Sectores (`TANK_3S` — Primario + Industria + Servicios)",
         "👤 SOE-TANK (`TANK_AR` — PIB Agregado 1 Sector)",
-        "⚖️ Comparar Ambos (`TANK_MS` vs `TANK_AR`)",
+        "⚖️ Comparar `TANK_3S` vs `TANK_MS`",
+        "⚖️ Comparar los 3 TANK (`TANK_3S` + `TANK_MS` + `TANK_AR`)",
     ]
     _mode_to_codes = {
         _model_mode_options[0]: ["TANK_MS"],
-        _model_mode_options[1]: ["TANK_AR"],
-        _model_mode_options[2]: ["TANK_MS", "TANK_AR"],
+        _model_mode_options[1]: ["TANK_3S"],
+        _model_mode_options[2]: ["TANK_AR"],
+        _model_mode_options[3]: ["TANK_3S", "TANK_MS"],
+        _model_mode_options[4]: ["TANK_3S", "TANK_MS", "TANK_AR"],
     }
     if st.session_state.pop("_reset_sidebar_model_mode", False):
         st.session_state["sidebar_model_mode"] = _model_mode_options[0]
@@ -836,10 +852,14 @@ with st.sidebar:
         or st.session_state["sidebar_model_mode"] not in _model_mode_options
     ):
         _cur_sel_list = st.session_state.get("selected_schools", ["TANK_MS"])
-        if set(_cur_sel_list) == {"TANK_MS", "TANK_AR"}:
-            st.session_state["sidebar_model_mode"] = _model_mode_options[2]
-        elif _cur_sel_list == ["TANK_AR"]:
+        if len(_cur_sel_list) >= 3 or set(_cur_sel_list) == {"TANK_MS", "TANK_AR"}:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[4]
+        elif set(_cur_sel_list) == {"TANK_3S", "TANK_MS"}:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[3]
+        elif _cur_sel_list == ["TANK_3S"]:
             st.session_state["sidebar_model_mode"] = _model_mode_options[1]
+        elif _cur_sel_list == ["TANK_AR"]:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[2]
         else:
             st.session_state["sidebar_model_mode"] = _model_mode_options[0]
 
@@ -848,8 +868,8 @@ with st.sidebar:
         options=_model_mode_options,
         key="sidebar_model_mode",
         help=(
-            "Elegí operar con TANK-2S Multisectorial solo (default, evolución de TANK_AR con VAB Transable y No Transable), "
-            "volver a SOE-TANK solo, o comparar ambos modelos en paralelo."
+            "Elegí operar con TANK-2S Multisectorial solo (default), probar el nuevo TANK-3S (con Industria separada y 2 Curvas de Phillips), "
+            "volver a SOE-TANK solo, o comparar los modelos en paralelo."
         ),
     )
     selected_codes = _mode_to_codes[chosen_model_mode]
@@ -859,10 +879,13 @@ with st.sidebar:
 
     if selected_codes == ["TANK_MS"]:
         st.info("🎯 **TANK-2S Multisectorial (`TANK_MS`)**\n\nEvolución de `TANK_AR` con VAB Transable (22%) + No Transable HtM (78%). Calibración y pruebas individuales activas.")
+    elif selected_codes == ["TANK_3S"]:
+        st.info("🏭 **TANK-3S 3 Sectores (`TANK_3S`)**\n\nSepara **Servicios Puros (63%)**, **Industria Manufacturera (15%)** y **Primario Exportador (22%)**, con **2 Curvas de Phillips diferenciadas** (Transable vs. No Transable).")
     elif selected_codes == ["TANK_AR"]:
-        st.info("👤 **SOE-TANK (`TANK_AR`)**\n\nModelo de PIB agregado (1 sector) seleccionado. Alterná a `TANK_MS` o compará ambos arriba.")
+        st.info("👤 **SOE-TANK (`TANK_AR`)**\n\nModelo de PIB agregado (1 sector) seleccionado. Alterná a `TANK_MS`, `TANK_3S` o compará en paralelo arriba.")
     else:
-        st.info("⚖️ **Modo Comparativo (`TANK_MS` vs `TANK_AR`)**\n\nAmbos modelos corren en paralelo en Proyecciones, IRFs, Sandbox, Backtesting, OOS Lab y Torneo BMA.")
+        _comp_lbl = " vs ".join(f"`{c}`" for c in selected_codes)
+        st.info(f"⚖️ **Modo Comparativo ({_comp_lbl})**\n\nLos modelos corren en paralelo en Proyecciones, IRFs, Sandbox, Backtesting, OOS Lab y Torneo BMA.")
 
     st.divider()
     st.markdown("### 🔭 Escenario Prospectivo")
@@ -924,7 +947,7 @@ with st.sidebar:
             "y se filtra en Kalman en todas las pestañas."
         ),
     )
-    for _tc in ("TANK_AR", "TANK_MS"):
+    for _tc in ("TANK_AR", "TANK_MS", "TANK_3S"):
         if _tc in st.session_state.get("school_params", {}):
             st.session_state["school_params"][_tc]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
     if "params" in st.session_state:
@@ -1277,10 +1300,14 @@ if cons_df is not None and len(cons_df) >= 1:
     kpi_prefix = (
         "TANK-2S"
         if active_codes == ("TANK_MS",)
-        else ("SOE-TANK" if active_codes == ("TANK_AR",) else "Consenso")
+        else (
+            "TANK-3S"
+            if active_codes == ("TANK_3S",)
+            else ("SOE-TANK" if active_codes == ("TANK_AR",) else "Consenso")
+        )
     )
     _pib_delta_str = f"{cons_df_vis.loc[q_end_28, 'pib_total'] - last_hist_row['pib_total']:+.2f} pp vs {last_q_anchor}"
-    if "TANK_MS" in active_codes and "pib_agro_min" in cons_df_vis.columns and "pib_no_transable" in cons_df_vis.columns:
+    if any(c in active_codes for c in ("TANK_MS", "TANK_3S")) and "pib_agro_min" in cons_df_vis.columns and "pib_no_transable" in cons_df_vis.columns:
         _pib_delta_str += f" (T {cons_df_vis.loc[q_end_28, 'pib_agro_min']:.1f}% | NT {cons_df_vis.loc[q_end_28, 'pib_no_transable']:.1f}%)"
     kpi2.metric(
         f"{kpi_prefix} PIB ({q_end_27} → {q_end_28})",
@@ -2106,8 +2133,8 @@ with tabs[1]:
     )
     st.plotly_chart(fig_irf, use_container_width=True)
 
-    if "TANK_MS" in comp_forecast["schools"]:
-        st.markdown("##### 🌾 Descomposición Sectorial de Actividad (`TANK_MS` — VAB Transable 22% vs. No Transable 78%)")
+    if any(c in comp_forecast["schools"] for c in ("TANK_MS", "TANK_3S")):
+        st.markdown("##### 🌾 Descomposición Sectorial de Actividad (VAB Transable 22% vs. No Transable 78%)")
         _sec_vars = ["pib_total", "pib_agro_min", "pib_no_transable"]
         _fig_sec_irf = make_subplots(
             rows=1,
@@ -2150,6 +2177,55 @@ with tabs[1]:
             margin=dict(l=25, r=25, t=60, b=20),
         )
         st.plotly_chart(_fig_sec_irf, use_container_width=True, key="fig_irf_sectoral_tank_ms")
+
+    if "TANK_3S" in comp_forecast["schools"]:
+        st.markdown("##### 🏭 Descomposición Interna `TANK_3S`: 3 Sectores (`y_serv`, `y_ind`, `y_prim`) y 2 Curvas de Phillips (`pi_nt`, `pi_t`)")
+        _b3s = comp_forecast["schools"]["TANK_3S"]
+        _m3s = _b3s["model"]
+        _s3s = _b3s["solution"]
+        if irf_shock_dict:
+            _eps3s = map_semantic_shocks_to_model(irf_shock_dict, _m3s.shock_names)
+            _st3s = compute_composite_irf(_s3s, _eps3s, irf_h)
+        else:
+            _st3s = np.zeros((irf_h, _m3s.n_states))
+        _fig_3s = make_subplots(
+            rows=1,
+            cols=2,
+            subplot_titles=[
+                "Actividad por Sector (Servicios 63% | Industria 15% | Primario 22%)",
+                "Curvas de Phillips Sectoriales (IPC No Transable vs. IPC Transable)",
+            ],
+            horizontal_spacing=0.08,
+        )
+        for _sname, _slbl, _scol in [
+            ("y_serv", "Servicios Puros (63%)", "#2563eb"),
+            ("y_ind", "Industria Manufacturera (15%)", "#0d9488"),
+            ("y_prim", "Primario Exportador (22%)", "#16a34a"),
+        ]:
+            _si = _m3s.state_names.index(_sname)
+            _fig_3s.add_trace(
+                go.Scatter(x=t_irf, y=_st3s[:, _si], mode="lines+markers", name=_slbl, line=dict(color=_scol, width=2.4), marker=dict(size=5)),
+                row=1, col=1,
+            )
+        for _sname, _slbl, _scol, _sdash in [
+            ("pi_nt", "Inflación No Transable (pi_nt)", "#7c3aed", "solid"),
+            ("pi_t", "Inflación Transable (pi_t)", "#dc2626", "solid"),
+            ("pi", "IPC Total Ponderado (pi)", "#0f172a", "dash"),
+        ]:
+            _si = _m3s.state_names.index(_sname)
+            _fig_3s.add_trace(
+                go.Scatter(x=t_irf, y=_st3s[:, _si], mode="lines+markers", name=_slbl, line=dict(color=_scol, width=2.2, dash=_sdash), marker=dict(size=4)),
+                row=1, col=2,
+            )
+        _fig_3s.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", row=1, col=1)
+        _fig_3s.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", row=1, col=2)
+        _fig_3s.update_layout(
+            height=300,
+            template="plotly_white",
+            legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="left", x=0),
+            margin=dict(l=25, r=25, t=65, b=20),
+        )
+        st.plotly_chart(_fig_3s, use_container_width=True, key="fig_irf_internal_tank_3s")
 
     # --------------------------------------------------------------------------
     # Panel Explicativo Conceptual: Mecanismos Estructuralistas y Escuelas Macroeconómicas
@@ -2325,6 +2401,37 @@ with tabs[1]:
                         <li>
                             <b>4. Cierre Externo Sectorial e Histéresis de Tendencia (<code>g_pot</code>):</b><br>
                             La acumulación de reservas netas combina las exportaciones primarias (\(+0.28\\hat{y}_t^{\\text{prim}}\)) con la compresión importadora impulsada por la demanda interna no transable (\(-0.20\\eta_m\\hat{y}_t^{\\text{dom}}\)), y soporta histéresis tendencial compartida cuando <code>g_pot</code> está activo en la barra lateral.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    elif irf_school_inspect == "TANK_3S":
+        st.markdown(
+            """
+            <div style="background-color: #f0fdfa; border-left: 5px solid #0f766e; padding: 16px 20px; border-radius: 8px; border: 1px solid #ccfbf1; margin-top: 8px;">
+                <div style="font-weight: 700; font-size: 1.05rem; color: #115e59; margin-bottom: 8px;">
+                    🏭🌾 Escuela 3C: TANK-3S 3 Sectores + 2 Curvas de Phillips (`TANK_3S` — Servicios 63% + Industria 15% + Primario 22%)
+                </div>
+                <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
+                    <ul>
+                        <li style="margin-bottom: 8px;">
+                            <b>1. Separación Explícita de la Industria Manufacturera (<code>N=16, M=12, K=12</code>):</b><br>
+                            Desdobla el VAB No Transable en <b>Servicios Puros (\\(63\\%\\), <code>y_serv</code>)</b> e <b>Industria Manufacturera (\\(15\\%\\), <code>y_ind</code>)</b>, manteniendo el <b>Sector Primario Exportador (\\(22\\%\\), <code>y_prim</code>)</b>. Cumple la identidad contable exacta \\(\\hat{y}_t = 0.63\\hat{y}_t^{\\text{serv}} + 0.15\\hat{y}_t^{\\text{ind}} + 0.22\\hat{y}_t^{\\text{prim}} + g_{\\text{pot},t}\\).
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>2. Industria con Doble Exposición (Demanda Interna HtM vs. Competitividad / Sustitución de Importaciones):</b><br>
+                            En \\(t=0\\), una devaluación o suba de tasa contrae la industria por costos de insumos importados y caída del salario real HtM; pero en \\(t \\ge 1\\) el tipo de cambio real (\\(+\\eta_{\\text{ind},q}\\hat{q}_{t-1}\\)) activa sustitución de importaciones y exportaciones MOI, mientras que una apreciación cambiaria golpea directamente al margen industrial.
+                        </li>
+                        <li style="margin-bottom: 8px;">
+                            <b>3. Dos Curvas de Phillips Sectoriales (Transables vs. No Transables):</b><br>
+                            Separa la inflación de <b>Servicios / No Transables (<code>pi_nt</code>)</b> —dominada por inercia salarial, brecha de servicios y bajo pass-through cambiario— de la inflación de <b>Bienes Transables (<code>pi_t</code>)</b> —con alto pass-through del tipo de cambio oficial y brecha CCL—, agregadas en \\(\\hat{\\pi}_t = (1-\\omega_{\\text{cpi,t}})\\hat{\\pi}_t^{\\text{nt}} + \\omega_{\\text{cpi,t}}\\hat{\\pi}_t^{\\text{t}}\\).
+                        </li>
+                        <li>
+                            <b>4. Cierre Externo Tridimensional:</b><br>
+                            Las reservas netas reflejan exportaciones primarias (\\(+0.28\\hat{y}_t^{\\text{prim}}\\)), sustitución e intensidad importadora diferenciada de la industria y de los servicios, preservando la restricción externa argentina (\\(\\eta_m \\ge 1.90\\)) y los 3 stress-tests estructurales.
                         </li>
                     </ul>
                 </div>
@@ -3588,8 +3695,8 @@ with tabs[3]:
         # Descarga en Excel del experimento del Laboratorio OOS
         try:
             _xl_buf = io.BytesIO()
-            _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_AR": "Proyeccion_SOE_TANK"}
-            _xl_base_names = {"TANK_MS": "Baseline_TANK_2S", "TANK_AR": "Baseline_SOE_TANK"}
+            _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_3S": "Proyeccion_TANK_3S", "TANK_AR": "Proyeccion_SOE_TANK"}
+            _xl_base_names = {"TANK_MS": "Baseline_TANK_2S", "TANK_3S": "Baseline_TANK_3S", "TANK_AR": "Baseline_SOE_TANK"}
             with pd.ExcelWriter(_xl_buf, engine="openpyxl") as _xl_writer:
                 for _m in active_models:
                     if _m.code in sim_paths_oos:
@@ -4682,7 +4789,7 @@ with tabs[5]:
     if len(active_models) <= 1:
         st.info(
             f"🎯 **Torneo BMA en pausa en modo de un solo modelo (`{active_models[0].short_name}`).** "
-            "Seleccioná **\"⚖️ Comparar Ambos (`TANK_MS` vs `TANK_AR`)\"** en el selector de la barra lateral para correr el Torneo BMA y comparar pesos óptimos."
+            "Seleccioná **\"⚖️ Comparar `TANK_3S` vs `TANK_MS`\"** o **\"⚖️ Comparar los 3 TANK\"** en el selector de la barra lateral para correr el Torneo BMA y comparar pesos óptimos."
         )
     else:
         st.caption(
@@ -5339,6 +5446,11 @@ with tabs[9]:
     st.markdown(r"**Escuela 3B — TANK-2S Multisectorial (`TANK_MS`, VAB Transable + No Transable)** ($N=13, M=12, K=11, \omega_{\text{prim}}=0.22$):")
     st.latex(r"\hat{y}_t = (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t}, \qquad \hat{y}_t^{\text{prim}} = \rho_{\text{prim}}\hat{y}_{t-1}^{\text{prim}} + \theta_{\text{tot,prim}}\widehat{tot}_t + 0.12\hat{q}_{t-1} + \varepsilon_t^{\text{agro}}")
     st.latex(r"\hat{y}_t^{\text{dom}} = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{dom}}] + \alpha_{y,\text{lag}}\hat{y}_{t-1}^{\text{dom}} + \alpha_{w,\text{HtM}}\hat{w}_t - \alpha_r\hat{r}_t + \alpha_{\text{fisc}}\widehat{fisc}_t + \varepsilon_t^y")
+
+    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 2 Curvas de Phillips (`TANK_3S`, Servicios + Industria + Primario)** ($N=16, M=12, K=12$):")
+    st.latex(r"\hat{y}_t = \omega_{\text{serv}}\hat{y}_t^{\text{serv}} + \omega_{\text{ind}}\hat{y}_t^{\text{ind}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t} \qquad (0.63 + 0.15 + 0.22 = 1)")
+    st.latex(r"\hat{y}_t^{\text{ind}} = \alpha_{\text{ind,lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{ind}}] + \alpha_{\text{ind,lag}}\hat{y}_{t-1}^{\text{ind}} + \alpha_{w,\text{ind}}\hat{w}_t - \alpha_{r,\text{ind}}\hat{r}_t - \theta_{q,\text{ind}}\hat{q}_t + \eta_{\text{ind},q}\hat{q}_{t-1} + \varepsilon_t^{\text{ind}}")
+    st.latex(r"\hat{\pi}_t = (1-\omega_{\text{cpi,t}})\hat{\pi}_t^{\text{nt}} + \omega_{\text{cpi,t}}\hat{\pi}_t^{\text{t}}")
 
     st.markdown(r"**Escuela 4 — HANK-LITE-AR Liquidez en Pesos y Portafolio Bimonetario** ($N=13, M=9$):")
     st.latex(r"\hat{\pi}_t^{\text{core}} = \beta_{\text{lead}}\mathbb{E}_t[\hat{\pi}_{t+1}^{\text{core}}] + \omega_b\hat{\pi}_{t-1}^{\text{core}} + \gamma_{\text{gap}}\hat{y}_t + \gamma_{e,\text{eff}}(\hat{q}_t - 0.28\hat{q}_{t-1}) + \kappa_{b,\text{eff}}\Delta\hat{b}_t + \varepsilon_t^\pi")

@@ -111,6 +111,7 @@ CANONICAL_SHOCK_CHANNELS: List[tuple] = [
     ("eps_b", "Shock Brecha Financiera CCL (pp)"),
     ("eps_tot", "Shock Términos de Intercambio (%)"),
     ("eps_agro", "Shock Oferta Agro/Energía/Minería (%)"),
+    ("eps_ind", "Shock Oferta / Competitividad Industrial (%)"),
     ("eps_i", "Shock Tasa Política Monetaria BCRA (pp)"),
     ("eps_fisc", "Shock Impulso Fiscal Primario (% PIB)"),
     ("eps_embi", "Shock Prima Riesgo Soberano EMBI (100 pb)"),
@@ -176,6 +177,8 @@ def map_semantic_shocks_to_model(shock_dict: Dict[str, float], shock_names: List
                 eps[s_map["eps_q"]] += 0.18 * val_f
             elif s_code == "eps_agro" and "eps_y" in s_map:
                 eps[s_map["eps_y"]] += 0.22 * val_f
+            elif s_code == "eps_ind" and "eps_y" in s_map:
+                eps[s_map["eps_y"]] += 0.15 * val_f
             elif s_code == "eps_res" and "eps_embi" in s_map:
                 eps[s_map["eps_embi"]] += -0.25 * val_f
             elif s_code == "eps_fisc" and "eps_g" in s_map:

@@ -85,6 +85,9 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("chi_costo", "Rezago de Curva J en Reservas (chi_costo)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.048, 0.020, 0.100, 0.002, "Gamma", 0.048, 0.015, False, "Efecto valuación adverso de corto plazo (Curva J) en Balanza de Pagos."),
     ParamSpec("beta_ccl", "Sensibilidad Dólar CCL al Oficial (beta_ccl)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.75, 0.50, 0.95, 0.01, "Beta", 0.75, 0.08, False, "Sensibilidad de transmisión del arbitraje bimonetario en la brecha CCL."),
     ParamSpec("zeta_res_q", "Sensibilidad Cambiaria a RIN (Stop&Go)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.40, 0.10, 0.85, 0.02, "Gamma", 0.40, 0.12, False, "Devaluación correctiva endógena ante pérdida de reservas."),
+    ParamSpec("omega_ind", "Participación Industria Manufacturera (VAB)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.15, 0.08, 0.25, 0.01, "Beta", 0.15, 0.03, False, "Peso de la Industria Manufacturera en el VAB total (TANK-3S)."),
+    ParamSpec("eta_ind_q", "Sensibilidad Industrial al TCR (Sust. Importadora)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.38, 0.10, 0.75, 0.02, "Gamma", 0.38, 0.10, False, "Respuesta de la producción industrial al TCR real rezagado / competencia importada (TANK-3S)."),
+    ParamSpec("omega_cpi_t", "Peso Bienes Transables en IPC (TANK-3S)", "5. Canales de Escuelas (SOE / TANK / HANK / PK)", 0.45, 0.30, 0.60, 0.01, "Beta", 0.45, 0.05, False, "Ponderación de la Curva de Phillips Transable en la inflación total (TANK-3S)."),
 
     # Bloque 6: Volatilidades de Shocks (Sigma)
     ParamSpec("sig_y", "Volatilidad Shock Demanda (IS)", "6. Volatilidades de Shocks (Sigma)", 1.20, 0.10, 5.00, 0.10, "InvGamma", 1.20, 0.50, False, "SD trimestral (%) del shock IS."),
@@ -95,6 +98,7 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("sig_fisc", "Volatilidad Shock Fiscal", "6. Volatilidades de Shocks (Sigma)", 0.85, 0.10, 4.00, 0.05, "InvGamma", 0.85, 0.35, False, "SD trimestral (% PIB) del shock fiscal."),
     ParamSpec("sig_tot", "Volatilidad Shock Términos Interc.", "6. Volatilidades de Shocks (Sigma)", 1.60, 0.10, 6.00, 0.10, "InvGamma", 1.60, 0.55, False, "SD trimestral (%) del shock externo de TdI."),
     ParamSpec("sig_agro", "Volatilidad Shock Oferta Primaria", "6. Volatilidades de Shocks (Sigma)", 2.10, 0.10, 7.00, 0.10, "InvGamma", 2.10, 0.70, False, "SD trimestral (%) climático / energético Vaca Muerta."),
+    ParamSpec("sig_ind", "Volatilidad Shock Oferta Industrial", "6. Volatilidades de Shocks (Sigma)", 2.20, 0.10, 6.00, 0.10, "InvGamma", 2.20, 0.65, False, "SD trimestral (%) de oferta / competitividad manufacturera (TANK-3S)."),
     ParamSpec("sig_res", "Volatilidad Shock Flujo Reservas", "6. Volatilidades de Shocks (Sigma)", 1.10, 0.10, 4.50, 0.10, "InvGamma", 1.10, 0.40, False, "SD trimestral (USD MM) de cuenta financiera/RIN."),
     ParamSpec("sig_w", "Volatilidad Shock Salarial Paritario", "6. Volatilidades de Shocks (Sigma)", 1.35, 0.10, 5.00, 0.10, "InvGamma", 1.35, 0.45, False, "SD trimestral (%) de negociación salarial."),
     ParamSpec("sig_b", "Volatilidad Shock Brecha Financiera", "6. Volatilidades de Shocks (Sigma)", 3.20, 0.20, 10.00, 0.20, "InvGamma", 3.20, 1.00, False, "SD trimestral (pp) de presión dolarizadora CCL."),
@@ -263,6 +267,12 @@ SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
         "1. Inercia Inflacionaria y Pass-Through": ["theta_calvo", "omega_index", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
         "2. Dinámica Salarial y No Transable (78% VAB)": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "alpha_r", "alpha_fisc", "hump_lag_share", "rho_g_pot", "eta_scarring", "phi_y_ia"],
         "3. Sector Transable (22% VAB) y Reservas": ["omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q"],
+        "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
+    },
+    "TANK_3S": {
+        "1. Phillips T/NT y Pass-Through": ["theta_calvo", "omega_index", "omega_cpi_t", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Servicios No Transables (63% VAB) y Salarios": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "alpha_r", "alpha_fisc", "hump_lag_share", "phi_y_ia"],
+        "3. Industria (15%), Primario (22%) y Reservas": ["omega_ind", "eta_ind_q", "omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
     "HANK_LITE": {
