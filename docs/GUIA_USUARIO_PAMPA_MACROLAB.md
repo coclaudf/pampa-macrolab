@@ -47,12 +47,13 @@ Cada fila se comporta de forma independiente según su checkbox:
 
 | Canal | Qué representa | Unidad si **`¿Condicional?` = TILDADO** (Dato / Objetivo) | Unidad si **`¿Condicional?` = DESTILDADO** (Shock puro) |
 | :--- | :--- | :--- | :--- |
-| **`eps_e`** | Tipo de Cambio Oficial | **% variación trimestral nominal** del dólar oficial (el modelo lo deflacta por su IPC trimestral). | Shock nominal directo (no recomendado sin tildar). |
-| **`eps_q`** | Tipo de Cambio Real | **% variación trimestral del TCR** real. | Salto exógeno de TCR (`pp`). |
-| **`eps_w`** | Salarios | **% variación trimestral nominal** del salario (el modelo lo deflacta por IPCq y encadena 4 trimestres). | Shock salarial real (`pp`). |
+| **`eps_e`** | Tipo de Cambio Oficial | **% variación trimestral nominal** del dólar oficial: el modelo lo convierte a $\Delta\text{TCR}$ real usando $\frac{(1+\Delta\text{TCN})(1+\pi^*)}{1+\text{IPC}_q}-1$, con inflación internacional configurable $\pi^* = +0.70\%$ trim. por defecto ($\approx 2.8\%$ anual). | Shock nominal directo (no recomendado sin tildar). |
+| **`eps_q`** | Tipo de Cambio Real | **% variación trimestral del TCR** real (ITCRM multilateral directo, sin pasar por $\pi^*$). | Salto exógeno de TCR (`pp`). |
+| **`eps_w`** | Salarios | **% variación trimestral nominal** del salario (el modelo lo deflacta por IPCq post-shocks del mismo trimestre y encadena 4 trimestres). | Shock salarial real (`pp`). |
 | **`eps_pi`** | Inflación | **IPC total (% i.a.)**. | Shock de costos / puja inflacionaria (`pp`). |
 | **`eps_y`** | Actividad Agregada | **PIB total (% i.a.)**. | Shock demanda interna no transable (`pp`). |
 | **`eps_agro`** | Sector Transable (Agro/Energía/Min.) | **PIB Agro/Energía/Minería (% i.a.)** (`pib_agro_min`). | Shock de oferta sectorial (`pp`). |
+| **`eps_ind`** | Industria Manufacturera (`TANK_3S`) | *En `TANK_3S`, shock de oferta/actividad industrial (`y_ind`); en `TANK_MS` mapea ponderado (15%) a `eps_y`.* | Shock sectorial industrial (`pp`). |
 | **`eps_i`** | Tasa de Política BCRA | **Tasa BCRA (% TNA)** (ej. `29.85`). | Innovación de tasa respecto a regla de Taylor (`pp`). |
 | **`eps_embi`** | Riesgo País EMBI | **Nivel EMBI en pb** (ej. `553`), convertido internamente a `100 pb`. | Innovación EMBI (`100 pb`, ej. `+1.5`). |
 | **`eps_b`** | Brecha Cambiaria CCL | **Brecha CCL (%)** (ej. `5.0`). | Shock de brecha (`pp`). |
@@ -60,6 +61,12 @@ Cada fila se comporta de forma independiente según su checkbox:
 | **`eps_fisc`** | Resultado Fiscal Primario | **Superávit/Déficit primario (% PIB)** (signo invertido internamente: mayor superávit = menor impulso). | Impulso fiscal expansivo (`% PIB`). |
 | **`eps_tot`** | Términos de Intercambio | **Índice TdI** (nivel). | Shock de TdI (`%`). |
 | **`eps_cost`** | **Tarifas / Energía / Petróleo (Precios)** | *Sin observable directo en dataset; si se tilda pasa como shock puro.* | **Incidencia directa en IPC i.a. (`pp`)**: `+10` suma `+10 pp` a `eps_pi` y `-1.8 pp` a `eps_y`. |
+
+> [!NOTE]
+> **Supuesto de Inflación Internacional ($\pi^*$) en el pasaje TCN $\to$ TCR (`eps_e`):**
+> * El `tcr` del dataset es el **ITCRM multilateral**, mientras que `eps_e` ingresa la variación nominal bilateral del dólar oficial (ARS/USD).
+> * Para evitar una apreciación real artificial por omitir precios externos, el Laboratorio OOS asume por defecto una **inflación internacional $\pi^* = +0.70\%$ trimestral** ($\approx 2.83\%$ anual) aplicada **exclusivamente** en el numerador de la conversión `eps_e (Nom→Real)`.
+> * Este supuesto puede modificarse libremente desde el campo **`Inflación internacional π* (% trim., solo TCN → TCR)`** de la Pestaña 4 si se desea simular un cambio en precios internacionales o movimientos de monedas socias (Real, Euro, etc.). Para ejercicios históricos ex-post donde ya se cuenta con el ITCRM observado, también puede condicionarse directamente `eps_q` ($\Delta\text{TCR}\%$ real).
 
 > [!TIP]
 > **Buenas prácticas econométricas:**

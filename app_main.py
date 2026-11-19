@@ -3450,13 +3450,34 @@ with tabs[3]:
                     target_steady_states[h_idx] = step_ss
 
         seq_ref_code = active_codes[0]
-        if len(active_codes) > 1 and seq_expect_mode:
-            seq_ref_code = st.selectbox(
-                "Modelo de referencia para deducir sorpresas secuenciales:",
-                options=list(active_codes),
-                index=0,
-                format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
-                key="cf_seq_ref_model",
+        oos_pi_ext_q = 0.70
+        if seq_expect_mode:
+            _c_seq_ref, _c_pi_ext = st.columns([1.4, 1.2])
+            if len(active_codes) > 1:
+                seq_ref_code = _c_seq_ref.selectbox(
+                    "Modelo de referencia para deducir sorpresas secuenciales:",
+                    options=list(active_codes),
+                    index=0,
+                    format_func=lambda c: MODEL_REGISTRY_V3[c].short_name,
+                    key="cf_seq_ref_model",
+                )
+            else:
+                _c_seq_ref.caption(f"🎯 Modelo de referencia secuencial: **`{MODEL_REGISTRY_V3[seq_ref_code].short_name}`**")
+            oos_pi_ext_q = float(
+                _c_pi_ext.number_input(
+                    "Inflación internacional π* (% trim., solo TCN → TCR):",
+                    min_value=-5.0,
+                    max_value=10.0,
+                    value=float(st.session_state.get("cf_oos_pi_ext_q", 0.70)),
+                    step=0.10,
+                    format="%.2f",
+                    key="cf_oos_pi_ext_q",
+                    help=(
+                        "Supuesto de inflación internacional / socios comerciales (default +0.70% trim. ≈ 2.8% anual) "
+                        "aplicado exclusivamente en el numerador del pasaje eps_e (TCN nominal → TCR real): "
+                        "Δq = ((1 + ΔTCN)·(1 + π*) / (1 + IPCq)) - 1. Modificalo si querés simular cambios en precios externos o monedas socias."
+                    ),
+                )
             )
 
         _run_ctx_key = (
@@ -3466,6 +3487,7 @@ with tabs[3]:
             tuple(active_codes),
             str(seq_ref_code),
             tuple(sorted(cond_channels_set)),
+            round(float(oos_pi_ext_q), 4),
         )
         _c_btn_oos, _c_info_oos = st.columns([1.4, 2.6])
         run_oos_clicked = _c_btn_oos.button(
@@ -3598,8 +3620,9 @@ with tabs[3]:
                             if _sc == "eps_e":
                                 _pi_ann_h = float(_step_targets["eps_pi"]) if ("eps_pi" in _step_targets and "eps_pi" in cond_channels_set) else (float(_qpm_df["pi_anual"].iloc[_h]) if "pi_anual" in _qpm_df.columns else 20.0)
                                 _pi_q_fac = float(max(1.0 + _pi_ann_h / 100.0, 0.2)) ** 0.25
-                                _obj_eff = (((1.0 + _obj_f / 100.0) / _pi_q_fac) - 1.0) * 100.0
-                                _note_extra = f"TCN {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
+                                _pi_ext_fac = 1.0 + float(oos_pi_ext_q) / 100.0
+                                _obj_eff = ((((1.0 + _obj_f / 100.0) * _pi_ext_fac) / _pi_q_fac) - 1.0) * 100.0
+                                _note_extra = f"TCN {_obj_f:+.2f}% · π* {oos_pi_ext_q:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
                                 _ch_label = "eps_e (Nom→Real)"
                             else:
                                 _ch_label = "eps_q (ΔTCR %)"
