@@ -3488,7 +3488,18 @@ with tabs[3]:
             _audit_df_out = None
 
             if seq_expect_mode and cf_custom_shocks:
-                _cond_order = [c[0] for c in CANONICAL_SHOCK_CHANNELS if c[0] in cond_channels_set]
+                # Orden causal intra-trimestre: primero shocks de costos/política/financieros,
+                # luego cambiarios (eps_e/eps_q) y al final salario (eps_w), re-evaluando
+                # expectativas intra-trimestre para que la deflación nominal→real y el passthrough
+                # cambiario del mismo trimestre no desvíen el salario real objetivo.
+                _late_fx = {"eps_e", "eps_q"}
+                _late_w = {"eps_w"}
+                _cond_all = [c[0] for c in CANONICAL_SHOCK_CHANNELS if c[0] in cond_channels_set]
+                _cond_order = (
+                    [c for c in _cond_all if c not in _late_fx and c not in _late_w]
+                    + [c for c in _cond_all if c in _late_fx]
+                    + [c for c in _cond_all if c in _late_w]
+                )
                 _seq_shocks: Dict[int, Dict[str, float]] = {
                     int(_step): {
                         str(_sk): float(_sv)
@@ -3532,32 +3543,8 @@ with tabs[3]:
                     "eps_tot": ("tot", 1.0, "índice TdI"),
                 }
 
-                _audit_rows = []
-                for _h in range(sel_horizon):
-                    _qn = oos_sim_quarters[_h]
-                    _step_targets = cf_custom_shocks.get(_h, {})
-                    _has_seq_target = any(_k in _step_targets for _k in _cond_order)
-                    if not _has_seq_target:
-                        _res_noop, _ = get_cached_pseudo_oos_extended(
-                            model_codes=active_codes,
-                            df_hist=st.session_state["df_hist"],
-                            memory_start=clean_mem,
-                            cutoff_quarter=clean_cut,
-                            horizon=sel_horizon,
-                            base_params=st.session_state["params"],
-                            school_params=st.session_state["school_params"],
-                            custom_shocks=_seq_shocks if _seq_shocks else None,
-                            target_steady_states=target_steady_states,
-                            steady_state=st.session_state["steady_state"],
-                            adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
-                            credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
-                        )
-                        _df_noop = _res_noop.dict_simulated_paths.get(seq_ref_code)
-                        _w_exp_noop = float(_df_noop["w_real"].iloc[_h]) if (_df_noop is not None and len(_df_noop) > _h) else 0.0
-                        _w_q_factors.append(float(max(1.0 + _w_exp_noop / 100.0, 0.2)) ** 0.25)
-                        continue
-
-                    _res_step, _ext_map_step = get_cached_pseudo_oos_extended(
+                def _eval_seq_state(_cur_shocks: Dict[int, Dict[str, float]]):
+                    _r_s, _e_s = get_cached_pseudo_oos_extended(
                         model_codes=active_codes,
                         df_hist=st.session_state["df_hist"],
                         memory_start=clean_mem,
@@ -3565,21 +3552,37 @@ with tabs[3]:
                         horizon=sel_horizon,
                         base_params=st.session_state["params"],
                         school_params=st.session_state["school_params"],
-                        custom_shocks=_seq_shocks if _seq_shocks else None,
+                        custom_shocks=_cur_shocks if _cur_shocks else None,
                         target_steady_states=target_steady_states,
                         steady_state=st.session_state["steady_state"],
                         adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
                         credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
                     )
-                    _qpm_df = _res_step.dict_simulated_paths.get(seq_ref_code)
-                    _ext_df = _ext_map_step.get(seq_ref_code)
-                    if "eps_w" not in _step_targets or "eps_w" not in cond_channels_set:
-                        _w_exp_skip = float(_qpm_df["w_real"].iloc[_h]) if (_qpm_df is not None and len(_qpm_df) > _h and "w_real" in _qpm_df.columns) else 0.0
-                        _w_q_factors.append(float(max(1.0 + _w_exp_skip / 100.0, 0.2)) ** 0.25)
+                    return _r_s.dict_simulated_paths.get(seq_ref_code), _e_s.get(seq_ref_code)
+
+                _audit_rows = []
+                for _h in range(sel_horizon):
+                    _qn = oos_sim_quarters[_h]
+                    _step_targets = cf_custom_shocks.get(_h, {})
+                    _has_seq_target = any(_k in _step_targets for _k in _cond_order)
+                    if not _has_seq_target:
+                        _df_noop, _ = _eval_seq_state(_seq_shocks)
+                        _w_exp_noop = float(_df_noop["w_real"].iloc[_h]) if (_df_noop is not None and len(_df_noop) > _h) else 0.0
+                        _w_q_factors.append(float(max(1.0 + _w_exp_noop / 100.0, 0.2)) ** 0.25)
+                        continue
+
+                    _qpm_df, _ext_df = _eval_seq_state(_seq_shocks)
+                    _dirty_intra_q = False
 
                     for _sc in _cond_order:
                         if _sc not in _step_targets:
                             continue
+                        # Re-evaluar expectativas intra-trimestre antes de FX y Salarios si ya entraron
+                        # shocks en este mismo trimestre (p. ej. eps_cost/eps_embi antes de eps_e, y eps_e antes de eps_w)
+                        if _dirty_intra_q and (_sc in _late_fx or _sc in _late_w):
+                            _qpm_df, _ext_df = _eval_seq_state(_seq_shocks)
+                            _dirty_intra_q = False
+
                         _obj_f = float(_step_targets[_sc])
                         _exp_val = 0.0
                         _obj_eff = _obj_f
@@ -3626,6 +3629,7 @@ with tabs[3]:
                         if _h not in _seq_shocks:
                             _seq_shocks[_h] = {}
                         _seq_shocks[_h][_sc] = float(_surp)
+                        _dirty_intra_q = True
                         _audit_rows.append({
                             "Trimestre": _qn,
                             "Canal": _ch_label,
@@ -3634,6 +3638,11 @@ with tabs[3]:
                             "Sorpresa Neta Inyectada": round(_surp, 2),
                             "Detalle": _note_extra,
                         })
+
+                    if "eps_w" not in _step_targets or "eps_w" not in cond_channels_set:
+                        _df_post_w, _ = _eval_seq_state(_seq_shocks) if _dirty_intra_q else (_qpm_df, _ext_df)
+                        _w_exp_skip = float(_df_post_w["w_real"].iloc[_h]) if (_df_post_w is not None and len(_df_post_w) > _h and "w_real" in _df_post_w.columns) else 0.0
+                        _w_q_factors.append(float(max(1.0 + _w_exp_skip / 100.0, 0.2)) ** 0.25)
 
                 _active_oos_shocks = _seq_shocks if _seq_shocks else None
                 if _audit_rows:
