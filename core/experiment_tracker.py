@@ -92,14 +92,15 @@ def build_experiment_export_payload(
     active_scenario: Optional[str] = None,
     param_origins: Optional[Dict[str, str]] = None,
     change_log: Optional[List[Dict[str, str]]] = None,
+    conditional_channels: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Genera la estructura serializable en JSON para reproducir exactamente un experimento."""
     # Convertir claves int a str para compatibilidad JSON estricta
     shocks_json = {str(k): v for k, v in (custom_shocks or {}).items()}
     anchors_json = {str(k): v for k, v in (target_steady_states or {}).items()}
 
-    return {
-        "version": "3.3",
+    payload: Dict[str, Any] = {
+        "version": "3.5",
         "created_at": datetime.datetime.now().isoformat(),
         "tab": tab_name,
         "environment": {
@@ -119,10 +120,13 @@ def build_experiment_export_payload(
         "param_origins": param_origins or {},
         "change_log": change_log or [],
     }
+    if conditional_channels is not None:
+        payload["conditional_channels"] = [str(c) for c in conditional_channels]
+    return payload
 
 
 def parse_and_validate_experiment_payload(raw_json: str | bytes | dict) -> Tuple[bool, Dict[str, Any], str]:
-    """Valida y desempaqueta el JSON del experimento exportado."""
+    """Valida y desempaqueta el JSON del experimento exportado (o JSON de calibración del Sandbox)."""
     try:
         if isinstance(raw_json, (bytes, bytearray)):
             data = json.loads(raw_json.decode("utf-8"))
@@ -133,6 +137,9 @@ def parse_and_validate_experiment_payload(raw_json: str | bytes | dict) -> Tuple
         else:
             return False, {}, "Tipo de dato inválido para el experimento."
 
+        # Aceptar también archivos de calibración exportados desde el Sandbox (que usan 'global_params' en vez de 'base_params')
+        if "base_params" not in data and "global_params" in data:
+            data["base_params"] = data["global_params"]
         required = ["base_params", "school_params", "steady_state"]
         for req in required:
             if req not in data:
@@ -141,11 +148,13 @@ def parse_and_validate_experiment_payload(raw_json: str | bytes | dict) -> Tuple
         # Restaurar claves int en shocks y anchors
         parsed_shocks: Dict[int, Dict[str, float]] = {}
         for k_s, v_s in data.get("custom_shocks", {}).items():
-            parsed_shocks[int(k_s)] = {str(sc): float(val) for sc, val in v_s.items()}
+            if isinstance(v_s, dict):
+                parsed_shocks[int(k_s)] = {str(sc): float(val) for sc, val in v_s.items()}
 
         parsed_anchors: Dict[int, Dict[str, float]] = {}
         for k_a, v_a in data.get("target_steady_states", {}).items():
-            parsed_anchors[int(k_a)] = {str(sc): float(val) for sc, val in v_a.items()}
+            if isinstance(v_a, dict):
+                parsed_anchors[int(k_a)] = {str(sc): float(val) for sc, val in v_a.items()}
 
         data["custom_shocks_int"] = parsed_shocks
         data["target_steady_states_int"] = parsed_anchors

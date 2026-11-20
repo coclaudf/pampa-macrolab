@@ -361,6 +361,14 @@ def render_active_calibration_panel(
         st.markdown("##### 💾 Exportación y Carga de Experimento (Reproducibilidad Exacta)")
         c_exp1, c_exp2 = st.columns(2)
         with c_exp1:
+            _cur_cond_list: Optional[List[str]] = None
+            if "cf_shocks_editor_df" in st.session_state and "Condicional" in st.session_state["cf_shocks_editor_df"].columns:
+                _sh_df_cur = st.session_state["cf_shocks_editor_df"]
+                _cur_cond_list = [
+                    CANONICAL_SHOCK_CHANNELS[i][0]
+                    for i in range(min(len(CANONICAL_SHOCK_CHANNELS), len(_sh_df_cur)))
+                    if bool(_sh_df_cur["Condicional"].iloc[i])
+                ]
             payload = build_experiment_export_payload(
                 tab_name=tab_name,
                 base_params=st.session_state.get("params", DEFAULT_PARAMS),
@@ -374,6 +382,7 @@ def render_active_calibration_panel(
                 active_scenario=st.session_state.get("active_scenario"),
                 param_origins=st.session_state.get("param_origins", {}),
                 change_log=st.session_state.get("change_log", []),
+                conditional_channels=_cur_cond_list,
             )
             json_bytes = json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
             st.download_button(
@@ -386,28 +395,115 @@ def render_active_calibration_panel(
             )
 
         with c_exp2:
+            _exp_up_ver = int(st.session_state.get("exp_json_ver", 0))
+            _tab_slug = tab_name.lower().replace(" ", "_")
             up_file = st.file_uploader(
                 f"📥 Cargar Experimento ({tab_name}) desde JSON",
                 type=["json"],
-                key=f"up_exp_json_{tab_name.lower().replace(' ', '_')}",
+                key=f"up_exp_json_{_tab_slug}_{_exp_up_ver}",
             )
             if up_file is not None:
-                ok, parsed_data, msg = parse_and_validate_experiment_payload(up_file.read())
-                if ok:
-                    st.session_state["params"] = parsed_data["base_params"]
-                    st.session_state["school_params"] = parsed_data["school_params"]
-                    st.session_state["steady_state"] = parsed_data["steady_state"]
-                    if "param_origins" in parsed_data:
-                        st.session_state["param_origins"] = parsed_data["param_origins"]
-                    if "change_log" in parsed_data:
-                        st.session_state["change_log"] = parsed_data["change_log"]
-                    log_macro_change("Importación JSON", f"Cargado experimento exportado de '{parsed_data.get('tab', 'Archivo')}'.")
-                    sync_models_in_memory()
-                    save_v3_state()
-                    st.success(f"Experimento cargado correctamente ({parsed_data.get('created_at', '')}).")
-                    st.rerun()
-                else:
-                    st.error(msg)
+                _raw_exp_bytes = up_file.getvalue()
+                _exp_digest = hashlib.sha256(_raw_exp_bytes).hexdigest()
+                if _exp_digest != st.session_state.get(f"exp_upload_digest_{_tab_slug}", ""):
+                    ok, parsed_data, msg = parse_and_validate_experiment_payload(_raw_exp_bytes)
+                    if ok:
+                        # 1. Aplicar parámetros y steady state de forma limpia (con herencia TANK_AR -> TANK_MS -> TANK_3S)
+                        apply_uploaded_calibration_json(parsed_data)
+                        if "param_origins" in parsed_data and isinstance(parsed_data["param_origins"], dict):
+                            st.session_state["param_origins"] = parsed_data["param_origins"]
+                        if "change_log" in parsed_data and isinstance(parsed_data["change_log"], list):
+                            st.session_state["change_log"] = parsed_data["change_log"]
+
+                        # 2. Restaurar entorno del Laboratorio OOS (corte, memoria, horizonte)
+                        _env_in = parsed_data.get("environment") or {}
+                        _cut_in = _env_in.get("cutoff_quarter") or cutoff_quarter or st.session_state.get("oos_sel_cutoff_val", "2025Q3")
+                        _mem_in = _env_in.get("memory_start") or memory_start or st.session_state.get("oos_sel_mem_start_val", "2024Q1")
+                        _hor_in = int(_env_in.get("horizon") or horizon or st.session_state.get("oos_sel_horizon_val", 4))
+                        _hor_in = max(1, min(_hor_in, 16))
+                        if _cut_in:
+                            st.session_state["oos_sel_cutoff_val"] = str(_cut_in)
+                            st.session_state["oos_sel_cutoff"] = str(_cut_in)
+                        if _mem_in:
+                            st.session_state["oos_sel_mem_start_val"] = str(_mem_in)
+                            st.session_state["oos_sel_mem_start"] = str(_mem_in)
+                        st.session_state["oos_sel_horizon_val"] = _hor_in
+                        st.session_state["oos_sel_horizon"] = _hor_in
+                        if _env_in.get("active_scenario"):
+                            st.session_state["active_scenario"] = str(_env_in["active_scenario"])
+
+                        # 3. Restaurar Matriz de Shocks y columna ¿Condicional? en el editor del Laboratorio OOS
+                        _sh_int: Dict[int, Dict[str, float]] = parsed_data.get("custom_shocks_int", {})
+                        _clean_cut_in = str(_cut_in).split()[0]
+                        _oos_qs_in = next_quarters(_clean_cut_in, _hor_in)
+                        _cond_in_list = parsed_data.get("conditional_channels")
+                        if isinstance(_cond_in_list, list):
+                            _cond_set_in = {str(c) for c in _cond_in_list}
+                        else:
+                            # Inferir canales condicionales para JSONs v3.3 que no guardaban conditional_channels:
+                            # Todo canal con datos cargados (excepto shocks puros como eps_cost o eps_d) se marca condicional
+                            _used_chs = {str(ch) for sd in _sh_int.values() for ch, val in sd.items() if abs(float(val)) > 1e-4}
+                            _cond_set_in = (_used_chs - {"eps_cost", "eps_d"}) | {"eps_e", "eps_w"}
+
+                        _sh_mat_in: Dict[str, Any] = {
+                            "Canal": [f"{c[0]} — {c[1]}" for c in CANONICAL_SHOCK_CHANNELS],
+                            "Condicional": [c[0] in _cond_set_in for c in CANONICAL_SHOCK_CHANNELS],
+                        }
+                        for _h_i, _q_n in enumerate(_oos_qs_in):
+                            _step_d = _sh_int.get(_h_i, {})
+                            _sh_mat_in[_q_n] = [float(_step_d.get(ch_code, 0.0)) for ch_code, _ in CANONICAL_SHOCK_CHANNELS]
+                        st.session_state["cf_shocks_editor_df"] = pd.DataFrame(_sh_mat_in)
+                        st.session_state["cf_enable_shocks"] = len(_sh_int) > 0
+                        st.session_state["cf_enable_shocks_toggle"] = len(_sh_int) > 0
+
+                        # Sincronizar firma de inputs rápidos en 0 para que NO pisen la tabla recién importada
+                        for _qk in ("cf_sh_e_in", "cf_sh_q_in", "cf_sh_i_in", "cf_sh_fisc_in", "cf_sh_tot_in", "cf_sh_b_in"):
+                            st.session_state[_qk] = 0.0
+                        _cur_pers_in = st.session_state.get(
+                            "cf_pers_radio",
+                            "⚡ Impulso Transitorio (Solo en t=1, primer trimestre post-corte)",
+                        )
+                        st.session_state["_last_quick_signature"] = (
+                            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, str(_cur_pers_in), _clean_cut_in, _hor_in
+                        )
+                        # Invalidar versión del data_editor y caché de corrida OOS para que recalcule con los shocks importados
+                        st.session_state["oos_shocks_editor_ver"] = int(st.session_state.get("oos_shocks_editor_ver", 0)) + 1
+                        st.session_state.pop("oos_lab_cached_run", None)
+
+                        # 4. Restaurar sendero de metas anunciadas (target_steady_states) si viene en el JSON
+                        _anc_int: Dict[int, Dict[str, float]] = parsed_data.get("target_steady_states_int", {})
+                        if _anc_int:
+                            _def_ss_in = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
+                            _anc_specs_in = [
+                                ("pi_meta", "Meta Inflación Anualizada (%)", float(_def_ss_in.get("pi_meta", 14.0))),
+                                ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(_def_ss_in.get("brecha_eq", 5.0))),
+                                ("tcr_eq", "TCR de Equilibrio (Índice)", float(_def_ss_in.get("tcr_eq", 116.7))),
+                                ("salario_real_eq", "Salario Real de Equilibrio (%)", float(_def_ss_in.get("salario_real_eq", 2.0))),
+                                ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(_def_ss_in.get("reservas_var_eq", 1.2))),
+                            ]
+                            _anc_df_in: Dict[str, Any] = {"Variable": [f"{a[0]} — {a[1]}" for a in _anc_specs_in]}
+                            for _h_i, _q_n in enumerate(_oos_qs_in):
+                                _a_step = _anc_int.get(_h_i, {})
+                                _anc_df_in[_q_n] = [float(_a_step.get(a[0], a[2])) for a in _anc_specs_in]
+                            st.session_state["cf_anchors_editor_df"] = pd.DataFrame(_anc_df_in)
+                            st.session_state["cf_use_target_ss"] = True
+                            st.session_state["cf_anc_preset_choice"] = "✏️ Calibración Manual Libre (Personalizar tabla)"
+                            st.session_state["prev_oos_anc_preset"] = "✏️ Calibración Manual Libre (Personalizar tabla)"
+                        else:
+                            st.session_state["cf_use_target_ss"] = False
+
+                        st.session_state[f"exp_upload_digest_{_tab_slug}"] = _exp_digest
+                        st.session_state["exp_json_ver"] = _exp_up_ver + 1
+                        st.session_state["sandbox_ver"] = int(st.session_state.get("sandbox_ver", 0)) + 1
+                        log_macro_change(
+                            "Importación JSON",
+                            f"Cargado experimento exportado de '{parsed_data.get('tab', 'Archivo')}' (corte {_clean_cut_in}, H={_hor_in}, {len(_sh_int)} trim. con shocks).",
+                        )
+                        save_v3_state()
+                        st.toast(f"✅ Experimento y matriz de shocks cargados ({parsed_data.get('created_at', '')[:19]}).", icon="📥")
+                        st.rerun()
+                    else:
+                        st.error(msg)
 
 
 def _sanitize_params_and_priors(
@@ -3212,6 +3308,7 @@ with tabs[3]:
                     sh_matrix_data[q_name] = c_vals
                 st.session_state["cf_shocks_editor_df"] = pd.DataFrame(sh_matrix_data)
 
+            _sh_ed_ver = int(st.session_state.get("oos_shocks_editor_ver", 0))
             edited_sh_df = st.data_editor(
                 st.session_state["cf_shocks_editor_df"],
                 column_config={
@@ -3225,7 +3322,7 @@ with tabs[3]:
                 use_container_width=True,
                 hide_index=True,
                 disabled=["Canal"],
-                key="cf_shocks_data_editor",
+                key=f"cf_shocks_data_editor_{_sh_ed_ver}",
             )
             st.session_state["cf_shocks_editor_df"] = edited_sh_df
 
