@@ -48,6 +48,8 @@ class PseudoOOSResult(tuple):
         df_observed_window: Any,
         dict_simulated_paths: Any = None,
         df_metrics_oos: Any = None,
+        dict_extended_paths: Optional[Dict[str, pd.DataFrame]] = None,
+        df_observed_extended: Optional[pd.DataFrame] = None,
     ):
         if (
             dict_simulated_paths is None
@@ -55,11 +57,18 @@ class PseudoOOSResult(tuple):
             and isinstance(df_observed_window, (tuple, list))
             and len(df_observed_window) == 3
         ):
-            return super().__new__(cls, df_observed_window)
-        return super().__new__(cls, (df_observed_window, dict_simulated_paths, df_metrics_oos))
+            obj = super().__new__(cls, df_observed_window)
+        else:
+            obj = super().__new__(cls, (df_observed_window, dict_simulated_paths, df_metrics_oos))
+        obj.dict_extended_paths = dict_extended_paths or {}
+        obj.df_observed_extended = df_observed_extended
+        return obj
 
     def __reduce__(self):
-        return (PseudoOOSResult, (self[0], self[1], self[2]))
+        return (
+            PseudoOOSResult,
+            (self[0], self[1], self[2], self.dict_extended_paths, self.df_observed_extended),
+        )
 
     @property
     def df_observed_window(self) -> pd.DataFrame:
@@ -81,6 +90,10 @@ class PseudoOOSResult(tuple):
                 return self[1]
             if item == "df_metrics_oos":
                 return self[2]
+            if item == "dict_extended_paths":
+                return self.dict_extended_paths
+            if item == "df_observed_extended":
+                return self.df_observed_extended
             raise KeyError(f"Clave desconocida en PseudoOOSResult: {item}")
         return super().__getitem__(item)
 
@@ -91,7 +104,13 @@ class PseudoOOSResult(tuple):
             return default
 
     def keys(self) -> List[str]:
-        return ["df_observed_window", "dict_simulated_paths", "df_metrics_oos"]
+        return [
+            "df_observed_window",
+            "dict_simulated_paths",
+            "df_metrics_oos",
+            "dict_extended_paths",
+            "df_observed_extended",
+        ]
 
 
 def compute_theil_decomposition(
@@ -1206,8 +1225,18 @@ class BacktestEngine:
             },
             index=window_quarters,
         )
+        df_observed_extended = pd.DataFrame(
+            {
+                col: self.df_full.loc[win_indices, col].to_numpy(dtype=float)
+                if col in self.df_full.columns
+                else np.full(len(win_indices), np.nan)
+                for col in NUMERIC_OBS_COLUMNS
+            },
+            index=window_quarters,
+        )
 
         dict_simulated_paths: Dict[str, pd.DataFrame] = {}
+        dict_extended_paths: Dict[str, pd.DataFrame] = {}
         ranking_rows: List[Dict[str, Any]] = []
         H_eval = len(oos_eval_quarters)
 
@@ -1227,6 +1256,10 @@ class BacktestEngine:
                 credibility_weight=credibility_weight,
             )
             dict_simulated_paths[model.code] = sim_oos
+            if model.code in self.last_oos_extended:
+                dict_extended_paths[model.code] = self.last_oos_extended[model.code].copy()
+                if model.short_name != model.code:
+                    dict_extended_paths[model.short_name] = self.last_oos_extended[model.code].copy()
             if model.short_name != model.code:
                 dict_simulated_paths[model.short_name] = sim_oos
 
@@ -1312,7 +1345,13 @@ class BacktestEngine:
             )
             df_metrics_oos.insert(0, "Ranking", [f"#{i + 1}" for i in range(len(df_metrics_oos))])
 
-        return PseudoOOSResult(df_observed_window, dict_simulated_paths, df_metrics_oos)
+        return PseudoOOSResult(
+            df_observed_window,
+            dict_simulated_paths,
+            df_metrics_oos,
+            dict_extended_paths=dict_extended_paths,
+            df_observed_extended=df_observed_extended,
+        )
 
     def diagnose_theil_error(
         self,

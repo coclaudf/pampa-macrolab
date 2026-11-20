@@ -1811,9 +1811,22 @@ with tabs[0]:
             df_m_recent["origen"] = "Observado"
 
             def _to_vis_freq_series(s: pd.Series, col_name: str) -> pd.Series:
-                if vis_freq == "Mensual (Mensualizada m/m)" and col_name in ("ipc_yoy", "emae_yoy", "salario_yoy"):
-                    return ((1.0 + pd.to_numeric(s, errors="coerce") / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
+                _ann_cols = (
+                    "ipc_yoy", "ipc_m_ann", "ipc_nucleo_m_ann", "ipc_regulados_m_ann",
+                    "ipc_bienes_m_ann", "ipc_servicios_m_ann", "emae_yoy", "salario_yoy",
+                    "salario_real_yoy", "m2_real_yoy",
+                )
+                if vis_freq == "Mensual (Mensualizada m/m)" and col_name in _ann_cols:
+                    vals = pd.to_numeric(s, errors="coerce")
+                    return ((1.0 + np.maximum(vals, -95.0) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
                 return pd.to_numeric(s, errors="coerce")
+
+            if vis_freq != "Trimestral":
+                st.info(
+                    f"📅 **Modo activo en barra lateral: `{vis_freq}`.** "
+                    "Las series anualizadas mostradas abajo (IPC Total/Núcleo/Bienes/Servicios/Regulados, EMAE, Salarios, M2 Real) "
+                    "se visualizan en frecuencia mensual."
+                )
 
             fig_m = go.Figure()
             fig_m.add_trace(
@@ -3711,9 +3724,12 @@ with tabs[3]:
         df_obs_win = oos_res.df_observed_window
         sim_paths_oos = oos_res.dict_simulated_paths
         df_metrics_oos = oos_res.df_metrics_oos
+        ext_paths_oos = getattr(oos_res, "dict_extended_paths", {}) or {}
+        df_obs_ext = getattr(oos_res, "df_observed_extended", None)
 
         # Simulación baseline sin shocks (para comparar si hay shocks activos)
         sim_paths_base = None
+        ext_paths_base = {}
         if has_cf_shocks:
             base_res = get_cached_pseudo_oos(
                 model_codes=active_codes,
@@ -3730,34 +3746,143 @@ with tabs[3]:
                 credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
             )
             sim_paths_base = base_res.dict_simulated_paths
+            ext_paths_base = getattr(base_res, "dict_extended_paths", {}) or {}
 
-        # Descarga en Excel del experimento del Laboratorio OOS
+        # Diagnóstico Kalman sobre la ventana real (clean_mem .. último observado) para explicar la realidad y los errores OOS
+        _kf_oos_bundle = None
+        try:
+            _kf_primary_model = active_models[0]
+            _kf_p = st.session_state["school_params"].get(_kf_primary_model.code, st.session_state["params"])
+            _kf_sol = _kf_primary_model.solve(_kf_p)
+            _df_kf_win = st.session_state["df_hist"][
+                st.session_state["df_hist"]["trimestre"].astype(str) >= str(clean_mem)
+            ].reset_index(drop=True)
+            if _kf_sol.get("valid", False) and len(_df_kf_win) >= 2:
+                _kf_out = run_kalman_filter(_kf_primary_model, _kf_sol, _df_kf_win, _kf_p, st.session_state["steady_state"])
+                _kf_qs = _df_kf_win["trimestre"].astype(str).tolist()
+                _kf_eps_nat = pd.DataFrame(
+                    _kf_out["shocks_est"], index=_kf_qs, columns=_kf_primary_model.shock_names
+                ).round(3)
+                _kf_sig_vec = np.sqrt(np.maximum(np.diag(_kf_sol["Sigma_eps"]), 1e-12))
+                _kf_eps_sig = _kf_eps_nat.div(_kf_sig_vec, axis=1).round(2)
+                # Descomposición histórica de PIB (y_serv/y_dom/y_gap) e Inflación (pi)
+                _st_names = _kf_primary_model.state_names
+                _hd_cols = list(_kf_primary_model.shock_names) + ["cond_inicial"]
+                _idx_pi = _st_names.index("pi") if "pi" in _st_names else 0
+                _hd_pi = pd.DataFrame(_kf_out["hist_decomp"][:, _idx_pi, :], index=_kf_qs, columns=_hd_cols).round(2)
+                if "y_serv" in _st_names and "y_ind" in _st_names and "y_prim" in _st_names:
+                    _w_p = float(np.clip(_kf_p.get("omega_prim", 0.22), 0.10, 0.35))
+                    _w_i = float(np.clip(_kf_p.get("omega_ind", 0.15), 0.08, 0.25))
+                    _w_s = max(1.0 - _w_p - _w_i, 0.40)
+                    _ws = _w_s + _w_i + _w_p
+                    _hd_y_arr = (
+                        (_w_s / _ws) * _kf_out["hist_decomp"][:, _st_names.index("y_serv"), :]
+                        + (_w_i / _ws) * _kf_out["hist_decomp"][:, _st_names.index("y_ind"), :]
+                        + (_w_p / _ws) * _kf_out["hist_decomp"][:, _st_names.index("y_prim"), :]
+                    )
+                elif "y_dom" in _st_names and "y_prim" in _st_names:
+                    _w_p = float(np.clip(_kf_p.get("omega_prim", 0.22), 0.10, 0.35))
+                    _hd_y_arr = (
+                        (1.0 - _w_p) * _kf_out["hist_decomp"][:, _st_names.index("y_dom"), :]
+                        + _w_p * _kf_out["hist_decomp"][:, _st_names.index("y_prim"), :]
+                    )
+                else:
+                    _idx_y = _st_names.index("y_gap") if "y_gap" in _st_names else 0
+                    _hd_y_arr = _kf_out["hist_decomp"][:, _idx_y, :]
+                _hd_y = pd.DataFrame(_hd_y_arr, index=_kf_qs, columns=_hd_cols).round(2)
+                _oos_obs_qs = [q for q in oos_sim_quarters if q in _kf_qs]
+                _kf_oos_bundle = {
+                    "model": _kf_primary_model,
+                    "eps_nat": _kf_eps_nat,
+                    "eps_sig": _kf_eps_sig,
+                    "hd_y": _hd_y,
+                    "hd_pi": _hd_pi,
+                    "oos_obs_qs": _oos_obs_qs,
+                }
+        except Exception:
+            _kf_oos_bundle = None
+
+        # Tabla de errores Simulado - Observado para las 20 variables en los trimestres observados del horizonte
+        _df_err_ext = None
+        _prim_code_xl = active_models[0].code
+        if _prim_code_xl in ext_paths_oos and df_obs_ext is not None:
+            _common_qs = [q for q in ext_paths_oos[_prim_code_xl].index if q in df_obs_ext.index]
+            if _common_qs:
+                _df_err_ext = (
+                    ext_paths_oos[_prim_code_xl].loc[_common_qs] - df_obs_ext.loc[_common_qs]
+                ).round(3)
+
+        # Tabla mensualizada OOS (si vis_freq != "Trimestral")
+        _df_oos_monthly_tbl = None
+        if _prim_code_xl in ext_paths_oos:
+            _ext_m_src = ext_paths_oos[_prim_code_xl].copy()
+            _m_rows = []
+            _ipc_cols_m = [c for c in ("ipc_total", "ipc_nucleo", "ipc_bienes", "ipc_servicios", "ipc_regulados") if c in _ext_m_src.columns]
+            for _q_str in _ext_m_src.index:
+                _p_q = pd.Period(str(_q_str), freq="Q")
+                _m_start = _p_q.asfreq("M", "start")
+                for _mo_off in range(3):
+                    _m_lbl = str(_m_start + _mo_off)
+                    _r_m = {"mes": _m_lbl, "trimestre": str(_q_str)}
+                    for _ic in _ipc_cols_m:
+                        _ann_v = float(_ext_m_src.loc[_q_str, _ic])
+                        if vis_freq == "Mensual (Mensualizada m/m)":
+                            _r_m[f"{_ic}_mm%"] = round(((1.0 + max(_ann_v, -95.0) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0, 2)
+                        else:
+                            _r_m[f"{_ic}_ia%"] = round(_ann_v, 2)
+                    for _lev_c in ("tcr", "brecha_ccl", "tasa_bcra", "embi", "pib_total", "salario_real", "rin_stock_bn", "deuda_pib"):
+                        if _lev_c in _ext_m_src.columns:
+                            _r_m[_lev_c] = round(float(_ext_m_src.loc[_q_str, _lev_c]), 2)
+                    _m_rows.append(_r_m)
+            if _m_rows:
+                _df_oos_monthly_tbl = pd.DataFrame(_m_rows)
+
+        # Descarga en Excel del experimento del Laboratorio OOS (TODAS las 20 variables + Errores + Kalman)
         try:
             _xl_buf = io.BytesIO()
             _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_3S": "Proyeccion_TANK_3S", "TANK_AR": "Proyeccion_SOE_TANK"}
             _xl_base_names = {"TANK_MS": "Baseline_TANK_2S", "TANK_3S": "Baseline_TANK_3S", "TANK_AR": "Baseline_SOE_TANK"}
             with pd.ExcelWriter(_xl_buf, engine="openpyxl") as _xl_writer:
                 for _m in active_models:
-                    if _m.code in sim_paths_oos:
-                        sim_paths_oos[_m.code].to_excel(
+                    if _m.code in ext_paths_oos:
+                        ext_paths_oos[_m.code].round(3).to_excel(
                             _xl_writer, sheet_name=_xl_proj_names.get(_m.code, f"Proyeccion_{_m.code}")[:31]
                         )
-                if df_obs_win is not None and not df_obs_win.empty:
-                    df_obs_win.to_excel(_xl_writer, sheet_name="Observado")
-                if sim_paths_base:
+                    elif _m.code in sim_paths_oos:
+                        sim_paths_oos[_m.code].round(3).to_excel(
+                            _xl_writer, sheet_name=_xl_proj_names.get(_m.code, f"Proyeccion_{_m.code}")[:31]
+                        )
+                if df_obs_ext is not None and not df_obs_ext.empty:
+                    df_obs_ext.round(3).to_excel(_xl_writer, sheet_name="Observado")
+                elif df_obs_win is not None and not df_obs_win.empty:
+                    df_obs_win.round(3).to_excel(_xl_writer, sheet_name="Observado")
+                if ext_paths_base or sim_paths_base:
                     for _m in active_models:
-                        if _m.code in sim_paths_base:
-                            sim_paths_base[_m.code].to_excel(
+                        if _m.code in ext_paths_base:
+                            ext_paths_base[_m.code].round(3).to_excel(
                                 _xl_writer, sheet_name=_xl_base_names.get(_m.code, f"Baseline_{_m.code}")[:31]
                             )
+                        elif sim_paths_base and _m.code in sim_paths_base:
+                            sim_paths_base[_m.code].round(3).to_excel(
+                                _xl_writer, sheet_name=_xl_base_names.get(_m.code, f"Baseline_{_m.code}")[:31]
+                            )
+                if _df_err_ext is not None and not _df_err_ext.empty:
+                    _df_err_ext.to_excel(_xl_writer, sheet_name="Errores_Sim_vs_Obs")
                 if df_metrics_oos is not None and not df_metrics_oos.empty:
                     df_metrics_oos.to_excel(_xl_writer, sheet_name="Metricas_OOS", index=False)
                 if _active_bundle.get("audit_df") is not None:
                     _active_bundle["audit_df"].to_excel(_xl_writer, sheet_name="Auditoria_Secuencial", index=False)
                 if cf_custom_shocks:
                     pd.DataFrame.from_dict(cf_custom_shocks, orient="index").to_excel(_xl_writer, sheet_name="Shocks_Cargados")
+                if _kf_oos_bundle is not None:
+                    _kf_oos_bundle["eps_nat"].to_excel(_xl_writer, sheet_name="Kalman_Shocks_Nat")
+                    _kf_oos_bundle["eps_sig"].to_excel(_xl_writer, sheet_name="Kalman_Shocks_Sigma")
+                    _kf_oos_bundle["hd_y"].to_excel(_xl_writer, sheet_name="Kalman_Descomp_PIB")
+                    _kf_oos_bundle["hd_pi"].to_excel(_xl_writer, sheet_name="Kalman_Descomp_IPC")
+                if vis_freq != "Trimestral" and _df_oos_monthly_tbl is not None:
+                    _df_oos_monthly_tbl.to_excel(_xl_writer, sheet_name="Mensualizado_OOS", index=False)
             st.download_button(
-                label="📥 Descargar Estimaciones del Laboratorio (.xlsx)",
+                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Errores + Kalman) (.xlsx)",
                 data=_xl_buf.getvalue(),
                 file_name=f"laboratorio_oos_{'_'.join(active_codes)}_{clean_cut}_H{sel_horizon}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -4062,6 +4187,184 @@ with tabs[3]:
                 f"El origen del experimento se sitúa al final de las observaciones disponibles. "
                 f"Todas las escuelas proyectan autónomamente hacia el futuro; no existen observaciones en el dataset posteriores al corte para computar Theil o RMSE."
             )
+
+        # ----------------------------------------------------------------------
+        # PANEL DE VARIABLES DESAGREGADAS (20 SERIES: VAB, 5 IPCs, TASA, EMBI, DEUDA, RIN, M2)
+        # ----------------------------------------------------------------------
+        _prim_code_ui = active_models[0].code
+        if _prim_code_ui in ext_paths_oos:
+            _df_ext_proj = ext_paths_oos[_prim_code_ui]
+            _df_ext_base_ui = ext_paths_base.get(_prim_code_ui)
+            st.markdown("---")
+            with st.expander(
+                f"📊 Variables Desagregadas del Laboratorio — {active_models[0].short_name} (VAB Sectorial, 5 Bloques IPC, Tasa, EMBI, Stock-Flujo)",
+                expanded=True,
+            ):
+                _grp_map = {
+                    "🏭 Actividad Sectorial (VAB)": ["pib_total", "pib_agro_min", "pib_industria", "pib_no_transable"],
+                    "🔥 Inflación Desagregada (5 Bloques)": ["ipc_total", "ipc_nucleo", "ipc_bienes", "ipc_servicios", "ipc_regulados"],
+                    "🏦 Tasa, Cambiario y Riesgo": ["tasa_bcra", "tcr", "brecha_ccl", "salario_real", "embi"],
+                    "🏛️ Fiscal, Externo y Stock-Flujo": ["fisc_primario", "tot", "reservas_netas_var", "rin_stock_bn", "deuda_pib", "m2_real_var"],
+                }
+                _g_col1, _g_col2 = st.columns([1.2, 1.3])
+                with _g_col1:
+                    _sel_grp = st.selectbox(
+                        "Bloque de Variables a Inspeccionar:",
+                        options=list(_grp_map.keys()),
+                        key="oos_ext_grp_sel",
+                    )
+                _grp_vars = [v for v in _grp_map[_sel_grp] if v in _df_ext_proj.columns]
+                with _g_col2:
+                    _sel_ext_var = st.selectbox(
+                        "Variable Específica (Gráfico Comparativo):",
+                        options=_grp_vars,
+                        format_func=lambda v: f"{OBS_LABELS.get(v, v)} ({v})",
+                        key="oos_ext_var_sel",
+                    )
+
+                _fig_ext = go.Figure()
+                if df_obs_ext is not None and _sel_ext_var in df_obs_ext.columns:
+                    _fig_ext.add_trace(
+                        go.Scatter(
+                            x=df_obs_ext.index.tolist(),
+                            y=df_obs_ext[_sel_ext_var].to_numpy(dtype=float),
+                            mode="lines+markers",
+                            name="Real Observado",
+                            line=dict(color="#0f172a", width=3),
+                            marker=dict(size=6),
+                        )
+                    )
+                if _df_ext_base_ui is not None and _sel_ext_var in _df_ext_base_ui.columns:
+                    _fig_ext.add_trace(
+                        go.Scatter(
+                            x=_df_ext_base_ui.index.tolist(),
+                            y=_df_ext_base_ui[_sel_ext_var].to_numpy(dtype=float),
+                            mode="lines",
+                            name="Baseline (sin shocks)",
+                            line=dict(color="#94a3b8", width=2, dash="dot"),
+                        )
+                    )
+                _fig_ext.add_trace(
+                    go.Scatter(
+                        x=_df_ext_proj.index.tolist(),
+                        y=_df_ext_proj[_sel_ext_var].to_numpy(dtype=float),
+                        mode="lines+markers",
+                        name=f"Proyectado ({active_models[0].code})",
+                        line=dict(color=active_models[0].color, width=3, dash="dash"),
+                        marker=dict(size=6),
+                    )
+                )
+                _fig_ext.update_layout(
+                    height=340,
+                    title=f"{OBS_LABELS.get(_sel_ext_var, _sel_ext_var)} — Observado vs. Proyectado ({active_models[0].code})",
+                    template="plotly_white",
+                    margin=dict(t=45, b=30, l=45, r=20),
+                )
+                st.plotly_chart(_fig_ext, use_container_width=True, key="oos_ext_chart")
+
+                st.caption("📋 **Tabla Comparativa del Bloque Seleccionado (Proyectado vs. Observado en Ventana OOS):**")
+                _tbl_blk_rows = []
+                for _v_b in _grp_vars:
+                    _r_sim = {"Variable": OBS_SHORT_LABELS.get(_v_b, _v_b), "Serie": "Proyectado"}
+                    _r_obs = {"Variable": OBS_SHORT_LABELS.get(_v_b, _v_b), "Serie": "Observado"}
+                    for _q_b in _df_ext_proj.index:
+                        _r_sim[str(_q_b)] = round(float(_df_ext_proj.loc[_q_b, _v_b]), 2)
+                        if df_obs_ext is not None and _q_b in df_obs_ext.index and _v_b in df_obs_ext.columns and pd.notna(df_obs_ext.loc[_q_b, _v_b]):
+                            _r_obs[str(_q_b)] = round(float(df_obs_ext.loc[_q_b, _v_b]), 2)
+                        else:
+                            _r_obs[str(_q_b)] = np.nan
+                    _tbl_blk_rows.append(_r_obs)
+                    _tbl_blk_rows.append(_r_sim)
+                st.dataframe(pd.DataFrame(_tbl_blk_rows), use_container_width=True, hide_index=True)
+
+                if _df_err_ext is not None and not _df_err_ext.empty:
+                    with st.expander("🎯 Tabla de Errores (Proyectado − Observado) en las 20 Variables", expanded=False):
+                        st.dataframe(_df_err_ext.T.round(2), use_container_width=True)
+
+        # Vista mensualizada automática en Tab 4 cuando el usuario eligió Mensual en la barra lateral
+        if vis_freq != "Trimestral" and _df_oos_monthly_tbl is not None and not _df_oos_monthly_tbl.empty:
+            with st.expander(f"📅 Proyección Mensualizada del Laboratorio OOS ({vis_freq})", expanded=True):
+                st.caption(
+                    "Desagregación mensual consistente con el selector lateral (`Frecuencia de Visualización`). "
+                    "En modo `Mensualizada m/m`, las tasas de IPC se convierten exactamente con $(1+\\pi_{anual})^{1/12}-1$."
+                )
+                st.dataframe(_df_oos_monthly_tbl, use_container_width=True, hide_index=True)
+
+        # ----------------------------------------------------------------------
+        # DIAGNÓSTICO KALMAN INTEGRADO EN EL LABORATORIO OOS (¿QUÉ SHOCKS EXPLICAN LA REALIDAD?)
+        # ----------------------------------------------------------------------
+        if _kf_oos_bundle is not None:
+            with st.expander(
+                f"🔬 Diagnóstico Kalman de la Ventana OOS ({_kf_oos_bundle['model'].short_name}) — ¿Qué shocks reales explican la realidad y los desvíos?",
+                expanded=True,
+            ):
+                _kf_oos_qs = _kf_oos_bundle["oos_obs_qs"]
+                _eps_sig_show = _kf_oos_bundle["eps_sig"].loc[_kf_oos_qs] if _kf_oos_qs else _kf_oos_bundle["eps_sig"].tail(4)
+                _eps_nat_show = _kf_oos_bundle["eps_nat"].loc[_kf_oos_qs] if _kf_oos_qs else _kf_oos_bundle["eps_nat"].tail(4)
+
+                # Ranking automático de los shocks más fuertes en |sigma|
+                _top_shks = []
+                for _q_k in _eps_sig_show.index:
+                    for _s_k in _eps_sig_show.columns:
+                        _z_v = float(_eps_sig_show.loc[_q_k, _s_k])
+                        if abs(_z_v) >= 1.5:
+                            _top_shks.append({
+                                "Trimestre": str(_q_k),
+                                "Shock": _s_k,
+                                "Descripción": _kf_oos_bundle["model"].shock_labels.get(_s_k, _s_k),
+                                "Magnitud (σ)": round(_z_v, 2),
+                                "Magnitud Natural": round(float(_eps_nat_show.loc[_q_k, _s_k]), 2),
+                            })
+                if _top_shks:
+                    _df_top_shks = pd.DataFrame(_top_shks).reindex(
+                        pd.DataFrame(_top_shks)["Magnitud (σ)"].abs().sort_values(ascending=False).index
+                    ).head(12)
+                    st.markdown("##### 🎯 Top Shocks Estructurales Reales Detectados por Kalman (`|z| >= 1.5σ`)")
+                    st.caption(
+                        "Estos son los shocks que efectivamente golpearon la economía real en la ventana evaluada. "
+                        "Comparalos con tus `Shocks_Cargados` para detectar qué canal explica el error de tu pronóstico."
+                    )
+                    st.dataframe(_df_top_shks, use_container_width=True, hide_index=True)
+
+                _k_t1, _k_t2 = st.columns(2)
+                with _k_t1:
+                    st.markdown("##### 📐 Shocks Kalman en Desvíos Estándar (`σ`)")
+                    st.dataframe(_eps_sig_show, use_container_width=True)
+                with _k_t2:
+                    st.markdown("##### 🔢 Shocks Kalman en Unidades Naturales")
+                    st.dataframe(_eps_nat_show, use_container_width=True)
+
+                # Gráfico de descomposición histórica de PIB o Inflación en la ventana
+                _hd_var_sel = st.radio(
+                    "Descomposición Histórica Kalman (Contribución de cada shock):",
+                    options=["PIB Agregado (brecha)", "Inflación Total (pi)"],
+                    horizontal=True,
+                    key="oos_kf_hd_radio",
+                )
+                _hd_df_plot = _kf_oos_bundle["hd_y"] if "PIB" in _hd_var_sel else _kf_oos_bundle["hd_pi"]
+                if _kf_oos_qs:
+                    _hd_df_plot = _hd_df_plot.loc[_kf_oos_qs]
+                _fig_kf_oos = go.Figure()
+                _kf_pal = ["#2563eb", "#dc2626", "#f59e0b", "#10b981", "#8b5cf6", "#ec4899", "#06b6d4", "#84cc16", "#f97316", "#6366f1", "#14b8a6", "#e11d48", "#a855f7", "#64748b", "#cbd5e1"]
+                for _j_c, _c_hd in enumerate(_hd_df_plot.columns):
+                    if float(_hd_df_plot[_c_hd].abs().max()) < 0.05:
+                        continue
+                    _fig_kf_oos.add_trace(
+                        go.Bar(
+                            x=_hd_df_plot.index.tolist(),
+                            y=_hd_df_plot[_c_hd].to_numpy(dtype=float),
+                            name=_c_hd,
+                            marker_color=_kf_pal[_j_c % len(_kf_pal)],
+                        )
+                    )
+                _fig_kf_oos.update_layout(
+                    barmode="relative",
+                    height=340,
+                    title=f"Descomposición Kalman — {_hd_var_sel} (Ventana OOS Observada)",
+                    template="plotly_white",
+                    margin=dict(t=45, b=30, l=45, r=20),
+                )
+                st.plotly_chart(_fig_kf_oos, use_container_width=True, key="oos_kf_hd_chart")
 
         # Dictamen Clínico y Resumen Ejecutivo Automatizado del Escenario (RFC v3.3 Copiable)
         exec_report_md = generate_scenario_executive_report(
@@ -5067,6 +5370,54 @@ with tabs[6]:
         xaxis=dict(categoryorder="array", categoryarray=q_hist_all),
     )
     st.plotly_chart(fig_hd, use_container_width=True)
+
+    # Tabla de Shocks Estructurales y Exportación Completa a Excel desde Pestaña 7 (Kalman)
+    _kf_sol_tab7 = kf_bundle.get("solution")
+    _n_kf_rows = int(len(kf_res["shocks_est"]))
+    _q_kf_idx = q_hist_all[-_n_kf_rows:] if len(q_hist_all) >= _n_kf_rows else [f"T{i+1}" for i in range(_n_kf_rows)]
+    _kf_eps_nat_7 = pd.DataFrame(kf_res["shocks_est"], index=_q_kf_idx, columns=kf_model.shock_names).round(3)
+    if _kf_sol_tab7 is not None and "Sigma_eps" in _kf_sol_tab7:
+        _kf_sig_7 = np.sqrt(np.maximum(np.diag(_kf_sol_tab7["Sigma_eps"]), 1e-12))
+        _kf_eps_sig_7 = _kf_eps_nat_7.div(_kf_sig_7, axis=1).round(2)
+    else:
+        _kf_eps_sig_7 = _kf_eps_nat_7.copy()
+    _kf_states_7 = pd.DataFrame(kf_res["z_filt"], index=_q_kf_idx, columns=kf_model.state_names).round(3)
+    _kf_decomp_7 = pd.DataFrame(
+        decomp_mat, index=_q_kf_idx, columns=list(kf_model.shock_names) + ["cond_inicial"]
+    ).round(3)
+    _kf_obs_fit_7 = (
+        pd.DataFrame(kf_res["y_filt_all"], index=_q_kf_idx, columns=NUMERIC_OBS_COLUMNS).round(3)
+        if "y_filt_all" in kf_res and kf_res["y_filt_all"] is not None
+        else pd.DataFrame()
+    )
+
+    with st.expander("📋 Tabla de Shocks Estructurales Extraídos por Kalman (Últimos 8 Trimestres)", expanded=False):
+        _kt7_1, _kt7_2 = st.columns(2)
+        with _kt7_1:
+            st.markdown("##### 📐 En Desvíos Estándar (`σ`)")
+            st.dataframe(_kf_eps_sig_7.tail(8), use_container_width=True)
+        with _kt7_2:
+            st.markdown("##### 🔢 En Unidades Naturales")
+            st.dataframe(_kf_eps_nat_7.tail(8), use_container_width=True)
+
+    try:
+        _kf_xl_buf = io.BytesIO()
+        with pd.ExcelWriter(_kf_xl_buf, engine="openpyxl") as _kf_xl_w:
+            _kf_eps_sig_7.to_excel(_kf_xl_w, sheet_name="Shocks_Sigma")
+            _kf_eps_nat_7.to_excel(_kf_xl_w, sheet_name="Shocks_Naturales")
+            _kf_decomp_7.to_excel(_kf_xl_w, sheet_name=f"Descomp_{kf_model.state_names[kf_state_idx]}"[:31])
+            _kf_states_7.to_excel(_kf_xl_w, sheet_name="Estados_Filtrados")
+            if not _kf_obs_fit_7.empty:
+                _kf_obs_fit_7.to_excel(_kf_xl_w, sheet_name="Observables_Filtradas")
+        st.download_button(
+            label=f"📥 Descargar Diagnóstico Kalman Completo — {kf_model.code} (.xlsx)",
+            data=_kf_xl_buf.getvalue(),
+            file_name=f"kalman_diagnostico_{kf_model.code}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="btn_dl_kalman_excel",
+        )
+    except Exception as _kf_xl_err:
+        st.warning(f"No se pudo generar el Excel de Kalman: {_kf_xl_err}")
 
 
 # ==============================================================================
