@@ -1554,6 +1554,8 @@ with tabs[0]:
     is_anchor_est = bool(df_hist_est_mask[focus_var].iloc[-1]) or (
         focus_var in ("pib_total", "pib_agro_min", "pib_no_transable") and last_q_anchor in emae_filled_qs
     ) or (
+        focus_var == "pib_industria" and last_q_anchor in set(monthly_audit_info.get("ipi_filled_quarters", []))
+    ) or (
         focus_var == "fisc_primario" and last_q_anchor in set(monthly_audit_info.get("pib_corr_est_quarters", []))
     )
     anchor_col_lbl = f"Ancla {last_q_anchor}{' (Est.)' if is_anchor_est else ''}"
@@ -2134,13 +2136,15 @@ with tabs[1]:
     st.plotly_chart(fig_irf, use_container_width=True)
 
     if any(c in comp_forecast["schools"] for c in ("TANK_MS", "TANK_3S")):
-        st.markdown("##### 🌾 Descomposición Sectorial de Actividad (VAB Transable 22% vs. No Transable 78%)")
         _sec_vars = ["pib_total", "pib_agro_min", "pib_no_transable"]
+        if "TANK_3S" in comp_forecast["schools"] and "pib_industria" in NUMERIC_OBS_COLUMNS:
+            _sec_vars.append("pib_industria")
+        st.markdown("##### 🌾 Descomposición Sectorial de Actividad (VAB Transable 22% | No Transable 78% | Industria 15%)")
         _fig_sec_irf = make_subplots(
             rows=1,
-            cols=3,
+            cols=len(_sec_vars),
             subplot_titles=[f"Δ {OBS_SHORT_LABELS[v]}" for v in _sec_vars],
-            horizontal_spacing=0.06,
+            horizontal_spacing=0.05,
         )
         for s_code, s_bundle in comp_forecast["schools"].items():
             mdl = s_bundle["model"]
@@ -2418,7 +2422,7 @@ with tabs[1]:
                 <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
                     <ul>
                         <li style="margin-bottom: 8px;">
-                            <b>1. Separación Explícita de la Industria Manufacturera (<code>N=16, M=12, K=12</code>):</b><br>
+                            <b>1. Separación Explícita de la Industria Manufacturera (<code>N=16, M=13, K=12</code>):</b><br>
                             Desdobla el VAB No Transable en <b>Servicios Puros (\\(63\\%\\), <code>y_serv</code>)</b> e <b>Industria Manufacturera (\\(15\\%\\), <code>y_ind</code>)</b>, manteniendo el <b>Sector Primario Exportador (\\(22\\%\\), <code>y_prim</code>)</b>. Cumple la identidad contable exacta \\(\\hat{y}_t = 0.63\\hat{y}_t^{\\text{serv}} + 0.15\\hat{y}_t^{\\text{ind}} + 0.22\\hat{y}_t^{\\text{prim}} + g_{\\text{pot},t}\\).
                         </li>
                         <li style="margin-bottom: 8px;">
@@ -3557,6 +3561,7 @@ with tabs[3]:
                     "eps_pi": ("ipc_total", 1.0, "% i.a."),
                     "eps_y": ("pib_total", 1.0, "% i.a."),
                     "eps_agro": ("pib_agro_min", 1.0, "% i.a."),
+                    "eps_ind": ("pib_industria", 1.0, "% i.a."),
                     "eps_i": ("tasa_bcra", 1.0, "% TNA"),
                     "eps_embi": ("embi", 0.01, "pb→100pb"),
                     "eps_b": ("brecha_ccl", 1.0, "% brecha"),
@@ -5479,7 +5484,7 @@ with tabs[9]:
     st.latex(r"\hat{y}_t = (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t}, \qquad \hat{y}_t^{\text{prim}} = \rho_{\text{prim}}\hat{y}_{t-1}^{\text{prim}} + \theta_{\text{tot,prim}}\widehat{tot}_t + 0.12\hat{q}_{t-1} + \varepsilon_t^{\text{agro}}")
     st.latex(r"\hat{y}_t^{\text{dom}} = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{dom}}] + \alpha_{y,\text{lag}}\hat{y}_{t-1}^{\text{dom}} + \alpha_{w,\text{HtM}}\hat{w}_t - \alpha_r\hat{r}_t + \alpha_{\text{fisc}}\widehat{fisc}_t + \varepsilon_t^y")
 
-    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 2 Curvas de Phillips (`TANK_3S`, Servicios + Industria + Primario)** ($N=16, M=12, K=12$):")
+    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 2 Curvas de Phillips (`TANK_3S`, Servicios + Industria + Primario)** ($N=16, M=13, K=12$):")
     st.latex(r"\hat{y}_t = \omega_{\text{serv}}\hat{y}_t^{\text{serv}} + \omega_{\text{ind}}\hat{y}_t^{\text{ind}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t} \qquad (0.63 + 0.15 + 0.22 = 1)")
     st.latex(r"\hat{y}_t^{\text{ind}} = \alpha_{\text{ind,lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{ind}}] + \alpha_{\text{ind,lag}}\hat{y}_{t-1}^{\text{ind}} + \alpha_{w,\text{ind}}\hat{w}_t - \alpha_{r,\text{ind}}\hat{r}_t - \theta_{q,\text{ind}}\hat{q}_t + \eta_{\text{ind},q}\hat{q}_{t-1} + \varepsilon_t^{\text{ind}}")
     st.latex(r"\hat{\pi}_t = (1-\omega_{\text{cpi,t}})\hat{\pi}_t^{\text{nt}} + \omega_{\text{cpi,t}}\hat{\pi}_t^{\text{t}}")

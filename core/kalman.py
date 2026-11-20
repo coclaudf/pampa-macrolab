@@ -53,7 +53,7 @@ def run_kalman_filter(
     if m == 0 or Z.shape != (m, n):
         return {"valid": False, "log_lik": -1e10}
 
-    Y_obs = df_hist[active_obs_names].to_numpy(dtype=float)
+    Y_obs = df_hist.reindex(columns=active_obs_names).to_numpy(dtype=float)
     T_obs = Y_obs.shape[0]
     Q_state = Q @ Sigma_eps @ Q.T
 

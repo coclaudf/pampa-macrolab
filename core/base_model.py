@@ -144,6 +144,7 @@ class BaseDSGEModel:
             "tot": 0.55,
             "salario_real": 0.65,
             "reservas_netas_var": 0.45,
+            "pib_industria": 0.90,
         }
         variances = [noise_std_map.get(obs, 0.50) ** 2 for obs in self.obs_names]
         return np.diag(variances)
@@ -213,6 +214,20 @@ class BaseDSGEModel:
                 row[s_idx["y_gap"]] = 1.0 / max(1.0 - omega, 0.5)
                 if "tot_ext" in s_idx:
                     row[s_idx["tot_ext"]] = -omega * 0.35 / max(1.0 - omega, 0.5)
+        elif obs_col == "pib_industria":
+            d = float(ss.get("pib_ind_pot", ss.get("pib_dom_pot", 1.8)))
+            if "y_ind" in s_idx:
+                row[s_idx["y_ind"]] = float(p.get("phi_y_ia", 1.0))
+                if "g_pot" in s_idx and float(p.get("endog_trend_active", 0.0)) > 0.5:
+                    row[s_idx["g_pot"]] = 1.0
+            elif "y_dom" in s_idx:
+                row[s_idx["y_dom"]] = 0.85
+                if "q_gap" in s_idx:
+                    row[s_idx["q_gap"]] = 0.20
+            elif "y_gap" in s_idx:
+                row[s_idx["y_gap"]] = 0.85
+                if "q_gap" in s_idx:
+                    row[s_idx["q_gap"]] = 0.20
         elif obs_col == "ipc_total":
             d = float(ss["pi_meta"])
             if "pi" in s_idx:

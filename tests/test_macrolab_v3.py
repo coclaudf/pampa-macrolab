@@ -51,7 +51,9 @@ class TestPampaMacroLabV3(unittest.TestCase):
 
     def test_01_master_dataset_15_variables_and_2026q3_anchor(self):
         self.assertEqual(list(self.df_master.columns), MASTER_COLUMNS)
-        self.assertEqual(len(MASTER_COLUMNS), 15)
+        self.assertEqual(len(MASTER_COLUMNS), 16)
+        self.assertIn("pib_industria", MASTER_COLUMNS)
+        self.assertFalse(self.df_master["pib_industria"].isna().any())
         self.assertEqual(str(self.df_master["trimestre"].iloc[0]), "2020Q1")
         self.assertEqual(str(self.df_master["trimestre"].iloc[-1]), "2026Q3")
         self.assertGreaterEqual(len(self.df_master), 20)
@@ -127,7 +129,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
             )
             self.assertEqual(fc["mean_states"].shape, (9, school.n_states))
             self.assertEqual(fc["mean_obs"].shape, (9, school.n_obs))
-            self.assertEqual(fc["mean_all_obs"].shape, (9, 14))
+            self.assertEqual(fc["mean_all_obs"].shape, (9, len(NUMERIC_OBS_COLUMNS)))
             self.assertFalse(fc["df_mean_all"].isna().any().any())
 
             # Verificar proyección unificada de las 6 variables clave + alias canónicos
@@ -151,7 +153,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertEqual(comp["future_quarters"][-1], "2028Q4")
             self.assertEqual(len(comp["schools"]), 5)
             self.assertIsNotNone(comp["consensus_mean"])
-            self.assertEqual(comp["consensus_mean"].shape, (9, 14))
+            self.assertEqual(comp["consensus_mean"].shape, (9, len(NUMERIC_OBS_COLUMNS)))
             self.assertFalse(comp["consensus_mean"].isna().any().any())
             self.assertFalse(comp["consensus_std"].isna().any().any())
 
@@ -1562,13 +1564,23 @@ class TestPampaMacroLabV3(unittest.TestCase):
         m_ms = MODEL_REGISTRY_V3["TANK_MS"]
         m_ar = MODEL_REGISTRY_V3["TANK_AR"]
 
-        # 1. Dimensiones exactas (N=16, M=12, K=12)
+        # 1. Dimensiones exactas (N=16, M=13, K=12) con pib_industria observable nativa
         self.assertEqual(m_3s.n_states, 16)
-        self.assertEqual(m_3s.n_obs, 12)
+        self.assertEqual(m_3s.n_obs, 13)
         self.assertEqual(m_3s.n_shocks, 12)
         for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi", "g_pot"):
             self.assertIn(st_req, m_3s.state_names)
+        self.assertIn("pib_industria", m_3s.obs_names)
         self.assertIn("eps_ind", m_3s.shock_names)
+
+        # 1b. Puente OLS IPI Manufacturero -> VAB Industria en Base_de_datos.csv
+        from data.monthly_bridge import aggregate_monthly_to_quarterly, load_monthly_dataset
+        df_m_ind, meta_ind = load_monthly_dataset(os.path.join(ROOT_DIR, "data", "Base_de_datos.csv"))
+        self.assertGreater(float(meta_ind.get("ipi_bridge_corr", 0.0)), 0.98)
+        self.assertTrue(bool(meta_ind.get("pib_industria_was_levels", False)))
+        df_q_ind, _prov_ind, audit_ind = aggregate_monthly_to_quarterly(df_m_ind, meta=meta_ind, start_quarter="2020Q1")
+        self.assertIn("2026Q3", audit_ind.get("ipi_filled_quarters", []))
+        self.assertFalse(df_q_ind["pib_industria"].isna().any())
 
         cal_path = os.path.join(ROOT_DIR, "workspace_dsge_ar", "calibrated_regime_2026.json")
         with open(cal_path, "r", encoding="utf-8") as f:
@@ -1599,6 +1611,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
             idx_tot = m_3s.obs_names.index("pib_total")
             idx_agro = m_3s.obs_names.index("pib_agro_min")
             idx_nt = m_3s.obs_names.index("pib_no_transable")
+            idx_ind_obs = m_3s.obs_names.index("pib_industria")
             np.testing.assert_allclose(
                 omega_prim_t * Z[idx_agro, :] + (1.0 - omega_prim_t) * Z[idx_nt, :],
                 Z[idx_tot, :],
@@ -1610,6 +1623,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertAlmostEqual(float(Z[idx_tot, idx_y_serv]), 1.6 * omega_serv_t, places=10)
             self.assertAlmostEqual(float(Z[idx_tot, idx_y_ind]), 1.6 * omega_ind_t, places=10)
             self.assertAlmostEqual(float(Z[idx_tot, idx_y_prim]), 1.6 * omega_prim_t, places=10)
+            self.assertAlmostEqual(float(Z[idx_ind_obs, idx_y_ind]), 1.6, places=10)
 
         # 4. Dinámica diferencial por sector y 2 Curvas de Phillips en IRFs
         sol_3s = m_3s.solve(DEFAULT_PARAMS)

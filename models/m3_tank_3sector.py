@@ -44,7 +44,7 @@ TANK_3S_STATE_LABELS = {
 TANK_3S_OBS = [
     "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
     "reservas_netas_var", "tasa_bcra", "embi", "fisc_primario", "tot",
-    "pib_agro_min", "pib_no_transable",
+    "pib_agro_min", "pib_no_transable", "pib_industria",
 ]
 TANK_3S_SHOCKS = [
     "eps_y", "eps_w", "eps_b", "eps_pi", "eps_q",
@@ -440,6 +440,11 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         Z[11, 13] = phi_y_ia * (omega_ind / w_non_prim)
         if endog_on:
             Z[11, 12] = 1.0
+        # 12: pib_industria (VAB Industria Manufacturera 15%, observable directa desde Base_de_datos.csv)
+        D[12] = float(steady_state.get("pib_ind_pot", steady_state.get("pib_dom_pot", 1.8)))
+        Z[12, 13] = phi_y_ia
+        if endog_on:
+            Z[12, 12] = 1.0
 
         return Z, D
 

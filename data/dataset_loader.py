@@ -13,6 +13,7 @@ MASTER_COLUMNS: List[str] = [
     "pib_total",
     "pib_agro_min",
     "pib_no_transable",
+    "pib_industria",
     "ipc_total",
     "ipc_nucleo",
     "ipc_regulados",
@@ -32,6 +33,7 @@ OBS_LABELS: Dict[str, str] = {
     "pib_total": "Crecimiento PIB Total Anual (%)",
     "pib_agro_min": "PIB Primario Exportador Agro/Energía/Minería (%)",
     "pib_no_transable": "PIB Mercado Interno / No Transable (%)",
+    "pib_industria": "VAB Industria Manufacturera (% i.a.)",
     "ipc_total": "Inflación Trimestral Anualizada IPC Total (%)",
     "ipc_nucleo": "Inflación Núcleo Anualizada (%)",
     "ipc_regulados": "Inflación Tarifas y Regulados Anualizada (%)",
@@ -49,6 +51,7 @@ OBS_SHORT_LABELS: Dict[str, str] = {
     "pib_total": "PIB Total (%)",
     "pib_agro_min": "PIB Agro/Minería (%)",
     "pib_no_transable": "PIB No Transable (%)",
+    "pib_industria": "PIB Industria (%)",
     "ipc_total": "Inflación Total (%)",
     "ipc_nucleo": "Inflación Núcleo (%)",
     "ipc_regulados": "IPC Regulados (%)",
@@ -66,6 +69,7 @@ OBS_UNITS: Dict[str, str] = {
     "pib_total": "% a/a",
     "pib_agro_min": "% a/a",
     "pib_no_transable": "% a/a",
+    "pib_industria": "% a/a",
     "ipc_total": "% anualiz.",
     "ipc_nucleo": "% anualiz.",
     "ipc_regulados": "% anualiz.",
@@ -283,6 +287,7 @@ def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
         "pib_total": pib_total,
         "pib_agro_min": pib_agro_min,
         "pib_no_transable": pib_no_transable,
+        "pib_industria": np.round(0.85 * pib_no_transable, 2),
         "ipc_total": ipc_total,
         "ipc_nucleo": ipc_nucleo,
         "ipc_regulados": ipc_regulados,
@@ -299,8 +304,8 @@ def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
 
 def normalize_uploaded_dataset(df_raw: pd.DataFrame, start_quarter: Optional[str] = "2020Q1") -> pd.DataFrame:
     """
-    Normaliza cualquier CSV/Excel cargado por el usuario al contrato de 15 columnas
-    de `dataset_maestro_ar.csv`. Soporta formato maestro v3.0, planillas legacy v2.1
+    Normaliza cualquier CSV/Excel cargado por el usuario al contrato de columnas
+    de `dataset_maestro_ar.csv`. Soporta formato maestro v3.0+, planillas legacy v2.1
     y la base mensual `Base_de_datos.csv` (`fecha`, `ipc_m`, `tasa_badlar`, etc.).
     """
     from data.monthly_bridge import aggregate_monthly_to_quarterly, is_monthly_schema, load_monthly_dataset
@@ -346,6 +351,11 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame, start_quarter: Optional[str
         ]
     if "pib_no_transable" not in df.columns:
         df["pib_no_transable"] = np.round((df["pib_total"] - 0.22 * df["pib_agro_min"]) / 0.78, 2)
+    if "pib_industria" not in df.columns:
+        df["pib_industria"] = [
+            float(base_ref.loc[q, "pib_industria"]) if q in base_ref.index else float(y_nt)
+            for q, y_nt in zip(df["trimestre"], df["pib_no_transable"])
+        ]
 
     if "ipc_total" not in df.columns:
         df["ipc_total"] = 18.0

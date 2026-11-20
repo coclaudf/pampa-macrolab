@@ -36,6 +36,8 @@ MONTHLY_VAR_SPECS: Dict[str, Dict[str, str]] = {
     "ipc_regulados_m": {"label": "Tarifas y Regulados Mensual (% m/m)", "short": "IPC Regulados (% m/m)", "unit": "% m/m"},
     "emae_yoy": {"label": "EMAE Desestacionalizado (% a/a)", "short": "EMAE (% a/a)", "unit": "% a/a"},
     "pib_nowcast_m": {"label": "Actividad / Puente PIB-EMAE (% a/a)", "short": "PIB / EMAE Nowcast (% a/a)", "unit": "% a/a"},
+    "ipi_yoy": {"label": "IPI Manufacturero INDEC (% a/a)", "short": "IPI Manufacturero (% a/a)", "unit": "% a/a"},
+    "pib_ind_nowcast_m": {"label": "Industria / Puente VAB-IPI (% a/a)", "short": "VAB Industria / IPI (% a/a)", "unit": "% a/a"},
     "salario_real_yoy": {"label": "Salario Real (% a/a)", "short": "Salario Real (% a/a)", "unit": "% a/a"},
     "tcr": {"label": "Tipo de Cambio Real Multilateral (ITCRM)", "short": "TCR Multilateral", "unit": "Índice"},
     "brecha_ccl": {"label": "Brecha Cambiaria CCL vs Oficial (%)", "short": "Brecha CCL (%)", "unit": "%"},
@@ -176,6 +178,46 @@ def load_monthly_dataset(
         np.nan,
     )
 
+    # IPI Manufacturero y puente OLS mensual -> VAB Industria Manufacturera (% i.a.)
+    if "ipi_manufacturero" in df.columns:
+        df["ipi_yoy"] = (df["ipi_manufacturero"] / df["ipi_manufacturero"].shift(12) - 1.0) * 100.0
+        df["ipi_m_mom"] = (df["ipi_manufacturero"] / df["ipi_manufacturero"].shift(1) - 1.0) * 100.0
+    else:
+        df["ipi_yoy"] = np.nan
+        df["ipi_m_mom"] = np.nan
+
+    ipi_intercept, ipi_slope, ipi_r, ipi_n = 0.0, 1.0, 1.0, 0
+    pib_ind_was_levels = False
+    if "pib_industria" in df.columns and df["pib_industria"].notna().any():
+        g_ind = df.groupby("trimestre", sort=True)
+        q_ind_raw = g_ind["pib_industria"].last()
+        valid_ind_raw = q_ind_raw.dropna()
+        if not valid_ind_raw.empty and float(valid_ind_raw.abs().median()) > 200.0:
+            pib_ind_was_levels = True
+            q_ind_yoy = (q_ind_raw / q_ind_raw.shift(4) - 1.0) * 100.0
+        else:
+            q_ind_yoy = q_ind_raw
+
+        if "ipi_yoy" in df.columns and df["ipi_yoy"].notna().any():
+            q_ipi_m = g_ind["ipi_manufacturero"].mean()
+            q_ipi_yoy = (q_ipi_m / q_ipi_m.shift(4) - 1.0) * 100.0
+            fit_ind = pd.DataFrame({
+                "pib_ind": q_ind_yoy,
+                "ipi_yoy": q_ipi_yoy,
+            }).dropna()
+            if len(fit_ind) >= 8 and float(fit_ind["ipi_yoy"].std()) > 1e-6:
+                sl_i, ic_i = np.polyfit(fit_ind["ipi_yoy"], fit_ind["pib_ind"], 1)
+                ipi_intercept = float(ic_i)
+                ipi_slope = float(sl_i)
+                ipi_r = float(np.corrcoef(fit_ind["ipi_yoy"], fit_ind["pib_ind"])[0, 1])
+                ipi_n = int(len(fit_ind))
+
+    df["pib_ind_nowcast_m"] = np.where(
+        df["ipi_yoy"].notna(),
+        ipi_intercept + ipi_slope * df["ipi_yoy"],
+        np.nan,
+    )
+
     # Salario real (nivel índice y variación interanual)
     if "salarios_nominal" in df.columns and "ipc_idx" in df.columns:
         df["salario_real_idx"] = (df["salarios_nominal"] / df["ipc_idx"]) * 100.0
@@ -230,6 +272,11 @@ def load_monthly_dataset(
         "emae_bridge_slope": round(bridge_slope, 4),
         "emae_bridge_corr": round(bridge_r, 4),
         "emae_bridge_n_quarters": bridge_n,
+        "ipi_bridge_intercept": round(ipi_intercept, 4),
+        "ipi_bridge_slope": round(ipi_slope, 4),
+        "ipi_bridge_corr": round(ipi_r, 4),
+        "ipi_bridge_n_quarters": ipi_n,
+        "pib_industria_was_levels": pib_ind_was_levels,
         "nt_discrepancy_count": nt_discrepancy_count,
         "nt_max_diff_pp": round(nt_max_diff, 2),
     }
@@ -289,9 +336,24 @@ def aggregate_monthly_to_quarterly(
     q["pib_no_transable"] = (
         g["pib_no_transable"].last().reindex(quarters_all) if "pib_no_transable" in df_m.columns else np.nan
     )
+    if "pib_industria" in df_m.columns:
+        raw_ind_q = g["pib_industria"].last().reindex(quarters_all)
+        valid_ind_q = raw_ind_q.dropna()
+        if not valid_ind_q.empty and float(valid_ind_q.abs().median()) > 200.0:
+            q["pib_industria"] = (raw_ind_q / raw_ind_q.shift(4) - 1.0) * 100.0
+            for qt in quarters_all:
+                if pd.notna(q.loc[qt, "pib_industria"]):
+                    prov.loc[qt, "pib_industria"] = "Observado (VAB Nivel → % i.a.)"
+        else:
+            q["pib_industria"] = raw_ind_q
+    else:
+        q["pib_industria"] = np.nan
+
     q["pib_corriente"] = g["pib_corriente"].last().reindex(quarters_all) if "pib_corriente" in df_m.columns else np.nan
     q["emae_q"] = g["emae_desestac"].mean().reindex(quarters_all) if "emae_desestac" in df_m.columns else np.nan
     q["emae_yoy"] = (q["emae_q"] / q["emae_q"].shift(4) - 1.0) * 100.0
+    q["ipi_q"] = g["ipi_manufacturero"].mean().reindex(quarters_all) if "ipi_manufacturero" in df_m.columns else np.nan
+    q["ipi_yoy"] = (q["ipi_q"] / q["ipi_q"].shift(4) - 1.0) * 100.0
     q["ipc_idx_q"] = g["ipc_idx"].mean().reindex(quarters_all)
 
     q["ipc_total"] = g["ipc_m"].apply(_compound_ann_from_monthly).reindex(quarters_all)
@@ -399,6 +461,22 @@ def aggregate_monthly_to_quarterly(
                     prov.loc[qt, "pib_no_transable"] = "Fórmula Contable (PIB - 0.22·Agro)/0.78"
                     nt_fixed_quarters.append(qt)
 
+    # Puente sombra IPI Manufacturero -> VAB Industria para trimestres pendientes (ej. 2026Q3)
+    ipi_filled_quarters: List[str] = []
+    ipi_sl = float(meta.get("ipi_bridge_slope", 1.0))
+    ipi_ic = float(meta.get("ipi_bridge_intercept", 0.0))
+    if fill_emae_bridge:
+        for qt in quarters_all:
+            if pd.isna(q.loc[qt, "pib_industria"]) and pd.notna(q.loc[qt, "ipi_yoy"]):
+                q.loc[qt, "pib_industria"] = ipi_ic + ipi_sl * float(q.loc[qt, "ipi_yoy"])
+                prov.loc[qt, "pib_industria"] = f"Puente IPI Manufacturero (OLS r={meta.get('ipi_bridge_corr', 0.99):.3f})"
+                ipi_filled_quarters.append(qt)
+    if fill_formulas:
+        for qt in quarters_all:
+            if pd.isna(q.loc[qt, "pib_industria"]) and pd.notna(q.loc[qt, "pib_no_transable"]):
+                q.loc[qt, "pib_industria"] = float(q.loc[qt, "pib_no_transable"])
+                prov.loc[qt, "pib_industria"] = "Fallback No Transable (sin VAB Ind./IPI)"
+
     # Marcar tasa_bcra como mapeada de BADLAR
     prov["tasa_bcra"] = "BADLAR (% TNA)"
 
@@ -421,6 +499,7 @@ def aggregate_monthly_to_quarterly(
         **meta,
         "quarters_out": [str(x) for x in q_out["trimestre"].tolist()],
         "emae_filled_quarters": [x for x in emae_filled_quarters if x in q_out["trimestre"].values],
+        "ipi_filled_quarters": [x for x in ipi_filled_quarters if x in q_out["trimestre"].values],
         "agro_filled_quarters": [x for x in agro_filled_quarters if x in q_out["trimestre"].values],
         "pib_corr_est_quarters": [x for x in pib_corr_est_quarters if x in q_out["trimestre"].values],
         "nt_fixed_quarters": [x for x in nt_fixed_quarters if x in q_out["trimestre"].values],
