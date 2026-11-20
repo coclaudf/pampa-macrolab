@@ -55,6 +55,7 @@ from core import (
     parse_and_validate_experiment_payload,
     generate_scenario_executive_report,
 )
+from core.kalman import run_kalman_filter
 from data import (
     MASTER_COLUMNS,
     MONTHLY_VAR_SPECS,
@@ -3757,7 +3758,7 @@ with tabs[3]:
             _df_kf_win = st.session_state["df_hist"][
                 st.session_state["df_hist"]["trimestre"].astype(str) >= str(clean_mem)
             ].reset_index(drop=True)
-            if _kf_sol.get("valid", False) and len(_df_kf_win) >= 2:
+            if _kf_sol.get("solved", False) and len(_df_kf_win) >= 2:
                 _kf_out = run_kalman_filter(_kf_primary_model, _kf_sol, _df_kf_win, _kf_p, st.session_state["steady_state"])
                 _kf_qs = _df_kf_win["trimestre"].astype(str).tolist()
                 _kf_eps_nat = pd.DataFrame(
