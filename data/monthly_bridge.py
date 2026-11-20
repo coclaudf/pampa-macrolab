@@ -535,6 +535,9 @@ def estimate_empirical_steady_states(
         ss["pib_pot_growth"] = round(float(np.clip(pib_m, 1.0, 4.5)), 2)
         if "pib_prim_pot" in ss:
             ss["pib_dom_pot"] = round((ss["pib_pot_growth"] - 0.22 * float(ss["pib_prim_pot"])) / 0.78, 2)
+    if "pib_industria" in df_hist.columns and df_hist["pib_industria"].notna().sum() >= 12:
+        ind_m = float(df_hist["pib_industria"].dropna().mean())
+        ss["pib_ind_pot"] = round(float(np.clip(ind_m, -1.0, 3.0)), 2)
     return ss
 
 

@@ -114,6 +114,7 @@ STEADY_STATE_DEFAULTS: Dict[str, float] = {
     "pib_pot_growth": 2.2,
     "pib_prim_pot": 3.6,
     "pib_dom_pot": 1.8,
+    "pib_ind_pot": 0.35,
     "pi_meta": 14.0,
     "pi_reg_eq": 15.0,
     "tcr_eq": 116.7,
