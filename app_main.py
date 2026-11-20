@@ -3572,6 +3572,7 @@ with tabs[3]:
                 while len(_w_q_factors) < 3:
                     _w_q_factors.insert(0, 1.0)
 
+                _tot_eq_ref = max(float(st.session_state["steady_state"].get("tot_eq", 136.8)), 1.0)
                 _cond_obs_map = {
                     "eps_pi": ("ipc_total", 1.0, "% i.a."),
                     "eps_reg": ("ipc_regulados", 1.0, "% i.a."),
@@ -3583,7 +3584,7 @@ with tabs[3]:
                     "eps_b": ("brecha_ccl", 1.0, "% brecha"),
                     "eps_res": ("reservas_netas_var", 1.0, "USD MM"),
                     "eps_fisc": ("fisc_primario", -1.0, "% PIB"),
-                    "eps_tot": ("tot", 1.0, "índice TdI"),
+                    "eps_tot": ("tot", 100.0 / _tot_eq_ref, "índice TdI→%"),
                 }
 
                 def _eval_seq_state(_cur_shocks: Dict[int, Dict[str, float]]):
@@ -3620,9 +3621,9 @@ with tabs[3]:
                     for _sc in _cond_order:
                         if _sc not in _step_targets:
                             continue
-                        # Re-evaluar expectativas intra-trimestre antes de FX y Salarios si ya entraron
-                        # shocks en este mismo trimestre (p. ej. eps_cost/eps_embi antes de eps_e, y eps_e antes de eps_w)
-                        if _dirty_intra_q and (_sc in _late_fx or _sc in _late_w):
+                        # Re-evaluar expectativas intra-trimestre cada vez que un shock previo en este mismo
+                        # trimestre ya alteró el estado (ej. eps_tot -> eps_agro, eps_i/eps_e -> eps_ind, etc.)
+                        if _dirty_intra_q:
                             _qpm_df, _ext_df = _eval_seq_state(_seq_shocks)
                             _dirty_intra_q = False
 

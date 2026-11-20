@@ -170,12 +170,13 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
 
         # ----------------------------------------------------------------------
         # Ec 0: Curva IS Servicios / No Transable Puro (y_serv, 63% VAB)
-        # Gobernada por salario real HtM, tasa real hump-shaped, fiscal y hoja de balance en t=0.
+        # Gobernada por salario real HtM, arrastre manufacturero (comercio/logística/B2B),
+        # tasa real hump-shaped, fiscal y hoja de balance en t=0.
         # ----------------------------------------------------------------------
         ay_lead_t = float(np.clip(0.70 * (1.0 - lam) * p["alpha_y_lead"], 0.06, 0.18))
-        ay_lag_t = float(np.clip(0.88 * p["alpha_y_lag"] + 0.16 * lam, 0.40, 0.60))
+        ay_lag_t = float(np.clip(0.70 * p["alpha_y_lag"] + 0.12 * lam, 0.32, 0.56))
         hump_share = float(np.clip(p.get("hump_lag_share", 0.45), 0.0, 0.85))
-        w_is_coef = 0.26 * lam * (alpha_w / 0.28)
+        w_is_coef = 0.50 * lam * (alpha_w / 0.28)
         # Elasticidad tasa real calibrada a baja profundización crediticia argentina (~10% crédito/PIB)
         r_is_coef = 0.45 * float(np.clip(p["alpha_r"], 0.08, 0.35))
 
@@ -184,6 +185,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         H[0, 0] = -ay_lag_t
         G[0, 1] = -(1.0 - hump_share) * w_is_coef
         H[0, 1] = -hump_share * w_is_coef
+        G[0, 13] = -0.20  # arrastre de industria sobre comercio mayorista, transporte y servicios B2B
         G[0, 7] = (1.0 - hump_share) * r_is_coef
         H[0, 7] = hump_share * r_is_coef
         G[0, 2] = 0.01 * (1.0 - lam)
