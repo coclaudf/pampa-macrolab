@@ -162,7 +162,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
         aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, 0.15))
 
-        rho_i_eff = float(np.clip(0.68 + 0.11 * p["rho_i"], 0.71, 0.775))
+        rho_i_eff = float(np.clip(0.66 + 0.11 * p["rho_i"], 0.68, 0.76))
         phi_pi_eff = float(np.clip(1.015 + 0.03 * (p["phi_pi"] - 1.0), 1.015, 1.06))
         rho_embi_eff = float(np.clip(0.85 * p["rho_embi"], 0.25, 0.66))
         rho_fisc_eff = float(np.clip(0.90 * p["rho_fisc"], 0.20, 0.66))
@@ -176,7 +176,8 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         ay_lag_t = float(np.clip(0.88 * p["alpha_y_lag"] + 0.16 * lam, 0.40, 0.60))
         hump_share = float(np.clip(p.get("hump_lag_share", 0.45), 0.0, 0.85))
         w_is_coef = 0.26 * lam * (alpha_w / 0.28)
-        r_is_coef = 0.72 * float(np.clip(p["alpha_r"], 0.08, 0.35))
+        # Elasticidad tasa real calibrada a baja profundización crediticia argentina (~10% crédito/PIB)
+        r_is_coef = 0.45 * float(np.clip(p["alpha_r"], 0.08, 0.35))
 
         G[0, 0] = 1.0
         F[0, 0] = -ay_lead_t
@@ -293,8 +294,8 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[9, 0] = tau_a * omega_serv
         G[9, 13] = tau_a * omega_ind
         G[9, 11] = tau_a * omega_prim
-        H[9, 6] = -0.005 * theta_qf
-        H[9, 3] = 0.005 * theta_qf
+        H[9, 6] = -0.0025 * theta_qf  # menor peso cuasifiscal tras desarme de LELIQ/Pases
+        H[9, 3] = 0.0025 * theta_qf
         M[9, 8] = -1.0  # eps_fisc
 
         # ----------------------------------------------------------------------
@@ -482,8 +483,9 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         D[4], Z[4, 4] = float(steady_state["tcr_eq"]), float(steady_state["tcr_eq"]) / 100.0
         # 5: reservas_netas_var
         D[5], Z[5, 5] = float(steady_state["reservas_var_eq"]), 1.0
-        # 6: tasa_bcra
-        D[6], Z[6, 6] = float(steady_state["r_neutral"] + steady_state["pi_meta"]), 1.0
+        # 6: tasa_bcra (mapeada a BADLAR: ancla real neutral ~1.5% TNA en vez de 4.5%)
+        r_neutral_badlar = max(float(steady_state["r_neutral"]) - 3.0, 1.5)
+        D[6], Z[6, 6] = r_neutral_badlar + float(steady_state["pi_meta"]), 1.0
         # 7: embi
         D[7], Z[7, 8] = float(steady_state["embi_eq"]), 100.0
         # 8: fisc_primario
