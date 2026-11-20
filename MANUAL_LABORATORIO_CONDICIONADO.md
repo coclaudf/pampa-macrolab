@@ -38,17 +38,23 @@ El laboratorio tiene dos modos de trabajo en la matriz de shocks:
 | **`eps_w`** *(Modo Real, default)* | Salario Real / Paritaria | Desvío en **pp** de variación real interanual del salario. | **Variación i.a. del Salario Real (%)** objetivo/observada (ej. `4.38`, `-0.55`, `-4.69`). |
 | **`eps_w`** *(Con check `💵 Pauta Salarial Nominal` ON)* | **Pauta Salarial Nominal** | *(Requiere Modo Secuencial ON)* | **Variación nominal trimestral (%)** del salario/RIPTE respecto al trimestre anterior (ej. `3.03` para 1% m/m). El modelo la deflacta con su propia inflación proyectada y deduce la sorpresa real i.a. |
 
-### B. Otros canales exógenos (funcionan como shocks directos en ambos modos)
+### B. Canales adicionales con soporte de `¿Condicional?` (por variable) o shock directo
 
-| Canal | Qué representa | Unidad a ingresar |
-| :--- | :--- | :--- |
-| **`eps_cost`** | **Energía / Tarifas / Petróleo (Oferta)** | **pp de inflación anualizada** de impacto directo por costos (ej. `+10.0` o `+14.0`). Internamente suma `+1.0 × valor` en inflación y resta `-0.18 × valor` en actividad (`eps_y`) para capturar el efecto estanflacionario sobre el ingreso disponible sin tocar `eps_pi`. |
-| **`eps_i`** | Política Monetaria (Regla de Taylor) | **pp** de tasa nominal anualizada sobre la regla del BCRA (ej. `+5.0` = suba de tasa de 500 pb). |
-| **`eps_fisc`** | Política Fiscal Primaria | **pp del PIB** sobre el resultado primario (signo según convención del modelo; ver signo en el editor). |
-| **`eps_embi`** | Riesgo País (EMBI) | **100 pb** o **pb** según escala del canal (revisar valores de referencia en el editor). |
-| **`eps_b`** | Brecha Cambiaria CCL | **pp** de desvío sobre la brecha financiera. |
-| **`eps_tot`** | Términos de Intercambio | **pp** de desvío del índice de TdI respecto a su equilibrio. |
-| **`eps_res`** | Cuenta Financiera / Reservas | **USD miles de millones (bn)** de flujo neto trimestral de reservas. |
+| Canal | Qué representa | Si **`¿Condicional?` = TILDADO** (Objetivo / Dato Real) | Si **`¿Condicional?` = DESTILDADO** (Shock Puro) |
+| :--- | :--- | :--- | :--- |
+| **`eps_agro`** | VAB Primario (`pib_agro_min`, 22% VAB) | **Crecimiento `% i.a.` observado/objetivo** (ej. `13.97`, `17.03`). | Shock físico/productivo puro (`pp`). |
+| **`eps_ind`** | VAB Industrial (`pib_industria`, 15% VAB en `TANK_3S`) | **Crecimiento `% i.a.` observado/objetivo** (ej. `-5.08`, `-1.82`). | Shock de competitividad/oferta industrial (`pp`). |
+| **`eps_reg`** | Tarifas y Regulados (`ipc_regulados` en `TANK_3S`) | **Inflación Regulados `% anualiz.`** (ej. `28.62`, `18.43`). | Shock tarifario puro (`pp`). |
+| **`eps_i`** | Tasa de Política / BADLAR (`tasa_bcra`) | **Tasa `% TNA` observada/objetivo** (ej. `34.88`, `21.49`). | Innovación de tasa sobre regla de Taylor (`pp`). |
+| **`eps_fisc`** | Resultado Fiscal Primario (`fisc_primario`) | **Superávit/Déficit primario `% PIB`** (signo `+` superávit). | Impulso fiscal expansivo (`% PIB`). |
+| **`eps_embi`** | Riesgo País (`embi`) | **Nivel EMBI en `pb`** (ej. `747`, `553`; escala auto `÷100`). | Shock de prima soberana (`100 pb`). |
+| **`eps_b`** | Brecha Cambiaria CCL (`brecha_ccl`) | **Brecha `%`** (ej. `5.0`, `6.0`). | Shock de brecha (`pp`). |
+| **`eps_tot`** | Términos de Intercambio (`tot`) | **Índice TdI** (ej. `140.68`; reescalado auto `× 100 / tot_eq`). | Shock porcentual de TdI (`%`). |
+| **`eps_res`** | Flujo de Reservas (`reservas_netas_var`) | **Variación trimestral `USD MM`** (ej. `2.01`, `2.78`). | Shock de cuenta financiera (`USD MM`). |
+| **`eps_d`** | Deuda Pública / Valuación (`TANK_3S`) | *Sin condicionamiento directo en tabla; shock puro.* | Shock de valuación de Deuda/PIB (`pp PIB`). |
+| **`eps_cost`** | **Energía / Tarifas / Petróleo (Oferta)** | *Sin observable directo; shock puro.* | **pp de IPC i.a.** (`+1.0 × valor` en `eps_pi` y `-0.18 × valor` en `eps_y`). |
+
+> **Re-evaluación Causal Intra-Trimestre:** El motor re-evalúa el estado esperado **después de cada variable condicionada** dentro del mismo trimestre. Si condicionás **`eps_tot` y `eps_agro`** juntos, primero aplica el efecto de los precios internacionales (`tot`) sobre el Agro y luego calcula en `eps_agro` únicamente el **shock productivo propio del sector** (clima, cosecha, Vaca Muerta), evitando cualquier doble conteo.
 
 ---
 
@@ -59,13 +65,11 @@ En Argentina, casi todos los datos de coyuntura salen mensuales (IPC, RIPTE, TCN
 1. **Tasas de variación trimestral (`eps_e`, `eps_w` en modo nominal):**
    Usá siempre **capitalización compuesta** (no suma simple, especialmente cuando las tasas superan 2% mensual):
    $$r_{\text{trim}} (\%) = \left[(1 + r_{m1})(1 + r_{m2})(1 + r_{m3}) - 1\right] \times 100$$
-   - *Ejemplo 1% mensual parejo:* $((1.01)^3 - 1)\times 100 = \mathbf{3.03\%}$ (a 1% mensual, la suma simple `3.00%` es un proxy aceptable; a 5% mensual, la diferencia es importante: compuesto `15.76%` vs simple `15.0%`).
 
-2. **Tasas trimestrales anualizadas (`eps_pi`):**
-   $$r_{\text{anualizada}} (\%) = \left[(1 + r_{m1})(1 + r_{m2})(1 + r_{m3})\right]^4 - 1 \times 100$$
-   - *Ejemplo 2% mensual parejo:* $((1.02)^3)^4 - 1 = (1.02)^{12} - 1 = \mathbf{26.82\%}$.
+2. **Tasas trimestrales anualizadas (`eps_pi`, `eps_reg`):**
+   $$r_{\text{anualizada}} (\%) = \left(\left[(1 + r_{m1})(1 + r_{m2})(1 + r_{m3})\right]^4 - 1\right) \times 100$$
 
-3. **Variables en nivel o promedio trimestral (`tcr`, `brecha_ccl`, `embi`, `tasa_bcra`):**
+3. **Variables en nivel o promedio trimestral (`tcr`, `brecha_ccl`, `embi`, `tasa_bcra`, `tot`):**
    Se toma el **promedio aritmético** de los 3 meses del trimestre.
 
 ---
@@ -73,17 +77,19 @@ En Argentina, casi todos los datos de coyuntura salen mensuales (IPC, RIPTE, TCN
 ## 4. Anclas y Aprendizaje Dinámico: cuándo activarlos
 
 - **Para auditar la capacidad pura del modelo (Zero Look-Ahead):**
-  Dejá **desactivados** `"🎯 Activar Sendero de Metas Anunciadas"` y `"⚡ Anclas Adaptativas Endógenas"`. Así evaluás si las ecuaciones de `SOE-TANK` por sí solas reproducen la economía sin "ayuda" de metas futuras.
+  Dejá **desactivados** `"🎯 Activar Sendero de Metas Anunciadas"` y `"⚡ Anclas Adaptativas Endógenas"`. Así evaluás si las ecuaciones del modelo por sí solas reproducen la economía sin ayuda de metas futuras.
 - **Para simular cambios de régimen futuros (2027–2028):**
-  Activá el sendero de metas cuando quieras evaluar un programa con nueva ancla nominal (por ejemplo, convergencia de inflación meta o nuevo equilibrio de TCR) y compará contra el baseline sin anclas.
+  Activá el sendero de metas cuando quieras evaluar un programa con nueva ancla nominal y compará contra el baseline sin anclas.
 
 ---
 
-## 5. Checklist rápido para leer el Excel descargado (`.xlsx`)
+## 5. Checklist rápido para leer el Excel Completo del Laboratorio (`.xlsx`)
 
-Al presionar **`📥 Descargar Estimaciones del Laboratorio (.xlsx)`**, revisá las hojas en este orden:
+Al presionar **`📥 Descargar Excel Completo del Laboratorio (20 Variables + Errores + Kalman) (.xlsx)`**, revisá las hojas en este orden:
 
-1. **`Auditoria_Secuencial`:** Verificá que `Esperado Actualizado + Sorpresa Neta Inyectada = Objetivo Cargado (Real i.a.)`. En `eps_w` nominal, chequeá la columna `Detalle` (`Nom X% / IPCq Y%`) para validar el deflactor endógeno que usó el modelo.
-2. **`Proyeccion_SOE_TANK` vs `Observado`:** Compará trimestre a trimestre niveles y puntos de giro.
-3. **`Baseline_Sin_Shocks`:** Contrastá cuánto cambió la trayectoria gracias a los shocks cargados frente al modelo ciego.
-4. **`Metricas_OOS`:** Mirá primero **Acierto Dirección (%)** y **Theil U1** (< 0.30 es bueno), y luego el desglose de **RMSE por variable** para detectar exactamente qué ecuación concentra el desvío.
+1. **`Auditoria_Secuencial`:** Verificá `Esperado Actualizado`, `Objetivo Cargado` y `Sorpresa Neta Inyectada` canal por canal (con re-evaluación intra-trimestre).
+2. **`Proyeccion_{modelo}` vs `Observado` vs `Baseline_{modelo}`:** Contienen las **20 variables completas** (`pib_total`, `pib_agro_min`, `pib_industria`, `pib_no_transable`, los **5 bloques de IPC**, `tcr`, `brecha_ccl`, `tasa_bcra`, `embi`, `fisc_primario`, `tot`, `salario_real`, `reservas_netas_var`, `rin_stock_bn`, `deuda_pib`, `m2_real_var`).
+3. **`Errores_Sim_vs_Obs`:** Matriz directa `Proyectado − Observado` en las 20 variables para identificar qué ecuación o sector concentra el desvío en cada trimestre.
+4. **`Kalman_Shocks_Sigma` y `Kalman_Shocks_Nat`:** Shocks estructurales que el Filtro de Kalman extrae de los datos reales observados (en desvíos estándar `σ` y en unidades naturales), ideales para contrastar contra **`Shocks_Cargados`**.
+5. **`Kalman_Descomp_PIB` y `Kalman_Descomp_IPC`:** Contribución exacta de cada shock estructural al crecimiento del PIB y a la inflación en la ventana evaluada.
+6. **`Metricas_OOS`** (y **`Mensualizado_OOS`** si elegiste frecuencia mensual en la barra lateral).

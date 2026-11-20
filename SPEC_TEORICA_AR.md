@@ -62,32 +62,38 @@ $$K_t = 0.35 \cdot (1 - \omega)$$
 
 ---
 
-## 2. Arquitectura de Datos Dual: Base Mensual (`Base_de_datos.csv`) y Dataset Maestro (`dataset_maestro_ar.csv`)
+## 2. Arquitectura de Datos Dual: Base Mensual (`Base_de_datos.csv`, 28 col.) y Dataset Maestro (`dataset_maestro_ar.csv`, 21 col.)
 
 ### 2.1 Dataset Maestro Trimestral (`dataset_maestro_ar.csv`)
-El núcleo analítico y todos los filtros de Kalman consumen exactamente 15 series trimestrales estandarizadas (ventana por defecto `2020Q1–2026Q3`, extensible en Tab 9 a `2016Q1+` o `2005Q1+` desde la base mensual):
-1. `trimestre`: Identificador temporal (ej. `2024Q1`).
+El núcleo analítico y los filtros de Kalman consumen **21 columnas trimestrales estandarizadas** (`trimestre` + **20 series numéricas**, ventana por defecto `2020Q1–2026Q3`, extensible en Tab 9 a `2016Q1+` o `2005Q1+` desde la base mensual; ver detalle completo en [`docs/DICCIONARIO_DATOS_Y_TRANSFORMACIONES.md`](docs/DICCIONARIO_DATOS_Y_TRANSFORMACIONES.md)):
+1. `trimestre`: Identificador temporal (ej. `2026Q3`).
 2. `pib_total`: Crecimiento PIB Anual (% i.a.).
-3. `pib_agro_min`: Crecimiento PIB Primario Exportador Agro/Energía/Minería (% i.a.).
-4. `pib_no_transable`: Crecimiento PIB Mercado Interno Industria/Comercio/Construcción (% i.a.).
-5. `ipc_total`: Inflación Trimestral Anualizada (%).
-6. `ipc_nucleo`: Inflación Núcleo Anualizada (%).
-7. `ipc_regulados`: Inflación Tarifas y Regulados Anualizada (%).
-8. `tcr`: Índice Tipo de Cambio Real Multilateral (Equilibrio = 100).
-9. `brecha_ccl`: Brecha Cambiaria Financiera CCL vs Oficial (% / pp).
-10. `tasa_bcra`: Tasa de Política Monetaria (% TNA, unificada en serie continua BADLAR `tasa_badlar`).
-11. `embi`: Prima de Riesgo Soberano EMBI (pb).
-12. `fisc_primario`: Resultado Fiscal Primario (% PIB, $+ =$ Superávit).
-13. `tot`: Índice de Términos de Intercambio (Base = 100).
-14. `salario_real`: Variación Interanual Salario Real Promedio RIPTE/INDEC (%).
-15. `reservas_netas_var`: Variación Trimestral de Reservas Internacionales Netas (miles de millones USD).
+3. `pib_agro_min`: Crecimiento VAB Primario Exportador Agro/Energía/Minería (% i.a., 22% VAB).
+4. `pib_no_transable`: Crecimiento VAB No Primario (% i.a., 78% VAB = Servicios 63% + Industria 15%).
+5. `pib_industria`: Crecimiento VAB Industria Manufacturera (% i.a., 15% VAB; observable nativa en `TANK_3S`).
+6. `ipc_total`: Inflación Trimestral Anualizada (%).
+7. `ipc_nucleo`: Inflación Núcleo Anualizada (%; observable nativa de $\pi_{\text{core}}$ en `TANK_3S`).
+8. `ipc_regulados`: Inflación Tarifas y Regulados Anualizada (%; observable nativa de $\pi_{\text{reg}}$ en `TANK_3S`).
+9. `ipc_bienes`: Inflación Bienes Anualizada (%; observable nativa de $\pi_t$ Transable en `TANK_3S`).
+10. `ipc_servicios`: Inflación Servicios Anualizada (%; observable nativa de $\pi_{nt}$ No Transable en `TANK_3S`).
+11. `tcr`: Índice Tipo de Cambio Real Multilateral ITCRM (Equilibrio = `tcr_eq`).
+12. `brecha_ccl`: Brecha Cambiaria Financiera CCL vs Oficial (% / pp).
+13. `tasa_bcra`: Tasa de Política Monetaria (% TNA, serie continua BADLAR `tasa_badlar`).
+14. `embi`: Prima de Riesgo Soberano EMBI (pb).
+15. `fisc_primario`: Resultado Fiscal Primario LTM 4Q (% PIB, $+ =$ Superávit).
+16. `tot`: Índice de Términos de Intercambio (Base 2004 = 100).
+17. `salario_real`: Variación Interanual Salario Real Promedio RIPTE/INDEC (%).
+18. `reservas_netas_var`: Flujo Trimestral de Reservas Internacionales (miles de millones USD).
+19. `rin_stock_bn`: Stock de Reservas Internacionales Netas `RIN_Neta_Tesoro` al cierre del trimestre (miles de millones USD; observable nativa de `rin_stock` en `TANK_3S`).
+20. `deuda_pib`: Deuda Pública Bruta de la Administración Central (% PIB LTM 4Q; observable nativa de `d_pib` en `TANK_3S`).
+21. `m2_real_var`: Variación Interanual de M2 Privado Real deflactado por IPC (% i.a.).
 
 ### 2.2 Puente Matemático Mensual–Trimestral y Desagregación (`data/monthly_bridge.py`)
-La fuente primaria observada es `data/Base_de_datos.csv` (`2004-01` en adelante, delimitador `;`, separador de miles `,`). Los insumos oficiales siguen las convenciones exactas del INDEC y Secretaría de Hacienda:
-- `EMAE`: Estimador Mensual de Actividad Económica **desestacionalizado**.
-- `pib_total`: Variación interanual del PIB trimestral real (**INDEC Cuadro 2** de Oferta y Demanda Globales).
-- `pib_corriente`: PIB nominal a precios corrientes sin ajuste estacional (**INDEC Cuadro 8** de Oferta y Demanda Globales), expresado en **valores anualizados** ($\text{PIB}^{\text{Cuadro 8}}_t = 4 \times \text{PIB}^{q}_t$).
-- `fisc_primario`: Resultado primario base caja (AIF Nación) mensual en millones de ARS corrientes, sin desestacionalizar.
+La fuente primaria observada es `data/Base_de_datos.csv` (`2004-01` en adelante, 28 columnas, delimitador `;`). Los insumos oficiales siguen las convenciones exactas del INDEC, BCRA y Secretaría de Finanzas:
+- `emae_desestac` e `ipi_manufacturero`: Índices mensuales de actividad general e industrial INDEC (con puentes OLS históricos $r \approx 0.99$ hacia `pib_total` y `pib_industria` para trimestres pendientes).
+- `pib_total` y `pib_industria`: Variación interanual del PIB (**INDEC Cuadro 2**) y nivel real de VAB manufacturero (auto-convertido a `% i.a.`).
+- `pib_corriente`: PIB nominal a precios corrientes sin ajuste estacional (**INDEC Cuadro 8**), expresado en **valores anualizados** ($\text{PIB}^{\text{Cuadro 8}}_t = 4 \times \text{PIB}^{q}_t$).
+- `fisc_primario` y `deuda_bruta_usd`: Resultado primario mensual base caja (millones de ARS) y stock de deuda bruta (millones de USD, valuado al `tc_oficial` de cierre), ambos divididos por el **PIB nominal LTM 4Q** ($\sum_{j=0}^3 \text{PIB}^{\text{Cuadro 8}}_{t-j}/4$).
 
 Al detectar un archivo mensual más reciente o una carga desde la interfaz, `monthly_bridge.py` ejecuta las siguientes transformaciones auditables:
 1. **Inflación Trimestral Anualizada Exacta:**

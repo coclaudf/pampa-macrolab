@@ -62,19 +62,42 @@ Cada fila se comporta de forma independiente según su checkbox:
 | **`eps_b`** | Brecha Cambiaria CCL | **Brecha CCL (%)** (ej. `5.0`). | Shock de brecha (`pp`). |
 | **`eps_res`** | Reservas Netas (RIN) | **Flujo de reservas (USD MM)**. | Shock financiero / reservas (`USD MM`). |
 | **`eps_fisc`** | Resultado Fiscal Primario | **Superávit/Déficit primario (% PIB)** (signo invertido internamente: mayor superávit = menor impulso). | Impulso fiscal expansivo (`% PIB`). |
-| **`eps_tot`** | Términos de Intercambio | **Índice TdI** (nivel). | Shock de TdI (`%`). |
+| **`eps_tot`** | Términos de Intercambio | **Índice TdI** (nivel; reescalado internamente por `100 / tot_eq`). | Shock de TdI (`%`). |
+| **`eps_reg`** | Tarifas y Regulados (`TANK_3S`) | **IPC Regulados (% anualiz.)**. | Shock directo a precios regulados (`pp`). |
+| **`eps_d`** | Deuda Pública / Valuación (`TANK_3S`) | *Sin condicionamiento directo en tabla; shock puro.* | Shock de valuación/stock de Deuda/PIB (`pp PIB`). |
 | **`eps_cost`** | **Tarifas / Energía / Petróleo (Precios)** | *Sin observable directo en dataset; si se tilda pasa como shock puro.* | **Incidencia directa en IPC i.a. (`pp`)**: `+10` suma `+10 pp` a `eps_pi` y `-1.8 pp` a `eps_y`. |
 
 > [!NOTE]
 > **Supuesto de Inflación Internacional ($\pi^*$) en el pasaje TCN $\to$ TCR (`eps_e`):**
 > * El `tcr` del dataset es el **ITCRM multilateral**, mientras que `eps_e` ingresa la variación nominal bilateral del dólar oficial (ARS/USD).
 > * Para evitar una apreciación real artificial por omitir precios externos, el Laboratorio OOS asume por defecto una **inflación internacional $\pi^* = +0.70\%$ trimestral** ($\approx 2.83\%$ anual) aplicada **exclusivamente** en el numerador de la conversión `eps_e (Nom→Real)`.
-> * Este supuesto puede modificarse libremente desde el campo **`Inflación internacional π* (% trim., solo TCN → TCR)`** de la Pestaña 4 si se desea simular un cambio en precios internacionales o movimientos de monedas socias (Real, Euro, etc.). Para ejercicios históricos ex-post donde ya se cuenta con el ITCRM observado, también puede condicionarse directamente `eps_q` ($\Delta\text{TCR}\%$ real).
+> * Este supuesto puede modificarse libremente desde el campo **`Inflación internacional π* (% trim., solo TCN → TCR)`** de la Pestaña 4.
 
-> [!TIP]
-> **Buenas prácticas econométricas:**
-> * No tildes simultáneamente variables atadas por una misma ecuación de política si no querés sobre-restringir el modelo (por ejemplo, si ya condicionás `eps_e`, `eps_w` y `eps_agro`, dejá que `eps_pi`, `eps_y` e `eps_i` respondan endógenamente).
-> * Nunca cargues `Δtasa` observada como shock puro en `eps_i` destildado: la regla de Taylor ya ajusta la tasa endógenamente cuando baja la inflación; restarle además `Δtasa` duplica el relajamiento monetario.
+> [!IMPORTANT]
+> **Re-evaluación Causal Intra-Trimestre (Cero Doble Conteo entre Shocks Condicionales):**
+> * Cuando condicionás múltiples variables en un mismo trimestre (por ejemplo, **`eps_tot` + `eps_agro`** o **`eps_i` + `eps_ind`**), el motor re-evalúa el estado esperado **después de cada variable** dentro del mismo trimestre.
+> * **Interpretación económica directa (`eps_tot` vs `eps_agro`):** Si solo condicionás `eps_tot`, el modelo proyecta cuánto crece el Agro únicamente por precios internacionales. Si además condicionás `eps_agro` con el dato real de `pib_agro_min`, la columna **`Sorpresa Neta Inyectada`** de `eps_agro` en `Auditoria_Secuencial` mide **exactamente el shock físico/productivo propio del sector** (clima, cosecha, Vaca Muerta), limpio del efecto precios.
+
+### 3.4. Nuevos Paneles de Diagnóstico en el Laboratorio OOS (Pestaña 4)
+Debajo de los 6 gráficos principales y de la tabla de métricas OOS, el Laboratorio despliega automáticamente tres herramientas clave:
+1. **`📊 Variables Desagregadas del Laboratorio (20 Series)`:** Permite inspeccionar gráficos comparativos (*Real Observado vs. Proyectado vs. Baseline sin shocks*), tablas por bloque y la matriz de errores (`Proyectado − Observado`) sobre los **4 bloques completos**:
+   * **Actividad Sectorial (VAB):** `pib_total`, `pib_agro_min`, `pib_industria`, `pib_no_transable`.
+   * **Inflación Desagregada (5 Bloques):** `ipc_total`, `ipc_nucleo`, `ipc_bienes`, `ipc_servicios`, `ipc_regulados`.
+   * **Tasa, Cambiario y Riesgo:** `tasa_bcra`, `tcr`, `brecha_ccl`, `salario_real`, `embi`.
+   * **Fiscal, Externo y Stock-Flujo:** `fisc_primario`, `tot`, `reservas_netas_var`, `rin_stock_bn`, `deuda_pib`, `m2_real_var`.
+2. **`🔬 Diagnóstico Kalman de la Ventana OOS`:** Extrae con el Filtro de Kalman los shocks estructurales que efectivamente golpearon la economía real en la ventana evaluada:
+   * **Ranking de Top Shocks Reales (`|z| >= 1.5σ`)**: muestra de un vistazo qué shocks reales explican la dinámica observada para compararlos contra tus `Shocks_Cargados` y detectar qué canal explica cualquier desvío.
+   * **Tablas completas de shocks en `σ` y en unidades naturales**, más **gráfico de barras apiladas de Descomposición Histórica de PIB e Inflación**.
+3. **`📅 Proyección Mensualizada del Laboratorio OOS`:** Se activa automáticamente cuando seleccionás **`Mensual (Anualizada i.a.)`** o **`Mensual (Mensualizada m/m)`** en el selector **`Frecuencia de Visualización`** de la barra lateral izquierda, convirtiendo las 5 series de IPC a tasa efectiva mensual `% m/m` con $(1 + \pi_{\text{anual}})^{1/12} - 1$.
+
+### 3.5. Exportación Completa a Excel en Pestaña 4 y Pestaña 7
+* **En Pestaña 4 (`📥 Descargar Excel Completo del Laboratorio (.xlsx)`):** exporta hasta **11 hojas** con las **20 variables completas**:
+  * `Proyeccion_{modelo}`, `Observado`, `Baseline_{modelo}` (las 20 series del dataset maestro).
+  * `Errores_Sim_vs_Obs` (diferencia exacta `Proyectado − Observado` en las 20 variables).
+  * `Metricas_OOS`, `Auditoria_Secuencial`, `Shocks_Cargados`.
+  * `Kalman_Shocks_Nat`, `Kalman_Shocks_Sigma`, `Kalman_Descomp_PIB`, `Kalman_Descomp_IPC` (y `Mensualizado_OOS` si está activa la vista mensual).
+* **En Pestaña 7 (`📥 Descargar Diagnóstico Kalman Completo (.xlsx)`):** exporta `Shocks_Sigma`, `Shocks_Naturales`, `Descomp_{estado}`, `Estados_Filtrados` y `Observables_Filtradas`.
+* **En Pestaña 5 (`▶️ Ejecutar Validación Rolling-Window OOS + Diebold-Mariano`):** evalúa pronósticos recursivos con ventana expansiva a horizontes $h \in \{1, 2, 4, 8\}$ y test de significancia estadística **Diebold-Mariano (corrección HLN 1997)** entre `TANK_3S`, `TANK_MS` y `TANK_AR`, con descarga a Excel.
 
 ---
 

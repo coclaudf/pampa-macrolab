@@ -8,9 +8,13 @@ Este documento registra el plan de trabajo futuro para:
 
 ## 1. Línea Base Actual (`PAMPA-MacroLab v3.5`)
 
-* **Modelo:** `TANK_MS` semi-estructural multisectorial (13 estados, 12 observables, 11 shocks estructurales), desdoblando el VAB en `y_dom` (78% resto doméstico) e `y_prim` (22% agro/energía/minería), con canal de competitividad rezagado (`t-1`) separado de la hoja de balance (`t=0`).
-* **Desempeño OOS de referencia (`2025Q3–H6`):** `Theil U1 = 0.1350`, `Theil U2 = 0.6677`, `RMSE Norm = 0.938`, `RMSE PIB = 0.76`, `Acierto Dirección = 83.3%`, `rho = 0.8100`, `3/3` stress-tests aprobados.
-* **Tests actuales:** documentados en [TESTS_VALIDACION_TANK_MS.md](TESTS_VALIDACION_TANK_MS.md).
+* **Modelo por defecto (`TANK_MS`):** semi-estructural multisectorial (`N=13, M=12, K=11`), desdoblando el VAB en `y_dom` (78% resto doméstico) e `y_prim` (22% agro/energía/minería), con canal de competitividad rezagado (`t-1`) separado de la hoja de balance (`t=0`).
+* **Modelo extendido ya implementado en producción (`TANK_3S`, [`models/m3_tank_3sector.py`](../models/m3_tank_3sector.py) — `N=20, M=19, K=14`):** materializa los bloques **3.2 y 3.4** de esta hoja de ruta sin alterar `TANK_MS`:
+  * **3 Sectores Productivos VAB:** Servicios Puros (`y_serv`, 63% VAB, con arrastre manufacturero B2B y sensibilidad salarial HtM), Industria Manufacturera (`y_ind`, 15% VAB, observable vía `pib_industria` + puente OLS `ipi_manufacturero` $r=0.9958$) y Primario Exportador (`y_prim`, 22% VAB).
+  * **5 Bloques de Inflación Observables en Kalman:** `ipc_total` ($\pi$), `ipc_nucleo` ($\pi_{\text{core}}$), `ipc_regulados` ($\pi_{\text{reg}}$), `ipc_bienes` ($\pi_t$ Transable) e `ipc_servicios` ($\pi_{nt}$ No Transable).
+  * **Cierre Stock-Flujo de Solvencia y Liquidez:** ecuaciones dinámicas para Deuda Pública Bruta / PIB (`d_pib` $\leftrightarrow$ `deuda_pib`, shock `eps_d`) y Stock de Reservas Netas (`rin_stock` $\leftrightarrow$ `rin_stock_bn`) con retroalimentación a EMBI y UIP, más ancla real neutral calibrada a BADLAR.
+* **Validación Rolling-Window OOS + Diebold-Mariano ([`core/oos_validation.py`](../core/oos_validation.py)):** implementada en Pestaña 5 con ventana expansiva ($h \in \{1,2,4,8\}$) y test Diebold-Mariano con corrección Harvey-Leybourne-Newbold (1997).
+* **Tests actuales:** **28/28 tests pasando** en [`tests/test_macrolab_v3.py`](../tests/test_macrolab_v3.py), documentados junto con [TESTS_VALIDACION_TANK_MS.md](TESTS_VALIDACION_TANK_MS.md) y [DICCIONARIO_DATOS_Y_TRANSFORMACIONES.md](DICCIONARIO_DATOS_Y_TRANSFORMACIONES.md).
 
 ---
 
