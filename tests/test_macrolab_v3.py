@@ -51,9 +51,10 @@ class TestPampaMacroLabV3(unittest.TestCase):
 
     def test_01_master_dataset_15_variables_and_2026q3_anchor(self):
         self.assertEqual(list(self.df_master.columns), MASTER_COLUMNS)
-        self.assertEqual(len(MASTER_COLUMNS), 16)
-        self.assertIn("pib_industria", MASTER_COLUMNS)
-        self.assertFalse(self.df_master["pib_industria"].isna().any())
+        self.assertEqual(len(MASTER_COLUMNS), 21)
+        for col in ("pib_industria", "ipc_bienes", "ipc_servicios", "rin_stock_bn", "deuda_pib", "m2_real_var"):
+            self.assertIn(col, MASTER_COLUMNS)
+            self.assertFalse(self.df_master[col].isna().any(), f"NaN inesperado en {col}")
         self.assertEqual(str(self.df_master["trimestre"].iloc[0]), "2020Q1")
         self.assertEqual(str(self.df_master["trimestre"].iloc[-1]), "2026Q3")
         self.assertGreaterEqual(len(self.df_master), 20)
@@ -1377,11 +1378,15 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(list(df_q_norm.columns), MASTER_COLUMNS)
         self.assertEqual(len(df_q_norm), len(df_q))
 
-        # Muestra extendida 2005Q1+ (87+ trimestres) sin NaNs
+        # Muestra extendida 2005Q1+ (87+ trimestres): cero NaNs en series históricas completas desde 2005
+        # y cero NaNs en las 20 columnas numéricas (incluyendo deuda_pib / ipc_bienes / ipc_servicios) desde 2020Q1
         df_ext = load_extended_quarterly_from_monthly("2005Q1", monthly_path=monthly_path)
         self.assertEqual(str(df_ext["trimestre"].iloc[0]), "2005Q1")
         self.assertGreaterEqual(len(df_ext), 87)
-        self.assertFalse(df_ext[NUMERIC_OBS_COLUMNS].isna().any().any())
+        core_hist_cols = [c for c in NUMERIC_OBS_COLUMNS if c not in ("deuda_pib", "ipc_bienes", "ipc_servicios")]
+        self.assertFalse(df_ext[core_hist_cols].isna().any().any())
+        df_ext_2020 = df_ext[df_ext["trimestre"] >= "2020Q1"]
+        self.assertFalse(df_ext_2020[NUMERIC_OBS_COLUMNS].isna().any().any())
 
         # Ancla adaptativa Kalman sin acotamiento espurio en ToT (>120) y pisos de dominio post-proyección
         from core.backtest import BacktestEngine, compute_kalman_anchor_path
@@ -1564,16 +1569,17 @@ class TestPampaMacroLabV3(unittest.TestCase):
         m_ms = MODEL_REGISTRY_V3["TANK_MS"]
         m_ar = MODEL_REGISTRY_V3["TANK_AR"]
 
-        # 1. Dimensiones exactas (N=18, M=15, K=13) con pib_industria, ipc_nucleo e ipc_regulados nativos
-        self.assertEqual(m_3s.n_states, 18)
-        self.assertEqual(m_3s.n_obs, 15)
-        self.assertEqual(m_3s.n_shocks, 13)
-        for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi_core", "pi_reg", "pi", "g_pot"):
+        # 1. Dimensiones exactas (N=20, M=19, K=14) con 5 bloques IPC y cierre Stock-Flujo Deuda/RIN nativos
+        self.assertEqual(m_3s.n_states, 20)
+        self.assertEqual(m_3s.n_obs, 19)
+        self.assertEqual(m_3s.n_shocks, 14)
+        for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi_core", "pi_reg", "pi", "g_pot", "d_pib", "rin_stock"):
             self.assertIn(st_req, m_3s.state_names)
-        for obs_req in ("pib_industria", "ipc_nucleo", "ipc_regulados"):
+        for obs_req in ("pib_industria", "ipc_nucleo", "ipc_regulados", "ipc_bienes", "ipc_servicios", "rin_stock_bn", "deuda_pib"):
             self.assertIn(obs_req, m_3s.obs_names)
         self.assertIn("eps_ind", m_3s.shock_names)
         self.assertIn("eps_reg", m_3s.shock_names)
+        self.assertIn("eps_d", m_3s.shock_names)
 
         # 1b. Puente OLS IPI Manufacturero -> VAB Industria en Base_de_datos.csv
         from data.monthly_bridge import aggregate_monthly_to_quarterly, load_monthly_dataset

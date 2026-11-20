@@ -501,6 +501,10 @@ def _rebase_state_vector(
         elif st_name == "tot_ext":
             lvl_tot = float(ss_from["tot_eq"]) * (1.0 + z_out[idx] / 100.0)
             z_out[idx] = 100.0 * (lvl_tot / max(float(ss_to["tot_eq"]), 1.0) - 1.0)
+        elif st_name == "d_pib":
+            z_out[idx] += float(ss_from.get("deuda_pib_eq", 70.0) - ss_to.get("deuda_pib_eq", 70.0))
+        elif st_name == "rin_stock":
+            z_out[idx] += float(ss_from.get("rin_stock_eq", 8.0) - ss_to.get("rin_stock_eq", 8.0))
 
     return z_out
 

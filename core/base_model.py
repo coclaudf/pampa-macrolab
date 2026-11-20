@@ -145,6 +145,11 @@ class BaseDSGEModel:
             "salario_real": 0.65,
             "reservas_netas_var": 0.45,
             "pib_industria": 0.90,
+            "ipc_bienes": 1.10,
+            "ipc_servicios": 1.10,
+            "rin_stock_bn": 1.20,
+            "deuda_pib": 2.50,
+            "m2_real_var": 2.00,
         }
         variances = [noise_std_map.get(obs, 0.50) ** 2 for obs in self.obs_names]
         return np.diag(variances)
@@ -319,6 +324,58 @@ class BaseDSGEModel:
                     row[s_idx["w_real"]] = -0.06
                 if "brecha" in s_idx:
                     row[s_idx["brecha"]] = -0.04
+        elif obs_col == "ipc_bienes":
+            d = float(ss["pi_meta"])
+            if "pi_t" in s_idx:
+                row[s_idx["pi_t"]] = 1.0
+            else:
+                if "pi" in s_idx:
+                    row[s_idx["pi"]] = 0.85
+                if "q_gap" in s_idx:
+                    row[s_idx["q_gap"]] = 0.35
+                if "brecha" in s_idx:
+                    row[s_idx["brecha"]] = 0.08
+        elif obs_col == "ipc_servicios":
+            d = float(ss["pi_meta"])
+            if "pi_nt" in s_idx:
+                row[s_idx["pi_nt"]] = 1.0
+            else:
+                if "pi" in s_idx:
+                    row[s_idx["pi"]] = 0.95
+                if "w_real" in s_idx:
+                    row[s_idx["w_real"]] = 0.15
+                if "y_gap" in s_idx:
+                    row[s_idx["y_gap"]] = 0.12
+        elif obs_col == "rin_stock_bn":
+            d = float(ss.get("rin_stock_eq", 8.0))
+            if "rin_stock" in s_idx:
+                row[s_idx["rin_stock"]] = 1.0
+            elif "res_var" in s_idx:
+                row[s_idx["res_var"]] = 1.2
+        elif obs_col == "deuda_pib":
+            d = float(ss.get("deuda_pib_eq", 70.0))
+            if "d_pib" in s_idx:
+                row[s_idx["d_pib"]] = 1.0
+            else:
+                if "fisc" in s_idx:
+                    row[s_idx["fisc"]] = 1.5
+                if "q_gap" in s_idx:
+                    row[s_idx["q_gap"]] = 0.45
+                if "embi" in s_idx:
+                    row[s_idx["embi"]] = 1.2
+        elif obs_col == "m2_real_var":
+            d = float(ss["pib_pot_growth"])
+            if "y_gap" in s_idx:
+                row[s_idx["y_gap"]] = 0.90
+            elif "y_serv" in s_idx and "y_ind" in s_idx:
+                row[s_idx["y_serv"]] = 0.65
+                row[s_idx["y_ind"]] = 0.25
+            elif "y_dom" in s_idx:
+                row[s_idx["y_dom"]] = 0.90
+            if "r_real" in s_idx:
+                row[s_idx["r_real"]] = 0.25
+            if "pi" in s_idx:
+                row[s_idx["pi"]] = -0.18
         else:
             d = 0.0
         return row, d

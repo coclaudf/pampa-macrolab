@@ -880,7 +880,7 @@ with st.sidebar:
     if selected_codes == ["TANK_MS"]:
         st.info("🎯 **TANK-2S Multisectorial (`TANK_MS`)**\n\nEvolución de `TANK_AR` con VAB Transable (22%) + No Transable HtM (78%). Calibración y pruebas individuales activas.")
     elif selected_codes == ["TANK_3S"]:
-        st.info("🏭 **TANK-3S 3 Sectores (`TANK_3S`)**\n\nSepara **Servicios Puros (63%)**, **Industria Manufacturera (15%)** y **Primario Exportador (22%)**, con **2 Curvas de Phillips diferenciadas** (Transable vs. No Transable).")
+        st.info("🏭 **TANK-3S 3 Sectores (`TANK_3S`, N=20, M=19, K=14)**\n\nSepara **Servicios Puros (63%)**, **Industria Manufacturera (15%)** y **Primario Exportador (22%)**, con **5 observables de IPC** (Total, Núcleo, Regulados, Bienes, Servicios) y **cierre Stock-Flujo** de Deuda/PIB y RIN.")
     elif selected_codes == ["TANK_AR"]:
         st.info("👤 **SOE-TANK (`TANK_AR`)**\n\nModelo de PIB agregado (1 sector) seleccionado. Alterná a `TANK_MS`, `TANK_3S` o compará en paralelo arriba.")
     else:
@@ -2423,7 +2423,7 @@ with tabs[1]:
                 <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
                     <ul>
                         <li style="margin-bottom: 8px;">
-                            <b>1. Separación Explícita de la Industria Manufacturera y 3 Bloques de Inflación (<code>N=18, M=15, K=13</code>):</b><br>
+                            <b>1. Separación Explícita de la Industria Manufacturera, 5 Bloques IPC y Cierre Stock-Flujo (<code>N=20, M=19, K=14</code>):</b><br>
                             Desdobla el VAB No Transable en <b>Servicios Puros (\\(63\\%\\), <code>y_serv</code>)</b> e <b>Industria Manufacturera (\\(15\\%\\), <code>y_ind</code>)</b>, manteniendo el <b>Sector Primario Exportador (\\(22\\%\\), <code>y_prim</code>)</b>. Cumple la identidad contable exacta \\(\\hat{y}_t = 0.63\\hat{y}_t^{\\text{serv}} + 0.15\\hat{y}_t^{\\text{ind}} + 0.22\\hat{y}_t^{\\text{prim}} + g_{\\text{pot},t}\\).
                         </li>
                         <li style="margin-bottom: 8px;">
@@ -2431,12 +2431,12 @@ with tabs[1]:
                             En \\(t=0\\), una devaluación o suba de tasa contrae la industria por costos de insumos importados y caída del salario real HtM; pero en \\(t \\ge 1\\) el tipo de cambio real (\\(+\\eta_{\\text{ind},q}\\hat{q}_{t-1}\\)) activa sustitución de importaciones y exportaciones MOI, mientras que una apreciación cambiaria golpea directamente al margen industrial.
                         </li>
                         <li style="margin-bottom: 8px;">
-                            <b>3. Dos Curvas de Phillips Sectoriales (Transables vs. No Transables):</b><br>
-                            Separa la inflación de <b>Servicios / No Transables (<code>pi_nt</code>)</b> —dominada por inercia salarial, brecha de servicios y bajo pass-through cambiario— de la inflación de <b>Bienes Transables (<code>pi_t</code>)</b> —con alto pass-through del tipo de cambio oficial y brecha CCL—, agregadas en \\(\\hat{\\pi}_t = (1-\\omega_{\\text{cpi,t}})\\hat{\\pi}_t^{\\text{nt}} + \\omega_{\\text{cpi,t}}\\hat{\\pi}_t^{\\text{t}}\\).
+                            <b>3. Curvas de Phillips Sectoriales Observables (Bienes, Servicios y Regulados):</b><br>
+                            Filtra directamente en Kalman las 5 series de precios: <b>IPC Bienes (<code>pi_t</code>)</b>, <b>IPC Servicios (<code>pi_nt</code>)</b>, <b>IPC Núcleo (<code>pi_core</code>)</b>, <b>IPC Regulados (<code>pi_reg</code>)</b> e <b>IPC Total (<code>pi</code>)</b>, capturando el diferencial de pass-through cambiario e inercia salarial.
                         </li>
                         <li>
-                            <b>4. Cierre Externo Tridimensional:</b><br>
-                            Las reservas netas reflejan exportaciones primarias (\\(+0.28\\hat{y}_t^{\\text{prim}}\\)), sustitución e intensidad importadora diferenciada de la industria y de los servicios, preservando la restricción externa argentina (\\(\\eta_m \\ge 1.90\\)) y los 3 stress-tests estructurales.
+                            <b>4. Cierre Stock-Flujo de Solvencia (Deuda/PIB) y Liquidez (Stock RIN):</b><br>
+                            Incorpora ecuaciones explícitas de acumulación para <b>Deuda Pública Bruta / PIB (<code>d_pib</code>)</b> y <b>Stock de Reservas Netas (<code>rin_stock</code>)</b> que retroalimentan la prima soberana (EMBI) y la paridad cambiaria (UIP), preservando los 3 stress-tests estructurales.
                         </li>
                     </ul>
                 </div>
@@ -5536,10 +5536,11 @@ with tabs[9]:
     st.latex(r"\hat{y}_t = (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t}, \qquad \hat{y}_t^{\text{prim}} = \rho_{\text{prim}}\hat{y}_{t-1}^{\text{prim}} + \theta_{\text{tot,prim}}\widehat{tot}_t + 0.12\hat{q}_{t-1} + \varepsilon_t^{\text{agro}}")
     st.latex(r"\hat{y}_t^{\text{dom}} = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{dom}}] + \alpha_{y,\text{lag}}\hat{y}_{t-1}^{\text{dom}} + \alpha_{w,\text{HtM}}\hat{w}_t - \alpha_r\hat{r}_t + \alpha_{\text{fisc}}\widehat{fisc}_t + \varepsilon_t^y")
 
-    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 3 Bloques de Inflación (`TANK_3S`, Servicios + Industria + Primario + Núcleo T/NT + Regulados)** ($N=18, M=15, K=13$):")
+    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 5 Bloques IPC + Stock-Flujo (`TANK_3S`, Servicios + Industria + Primario + Bienes/Servicios/Núcleo/Regulados + Deuda/RIN)** ($N=20, M=19, K=14$):")
     st.latex(r"\hat{y}_t = \omega_{\text{serv}}\hat{y}_t^{\text{serv}} + \omega_{\text{ind}}\hat{y}_t^{\text{ind}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t} \qquad (0.63 + 0.15 + 0.22 = 1)")
     st.latex(r"\hat{y}_t^{\text{ind}} = \alpha_{\text{ind,lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{ind}}] + \alpha_{\text{ind,lag}}\hat{y}_{t-1}^{\text{ind}} + \alpha_{w,\text{ind}}\hat{w}_t - \alpha_{r,\text{ind}}\hat{r}_t - \theta_{q,\text{ind}}\hat{q}_t + \eta_{\text{ind},q}\hat{q}_{t-1} + \varepsilon_t^{\text{ind}}")
     st.latex(r"\hat{\pi}_t^{\text{core}} = (1-\omega_{\text{cpi,t}})\hat{\pi}_t^{\text{nt}} + \omega_{\text{cpi,t}}\hat{\pi}_t^{\text{t}}, \qquad \hat{\pi}_t = 0.80\hat{\pi}_t^{\text{core}} + 0.20\hat{\pi}_t^{\text{reg}}")
+    st.latex(r"\hat{d}_t = 0.78\hat{d}_{t-1} + 0.95\widehat{fisc}_t + 0.35\hat{q}_t + 0.12\hat{r}_t - 0.30\hat{y}_t + \varepsilon_t^d, \qquad \widehat{rin}_t = 0.78\widehat{rin}_{t-1} + 0.35\widehat{res}_t")
 
     st.markdown(r"**Escuela 4 — HANK-LITE-AR Liquidez en Pesos y Portafolio Bimonetario** ($N=13, M=9$):")
     st.latex(r"\hat{\pi}_t^{\text{core}} = \beta_{\text{lead}}\mathbb{E}_t[\hat{\pi}_{t+1}^{\text{core}}] + \omega_b\hat{\pi}_{t-1}^{\text{core}} + \gamma_{\text{gap}}\hat{y}_t + \gamma_{e,\text{eff}}(\hat{q}_t - 0.28\hat{q}_{t-1}) + \kappa_{b,\text{eff}}\Delta\hat{b}_t + \varepsilon_t^\pi")

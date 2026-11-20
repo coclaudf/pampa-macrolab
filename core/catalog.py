@@ -104,6 +104,7 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("sig_b", "Volatilidad Shock Brecha Financiera", "6. Volatilidades de Shocks (Sigma)", 3.20, 0.20, 10.00, 0.20, "InvGamma", 3.20, 1.00, False, "SD trimestral (pp) de presión dolarizadora CCL."),
     ParamSpec("sig_m", "Volatilidad Shock Liquidez Pesos", "6. Volatilidades de Shocks (Sigma)", 1.25, 0.10, 5.00, 0.10, "InvGamma", 1.25, 0.45, False, "SD trimestral (%) de demanda de dinero."),
     ParamSpec("sig_reg", "Volatilidad Shock Tarifas Reguladas", "6. Volatilidades de Shocks (Sigma)", 2.20, 0.10, 8.00, 0.10, "InvGamma", 2.20, 0.75, False, "SD trimestral (%) de cuadros tarifarios."),
+    ParamSpec("sig_d", "Volatilidad Shock Valuación Deuda/PIB", "6. Volatilidades de Shocks (Sigma)", 3.50, 0.20, 12.00, 0.10, "InvGamma", 3.50, 1.00, False, "SD trimestral (pp PIB) de shock de valuación/deuda pública (TANK-3S)."),
 ]
 
 PARAM_SPEC_MAP: Dict[str, ParamSpec] = {p.code: p for p in PARAMETER_CATALOG}
@@ -125,6 +126,8 @@ STEADY_STATE_DEFAULTS: Dict[str, float] = {
     "tot_eq": 136.8,
     "salario_real_eq": 2.0,
     "reservas_var_eq": 1.2,
+    "rin_stock_eq": 8.0,
+    "deuda_pib_eq": 70.0,
 }
 
 REGIME_PRESETS: Dict[str, Dict[str, float]] = {

@@ -22,6 +22,7 @@ TANK_3S_STATES = [
     "y_serv", "w_real", "brecha", "pi", "q_gap",
     "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext",
     "y_prim", "g_pot", "y_ind", "pi_nt", "pi_t", "pi_core", "pi_reg",
+    "d_pib", "rin_stock",
 ]
 TANK_3S_STATE_LABELS = {
     "y_serv": "Brecha Producto Servicios / No Transable Puro (63% VAB, %)",
@@ -42,15 +43,19 @@ TANK_3S_STATE_LABELS = {
     "pi_t": "Inflación Núcleo Transable / Bienes (%)",
     "pi_core": "Inflación Núcleo Total (%)",
     "pi_reg": "Inflación Tarifas y Regulados (%)",
+    "d_pib": "Brecha Deuda Pública Bruta / PIB (pp PIB)",
+    "rin_stock": "Brecha Stock Reservas Netas RIN (USD MM)",
 }
 TANK_3S_OBS = [
     "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
     "reservas_netas_var", "tasa_bcra", "embi", "fisc_primario", "tot",
     "pib_agro_min", "pib_no_transable", "pib_industria", "ipc_nucleo", "ipc_regulados",
+    "ipc_bienes", "ipc_servicios", "rin_stock_bn", "deuda_pib",
 ]
 TANK_3S_SHOCKS = [
     "eps_y", "eps_w", "eps_b", "eps_pi", "eps_q",
     "eps_res", "eps_i", "eps_embi", "eps_fisc", "eps_tot", "eps_agro", "eps_ind", "eps_reg",
+    "eps_d",
 ]
 TANK_3S_SHOCK_LABELS = {
     "eps_y": "Shock Demanda Interna Servicios / No Transable (%)",
@@ -66,6 +71,7 @@ TANK_3S_SHOCK_LABELS = {
     "eps_agro": "Shock Oferta Agro / Energía / Minería (%)",
     "eps_ind": "Shock Oferta / Competitividad Industrial (%)",
     "eps_reg": "Shock Tarifas y Precios Regulados (% i.a.)",
+    "eps_d": "Shock de Deuda / Valuación Soberana (% PIB)",
 }
 
 
@@ -74,12 +80,12 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         super().__init__(
             code="TANK_3S",
             school_id="M3_TANK_3S",
-            short_name="3C. TANK-3S (Servicios + Industria + Primario)",
-            name="TANK-3S 3 Sectores (Servicios 63% + Industria 15% + Primario 22% y Phillips T/NT)",
+            short_name="3C. TANK-3S (3 Sectores + 5 IPC + Stock-Flujo)",
+            name="TANK-3S 3 Sectores (Servicios + Industria + Primario, 5 Bloques IPC y Cierre Stock-Flujo Deuda/RIN)",
             description=(
                 "Extiende TANK-2S separando la Industria Manufacturera (15% VAB, sensible al TCR y sustitución importadora) "
-                "de Servicios No Transables puros (63% VAB) y Sector Primario (22% VAB), con Curvas de Phillips "
-                "diferenciadas para bienes transables y servicios no transables."
+                "de Servicios No Transables puros (63% VAB) y Sector Primario (22% VAB), con Curvas de Phillips observables "
+                "para Bienes Transables, Servicios No Transables y Regulados, y cierre Stock-Flujo de Deuda/PIB y RIN."
             ),
             color="#7c3aed",
             state_names=TANK_3S_STATES,
@@ -222,7 +228,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[3, 17] = -omega_reg
 
         # ----------------------------------------------------------------------
-        # Ec 4: UIP Oficial Administrada
+        # Ec 4: UIP Oficial Administrada (con feedback de liquidez de Stock RIN)
         # ----------------------------------------------------------------------
         gq_eff = float(np.clip(0.38 * p["gamma_q_lead"], 0.19, 0.25))
         grd = float(np.clip(p["gamma_r_diff"], 0.12, 0.45))
@@ -232,6 +238,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[4, 7] = 0.08 * grd
         G[4, 8] = -0.32 * grd
         G[4, 2] = -0.004
+        G[4, 19] = 0.012  # mayor stock de RIN aprecia/estabiliza TCR real; caída de RIN presiona devaluación
         M[4, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
@@ -268,12 +275,14 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[7, 7], G[7, 6], F[7, 3] = 1.0, -1.0, 1.0
 
         # ----------------------------------------------------------------------
-        # Ec 8: Prima de Riesgo Soberano EMBI
+        # Ec 8: Prima de Riesgo Soberano EMBI (con cierre Stock-Flujo Deuda/PIB y Stock RIN)
         # ----------------------------------------------------------------------
         G[8, 8], H[8, 8] = 1.0, -rho_embi_eff
         G[8, 9] = -0.14 * float(np.clip(p["eta_fisc_embi"], 0.05, 0.80))
         G[8, 10] = p["eta_ext_embi"]
         G[8, 5] = 0.015
+        G[8, 18] = -0.018  # +10 pp Deuda/PIB -> +18 pb EMBI (canal de solvencia)
+        G[8, 19] = 0.018   # +10 USD MM stock RIN -> -18 pb EMBI (canal de liquidez externa)
         M[8, 7] = -1.0  # eps_embi
 
         # ----------------------------------------------------------------------
@@ -397,6 +406,29 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         M[17, 12] = -1.0  # eps_reg (shock dedicado de tarifas/regulados)
         M[17, 3] = -0.20  # arrastre menor ante shock de costos generalizado eps_pi
 
+        # ----------------------------------------------------------------------
+        # Ec 18: Dinámica Stock-Flujo de Deuda Pública Bruta / PIB (d_pib, pp PIB)
+        # d_t = 0.78*d_{t-1} + 0.95*fisc_t + 0.35*q_gap_t + 0.12*r_real_t - 0.30*y_agg_t + eps_d
+        # Captura el efecto déficit primario, valuación FX (~55% deuda en USD), costo real y denominador PIB.
+        # ----------------------------------------------------------------------
+        G[18, 18] = 1.0
+        H[18, 18] = -0.78
+        G[18, 9] = -0.95
+        G[18, 4] = -0.35
+        G[18, 7] = -0.12
+        G[18, 0] = 0.30 * omega_serv
+        G[18, 13] = 0.30 * omega_ind
+        G[18, 11] = 0.30 * omega_prim
+        M[18, 13] = -1.0  # eps_d (shock de deuda / valuación soberana)
+
+        # ----------------------------------------------------------------------
+        # Ec 19: Acumulación Stock-Flujo de Reservas Internacionales Netas (rin_stock, USD MM)
+        # rin_t = 0.78*rin_{t-1} + 0.35*res_var_t
+        # ----------------------------------------------------------------------
+        G[19, 19] = 1.0
+        H[19, 19] = -0.78
+        G[19, 5] = -0.35
+
         Sigma_eps = np.diag([
             p["sig_y"] ** 2,
             p["sig_w"] ** 2,
@@ -411,6 +443,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
             p.get("sig_agro", 2.8) ** 2,
             p.get("sig_ind", 2.2) ** 2,
             p.get("sig_reg", 2.2) ** 2,
+            p.get("sig_d", 3.5) ** 2,
         ])
         return F, G, H, M, Sigma_eps
 
@@ -476,6 +509,14 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         D[13], Z[13, 16] = float(steady_state["pi_meta"]), 1.0
         # 14: ipc_regulados (observable directa mapeada a pi_reg)
         D[14], Z[14, 17] = float(steady_state.get("pi_reg_eq", steady_state["pi_meta"])), 1.0
+        # 15: ipc_bienes (observable directa mapeada a pi_t — Curva de Phillips Transable)
+        D[15], Z[15, 15] = float(steady_state["pi_meta"]), 1.0
+        # 16: ipc_servicios (observable directa mapeada a pi_nt — Curva de Phillips No Transable)
+        D[16], Z[16, 14] = float(steady_state["pi_meta"]), 1.0
+        # 17: rin_stock_bn (observable directa mapeada a rin_stock — Stock RIN_Neta_Tesoro USD MM)
+        D[17], Z[17, 19] = float(steady_state.get("rin_stock_eq", 8.0)), 1.0
+        # 18: deuda_pib (observable directa mapeada a d_pib — Deuda Pública Bruta % PIB)
+        D[18], Z[18, 18] = float(steady_state.get("deuda_pib_eq", 70.0)), 1.0
 
         return Z, D
 

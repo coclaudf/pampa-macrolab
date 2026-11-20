@@ -10,8 +10,11 @@ En la barra lateral izquierda elegís el modo de trabajo:
 * **`TANK_MS` (por defecto — `3B. TANK-2S`):** Modelo Two-Agent New Keynesian Multisectorial. Desdobla el PIB según el VAB en:
   * **Sector No Transable (`y_dom`, 78% del VAB):** gobernado por salario real de hogares *Hand-to-Mouth* (`lambda_htm`), tasa real ex-ante con rezagos *hump-shaped* (`alpha_r`, `hump_lag_share`), impulso fiscal (`alpha_fisc`), hoja de balance en impacto (`alpha_q` en `t=0`) y un canal rezagado de competitividad / sustitución importadora (`-0.70 * eta_x_q` en `t-1`).
   * **Sector Transable Agro / Energía / Minería (`y_prim`, 22% del VAB):** gobernado por términos de intercambio (`theta_tot_prim`), tipo de cambio real rezagado y oferta sectorial (`eps_agro`).
+* **`TANK_3S` (`3C. TANK-3S` — `N=20, M=19, K=14`):** Extiende `TANK_MS` desdoblando la actividad en **3 sectores** (Servicios 63%, Industria 15%, Primario 22%), incorporando **5 observables directas de inflación** (`ipc_total`, `ipc_nucleo`, `ipc_regulados`, `ipc_bienes`, `ipc_servicios`) y **cierre Stock-Flujo de Deuda/PIB y Stock de RIN** con retroalimentación a EMBI y UIP.
 * **`TANK_AR` (`3. TANK-AR`):** Modelo agregado anterior (útil como *benchmark* contra el cual medir la ganancia explicativa de desdoblar el VAB).
-* **`Comparar Ambos`:** Corre ambos modelos en paralelo en todas las pestañas y exporta comparativos conjuntos.
+* **`Comparar Ambos` / `Comparar los 3 TANK`:** Corre los modelos seleccionados en paralelo en todas las pestañas y exporta comparativos conjuntos.
+
+> **Referencia de Carga de Datos:** Para consultar la unidad exacta de medida de cada una de las 28 columnas de `data/Base_de_datos.csv` y todas las transformaciones automáticas que realiza `data/monthly_bridge.py` al generar `data/dataset_maestro_ar.csv`, ver **[`docs/DICCIONARIO_DATOS_Y_TRANSFORMACIONES.md`](DICCIONARIO_DATOS_Y_TRANSFORMACIONES.md)**.
 
 ---
 

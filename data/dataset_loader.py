@@ -17,6 +17,8 @@ MASTER_COLUMNS: List[str] = [
     "ipc_total",
     "ipc_nucleo",
     "ipc_regulados",
+    "ipc_bienes",
+    "ipc_servicios",
     "tcr",
     "brecha_ccl",
     "tasa_bcra",
@@ -25,6 +27,9 @@ MASTER_COLUMNS: List[str] = [
     "tot",
     "salario_real",
     "reservas_netas_var",
+    "rin_stock_bn",
+    "deuda_pib",
+    "m2_real_var",
 ]
 
 NUMERIC_OBS_COLUMNS: List[str] = MASTER_COLUMNS[1:]
@@ -37,6 +42,8 @@ OBS_LABELS: Dict[str, str] = {
     "ipc_total": "Inflación Trimestral Anualizada IPC Total (%)",
     "ipc_nucleo": "Inflación Núcleo Anualizada (%)",
     "ipc_regulados": "Inflación Tarifas y Regulados Anualizada (%)",
+    "ipc_bienes": "Inflación Bienes (Transables) Anualizada (%)",
+    "ipc_servicios": "Inflación Servicios (No Transables) Anualizada (%)",
     "tcr": "Índice Tipo de Cambio Real Multilateral (Eq=100)",
     "brecha_ccl": "Brecha Cambiaria Financiera CCL vs Oficial (%)",
     "tasa_bcra": "Tasa de Política Monetaria BCRA (% TNA)",
@@ -45,6 +52,9 @@ OBS_LABELS: Dict[str, str] = {
     "tot": "Índice de Términos de Intercambio (Base=100)",
     "salario_real": "Variación Interanual Salario Real RIPTE/INDEC (%)",
     "reservas_netas_var": "Variación Trimestral Reservas Netas (USD Miles de Millones)",
+    "rin_stock_bn": "Stock Reservas Internacionales Netas — RIN (USD Miles de M)",
+    "deuda_pib": "Deuda Pública Bruta Administración Central (% PIB)",
+    "m2_real_var": "Variación Interanual M2 Privado Real (% i.a.)",
 }
 
 OBS_SHORT_LABELS: Dict[str, str] = {
@@ -55,6 +65,8 @@ OBS_SHORT_LABELS: Dict[str, str] = {
     "ipc_total": "Inflación Total (%)",
     "ipc_nucleo": "Inflación Núcleo (%)",
     "ipc_regulados": "IPC Regulados (%)",
+    "ipc_bienes": "IPC Bienes (%)",
+    "ipc_servicios": "IPC Servicios (%)",
     "tcr": "TCR Multilateral (Idx)",
     "brecha_ccl": "Brecha CCL (%)",
     "tasa_bcra": "Tasa BCRA (% TNA)",
@@ -63,6 +75,9 @@ OBS_SHORT_LABELS: Dict[str, str] = {
     "tot": "Términos Intercambio (Idx)",
     "salario_real": "Salario Real (% i.a.)",
     "reservas_netas_var": "Var. Reservas Netas (USD bn)",
+    "rin_stock_bn": "Stock RIN (USD bn)",
+    "deuda_pib": "Deuda Bruta (% PIB)",
+    "m2_real_var": "M2 Privado Real (% i.a.)",
 }
 
 OBS_UNITS: Dict[str, str] = {
@@ -73,6 +88,8 @@ OBS_UNITS: Dict[str, str] = {
     "ipc_total": "% anualiz.",
     "ipc_nucleo": "% anualiz.",
     "ipc_regulados": "% anualiz.",
+    "ipc_bienes": "% anualiz.",
+    "ipc_servicios": "% anualiz.",
     "tcr": "Índice (100=Eq)",
     "brecha_ccl": "%",
     "tasa_bcra": "% TNA",
@@ -81,6 +98,9 @@ OBS_UNITS: Dict[str, str] = {
     "tot": "Índice (100=Base)",
     "salario_real": "% a/a",
     "reservas_netas_var": "USD miles de M",
+    "rin_stock_bn": "USD miles de M",
+    "deuda_pib": "% PIB",
+    "m2_real_var": "% a/a",
 }
 
 LEGACY_COLUMN_MAP: Dict[str, str] = {
@@ -291,6 +311,8 @@ def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
         "ipc_total": ipc_total,
         "ipc_nucleo": ipc_nucleo,
         "ipc_regulados": ipc_regulados,
+        "ipc_bienes": np.round(1.02 * ipc_nucleo, 2),
+        "ipc_servicios": np.round(0.98 * ipc_nucleo, 2),
         "tcr": tcr,
         "brecha_ccl": brecha_ccl,
         "tasa_bcra": tasa_bcra,
@@ -299,6 +321,9 @@ def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
         "tot": tot,
         "salario_real": salario_real,
         "reservas_netas_var": reservas_netas_var,
+        "rin_stock_bn": np.round(np.cumsum(reservas_netas_var) + 6.0, 2),
+        "deuda_pib": np.full(T, 75.0),
+        "m2_real_var": np.round(0.6 * pib_total, 2),
     })
 
 
@@ -366,6 +391,16 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame, start_quarter: Optional[str
         ]
     if "ipc_nucleo" not in df.columns:
         df["ipc_nucleo"] = np.round((df["ipc_total"] - 0.20 * df["ipc_regulados"]) / 0.80, 2)
+    if "ipc_bienes" not in df.columns:
+        df["ipc_bienes"] = [
+            float(base_ref.loc[q, "ipc_bienes"]) if q in base_ref.index else float(pi)
+            for q, pi in zip(df["trimestre"], df["ipc_nucleo"])
+        ]
+    if "ipc_servicios" not in df.columns:
+        df["ipc_servicios"] = [
+            float(base_ref.loc[q, "ipc_servicios"]) if q in base_ref.index else float(pi)
+            for q, pi in zip(df["trimestre"], df["ipc_nucleo"])
+        ]
 
     defaults_fallback = {
         "tcr": 100.0,
@@ -376,6 +411,9 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame, start_quarter: Optional[str
         "tot": 100.0,
         "salario_real": 1.5,
         "reservas_netas_var": 0.8,
+        "rin_stock_bn": 5.0,
+        "deuda_pib": 75.0,
+        "m2_real_var": 0.0,
     }
     for col, fallback_val in defaults_fallback.items():
         if col not in df.columns:

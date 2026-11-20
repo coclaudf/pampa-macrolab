@@ -34,18 +34,23 @@ MONTHLY_VAR_SPECS: Dict[str, Dict[str, str]] = {
     "ipc_yoy": {"label": "Inflación Interanual IPC (% a/a)", "short": "IPC Interanual (% a/a)", "unit": "% a/a"},
     "ipc_nucleo_m": {"label": "Inflación Núcleo Mensual (% m/m)", "short": "IPC Núcleo (% m/m)", "unit": "% m/m"},
     "ipc_regulados_m": {"label": "Tarifas y Regulados Mensual (% m/m)", "short": "IPC Regulados (% m/m)", "unit": "% m/m"},
+    "ipc_bienes_m": {"label": "Inflación Bienes Mensual (% m/m)", "short": "IPC Bienes (% m/m)", "unit": "% m/m"},
+    "ipc_servicios_m": {"label": "Inflación Servicios Mensual (% m/m)", "short": "IPC Servicios (% m/m)", "unit": "% m/m"},
     "emae_yoy": {"label": "EMAE Desestacionalizado (% a/a)", "short": "EMAE (% a/a)", "unit": "% a/a"},
     "pib_nowcast_m": {"label": "Actividad / Puente PIB-EMAE (% a/a)", "short": "PIB / EMAE Nowcast (% a/a)", "unit": "% a/a"},
     "ipi_yoy": {"label": "IPI Manufacturero INDEC (% a/a)", "short": "IPI Manufacturero (% a/a)", "unit": "% a/a"},
     "pib_ind_nowcast_m": {"label": "Industria / Puente VAB-IPI (% a/a)", "short": "VAB Industria / IPI (% a/a)", "unit": "% a/a"},
     "salario_real_yoy": {"label": "Salario Real (% a/a)", "short": "Salario Real (% a/a)", "unit": "% a/a"},
+    "m2_real_yoy": {"label": "M2 Privado Real (% a/a)", "short": "M2 Privado Real (% a/a)", "unit": "% a/a"},
     "tcr": {"label": "Tipo de Cambio Real Multilateral (ITCRM)", "short": "TCR Multilateral", "unit": "Índice"},
     "brecha_ccl": {"label": "Brecha Cambiaria CCL vs Oficial (%)", "short": "Brecha CCL (%)", "unit": "%"},
     "tasa_badlar": {"label": "Tasa BADLAR Bancos Privados (% TNA)", "short": "Tasa BADLAR (% TNA)", "unit": "% TNA"},
     "embi": {"label": "Riesgo País EMBI+ Argentina (pb)", "short": "EMBI (pb)", "unit": "pb"},
     "tot": {"label": "Términos de Intercambio (2004=100)", "short": "ToT (Índice)", "unit": "Índice"},
-    "reservas_usd_bn": {"label": "Reservas Internacionales (USD Miles de M)", "short": "Reservas (USD bn)", "unit": "USD bn"},
+    "reservas_usd_bn": {"label": "Reservas Brutas Internacionales (USD Miles de M)", "short": "Reservas Brutas (USD bn)", "unit": "USD bn"},
+    "rin_stock_bn": {"label": "Stock Reservas Netas — RIN (USD Miles de M)", "short": "Stock RIN (USD bn)", "unit": "USD bn"},
     "reservas_var_m": {"label": "Variación Mensual Reservas (USD Miles de M)", "short": "Δ Reservas (USD bn)", "unit": "USD bn"},
+    "deuda_bruta_usd": {"label": "Deuda Bruta Administración Central (USD M)", "short": "Deuda Bruta (USD M)", "unit": "USD M"},
 }
 
 
@@ -138,6 +143,8 @@ def load_monthly_dataset(
         ("ipc_m", "ipc_idx", "ipc_yoy", "ipc_m_ann"),
         ("ipc_nucleo_m", "ipc_nucleo_idx", "ipc_nucleo_yoy", "ipc_nucleo_m_ann"),
         ("ipc_regulados_m", "ipc_regulados_idx", "ipc_regulados_yoy", "ipc_regulados_m_ann"),
+        ("ipc_bienes_m", "ipc_bienes_idx", "ipc_bienes_yoy", "ipc_bienes_m_ann"),
+        ("ipc_servicios_m", "ipc_servicios_idx", "ipc_servicios_yoy", "ipc_servicios_m_ann"),
     ]:
         if m_col in df.columns:
             rates = df[m_col].fillna(0.0).to_numpy(dtype=float) / 100.0
@@ -226,19 +233,33 @@ def load_monthly_dataset(
         df["salario_real_idx"] = np.nan
         df["salario_real_yoy"] = np.nan
 
+    # M2 Privado real (miles de ARS deflactado por ipc_idx -> variación % i.a.)
+    if "m2_privado" in df.columns and "ipc_idx" in df.columns:
+        df["m2_real_idx"] = (df["m2_privado"] / df["ipc_idx"]) * 100.0
+        df["m2_real_yoy"] = (df["m2_real_idx"] / df["m2_real_idx"].shift(12) - 1.0) * 100.0
+    else:
+        df["m2_real_idx"] = np.nan
+        df["m2_real_yoy"] = np.nan
+
     # REM anualizado como control observacional
     if "rem_ipc_exp" in df.columns:
         df["rem_ipc_exp_ann"] = ((1.0 + df["rem_ipc_exp"] / 100.0) ** 12 - 1.0) * 100.0
     else:
         df["rem_ipc_exp_ann"] = np.nan
 
-    # Reservas en miles de millones de USD y variación mensual
+    # Reservas brutas en miles de millones de USD y variación mensual
     if "reservas_usd" in df.columns:
         df["reservas_usd_bn"] = df["reservas_usd"] / 1e9
         df["reservas_var_m"] = df["reservas_usd_bn"].diff()
     else:
         df["reservas_usd_bn"] = np.nan
         df["reservas_var_m"] = np.nan
+
+    # Stock de Reservas Internacionales Netas (RIN_Neta_Tesoro, USD millones -> USD miles de millones)
+    if "reservas_netas_usd" in df.columns:
+        df["rin_stock_bn"] = df["reservas_netas_usd"] / 1000.0
+    else:
+        df["rin_stock_bn"] = np.nan
 
     # Resultado primario mensual en miles de millones de ARS
     if "fisc_primario" in df.columns:
@@ -367,6 +388,16 @@ def aggregate_monthly_to_quarterly(
         if "ipc_regulados_m" in df_m.columns
         else q["ipc_total"]
     )
+    q["ipc_bienes"] = (
+        g["ipc_bienes_m"].apply(_compound_ann_from_monthly).reindex(quarters_all)
+        if "ipc_bienes_m" in df_m.columns
+        else q["ipc_nucleo"]
+    )
+    q["ipc_servicios"] = (
+        g["ipc_servicios_m"].apply(_compound_ann_from_monthly).reindex(quarters_all)
+        if "ipc_servicios_m" in df_m.columns
+        else q["ipc_nucleo"]
+    )
     q["tcr"] = g["tcr"].mean().reindex(quarters_all)
     q["brecha_ccl"] = g["brecha_ccl"].mean().reindex(quarters_all)
     q["tasa_bcra"] = g["tasa_bcra"].mean().reindex(quarters_all)
@@ -376,8 +407,22 @@ def aggregate_monthly_to_quarterly(
     sal_q = g["salario_real_idx"].mean().reindex(quarters_all)
     q["salario_real"] = (sal_q / sal_q.shift(4) - 1.0) * 100.0
 
+    m2_q = g["m2_real_idx"].mean().reindex(quarters_all) if "m2_real_idx" in df_m.columns else pd.Series(np.nan, index=quarters_all)
+    q["m2_real_var"] = (m2_q / m2_q.shift(4) - 1.0) * 100.0
+    for qt in quarters_all:
+        if pd.notna(q.loc[qt, "m2_real_var"]):
+            prov.loc[qt, "m2_real_var"] = "Observado (M2 Privado / IPC → % i.a.)"
+
     res_end_bn = g["reservas_usd_bn"].last().reindex(quarters_all)
     q["reservas_netas_var"] = res_end_bn - res_end_bn.shift(1)
+
+    if "rin_stock_bn" in df_m.columns:
+        q["rin_stock_bn"] = g["rin_stock_bn"].last().reindex(quarters_all)
+        for qt in quarters_all:
+            if pd.notna(q.loc[qt, "rin_stock_bn"]):
+                prov.loc[qt, "rin_stock_bn"] = "Observado (RIN_Neta_Tesoro USD mn ÷ 1000)"
+    else:
+        q["rin_stock_bn"] = np.nan
 
     # Resultado primario (% PIB) = suma móvil LTM de 4 trimestres (AIF / PIB nominal trimestral INDEC Cuadro 8 ÷ 4)
     # Nota metodológica: INDEC Cuadro 8 (Oferta y Demanda Globales a precios corrientes) reporta el PIB
@@ -423,6 +468,26 @@ def aggregate_monthly_to_quarterly(
                 prov.loc[qt, "fisc_primario"] = "Fórmula 4Q LTM (AIF / PIB Cuadro 8÷4 Est. EMAE×IPC)"
             else:
                 prov.loc[qt, "fisc_primario"] = "Fórmula 4Q LTM (Suma AIF / Suma PIB Cuadro 8÷4)"
+
+    # Deuda Pública Bruta (% PIB) = (deuda_bruta_usd [USD mn] × tc_oficial cierre) / PIB nominal LTM 4Q [ARS mn] × 100
+    if "deuda_bruta_usd" in df_m.columns and "tc_oficial" in df_m.columns:
+        deuda_usd_end = g["deuda_bruta_usd"].last().reindex(quarters_all)
+        tc_end = g["tc_oficial"].last().reindex(quarters_all)
+        pib_ltm_all = pib_q_nom.rolling(4, min_periods=4).sum()
+        valid_debt = deuda_usd_end.notna() & tc_end.notna() & pib_ltm_all.notna() & (pib_ltm_all > 0.0)
+        q["deuda_pib"] = np.where(
+            valid_debt,
+            (deuda_usd_end * tc_end / pib_ltm_all) * 100.0,
+            np.nan,
+        )
+        for qt in quarters_all:
+            if pd.notna(q.loc[qt, "deuda_pib"]):
+                if qt in pib_corr_est_quarters:
+                    prov.loc[qt, "deuda_pib"] = "Fórmula (Deuda USD × TC cierre / PIB LTM Est. EMAE×IPC)"
+                else:
+                    prov.loc[qt, "deuda_pib"] = "Fórmula (Deuda USD × TC cierre / PIB LTM 4Q)"
+    else:
+        q["deuda_pib"] = np.nan
 
     # Puente sombra EMAE -> PIB Total para trimestres sin publicación oficial aún
     emae_filled_quarters: List[str] = []
