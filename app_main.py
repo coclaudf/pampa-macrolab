@@ -4819,6 +4819,56 @@ with tabs[4]:
     )
     st.plotly_chart(fig_stress_irf, use_container_width=True)
 
+    st.divider()
+    with st.expander("🧪 Validación Rolling-Window OOS + Test de Diebold-Mariano (HLN 1997)", expanded=False):
+        st.caption(
+            "Evalúa la capacidad predictiva fuera de muestra de los modelos activos sobre **múltiples trimestres de corte** "
+            "(ventana expansiva desde `2024Q1`) a horizontes `h=1, 2, 4` trimestres frente al benchmark **Random Walk (sin cambio)**, "
+            "reportando `Theil U2` (`< 1.0` supera al RW) y el estadístico **Diebold-Mariano con corrección de muestra finita HLN**."
+        )
+        _c_rw1, _c_rw2 = st.columns([1.2, 2.8])
+        _rw_mem_opts = [q for q in st.session_state["df_hist"]["trimestre"].astype(str).tolist() if q <= "2024Q4"]
+        _rw_mem_default = _rw_mem_opts.index("2024Q1") if "2024Q1" in _rw_mem_opts else 0
+        _rw_mem_start = _c_rw1.selectbox(
+            "Inicio de memoria para Rolling OOS:",
+            options=_rw_mem_opts,
+            index=_rw_mem_default,
+            key="diag_rolling_mem_start",
+        )
+        _run_rolling_btn = _c_rw2.button(
+            "▶️ Ejecutar Validación Rolling-Window OOS + Diebold-Mariano",
+            use_container_width=True,
+            key="btn_run_rolling_oos_dm",
+        )
+        if _run_rolling_btn:
+            from core.oos_validation import run_rolling_oos_validation
+            with st.spinner("Ejecutando evaluación expanding-window multi-corte y tests Diebold-Mariano..."):
+                st.session_state["diag_rolling_oos_res"] = run_rolling_oos_validation(
+                    models=active_models,
+                    df_hist=st.session_state["df_hist"],
+                    steady_state=st.session_state["steady_state"],
+                    base_params=st.session_state["params"],
+                    school_params=st.session_state["school_params"],
+                    memory_start=_rw_mem_start,
+                    horizons=(1, 2, 4),
+                    adaptive_anchors=False,
+                )
+        _roll_res = st.session_state.get("diag_rolling_oos_res")
+        if _roll_res and not _roll_res["df_summary"].empty:
+            st.markdown(f"**Cortes evaluados ({len(_roll_res['cutoffs_used'])}):** `{', '.join(_roll_res['cutoffs_used'])}`")
+            st.markdown("##### Resumen por Modelo y Horizonte (`DM < 0` y `Theil U2 < 1.0` favorecen al modelo DSGE)")
+            st.dataframe(
+                _roll_res["df_summary"].drop(columns=["model_code"], errors="ignore"),
+                use_container_width=True,
+                hide_index=True,
+            )
+            with st.expander("📋 Detalle Variable por Variable (PIB, Inflación, TCR, Salario, Brecha, Reservas)", expanded=False):
+                st.dataframe(
+                    _roll_res["df_detail"].drop(columns=["model_code", "var_key"], errors="ignore"),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
 
 # ==============================================================================
 # PESTAÑA 6: TORNEO DE MODELOS Y COMBINACIÓN ÓPTIMA BMA

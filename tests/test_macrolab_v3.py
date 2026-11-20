@@ -1711,6 +1711,36 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertIn("pib_no_transable", df_3s_all.columns)
         self.assertFalse(df_3s_all[["pib_total", "pib_agro_min", "pib_no_transable"]].isna().any().any())
 
+    def test_31_rolling_oos_and_diebold_mariano(self):
+        """Verifica el test de Diebold-Mariano (HLN 1997) y la validación rolling-window OOS multi-corte."""
+        from core.oos_validation import diebold_mariano_test, run_rolling_oos_validation
+
+        # 1. Test DM sintético: modelo claramente más preciso que benchmark -> DM < 0 y p < 0.05
+        rng = np.random.default_rng(42)
+        e_good = rng.normal(0.0, 0.5, size=24)
+        e_bad = rng.normal(0.0, 2.0, size=24)
+        dm_ok = diebold_mariano_test(e_good, e_bad, h=1)
+        self.assertLess(float(dm_ok["dm_stat"]), -2.0)
+        self.assertLess(float(dm_ok["p_value"]), 0.05)
+
+        # 2. Rolling-window expanding OOS sobre dataset real (TANK_3S + TANK_MS)
+        m_3s = MODEL_REGISTRY_V3["TANK_3S"]
+        m_ms = MODEL_REGISTRY_V3["TANK_MS"]
+        res = run_rolling_oos_validation(
+            models=[m_3s, m_ms],
+            df_hist=self.df_master,
+            steady_state=STEADY_STATE_DEFAULTS,
+            base_params=DEFAULT_PARAMS,
+            memory_start="2024Q1",
+            horizons=(1, 2),
+        )
+        self.assertGreaterEqual(len(res["cutoffs_used"]), 6)
+        self.assertFalse(res["df_summary"].empty)
+        self.assertFalse(res["df_detail"].empty)
+        self.assertIn("Theil U2 Global", res["df_summary"].columns)
+        self.assertIn("DM Global (HLN)", res["df_summary"].columns)
+        self.assertEqual(set(res["df_summary"]["model_code"]), {"TANK_3S", "TANK_MS"})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
