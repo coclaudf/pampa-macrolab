@@ -21,7 +21,7 @@ from core.base_model import BaseDSGEModel
 TANK_3S_STATES = [
     "y_serv", "w_real", "brecha", "pi", "q_gap",
     "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext",
-    "y_prim", "g_pot", "y_ind", "pi_nt", "pi_t",
+    "y_prim", "g_pot", "y_ind", "pi_nt", "pi_t", "pi_core", "pi_reg",
 ]
 TANK_3S_STATE_LABELS = {
     "y_serv": "Brecha Producto Servicios / No Transable Puro (63% VAB, %)",
@@ -38,23 +38,25 @@ TANK_3S_STATE_LABELS = {
     "y_prim": "Brecha Producto Primario Agro/Energía/Minería (22% VAB, %)",
     "g_pot": "Tendencia Potencial Endógena (Histéresis %)",
     "y_ind": "Brecha Producto Industrial / Manufacturero (15% VAB, %)",
-    "pi_nt": "Inflación No Transable / Servicios (%)",
-    "pi_t": "Inflación Transable / Bienes (%)",
+    "pi_nt": "Inflación Núcleo No Transable / Servicios (%)",
+    "pi_t": "Inflación Núcleo Transable / Bienes (%)",
+    "pi_core": "Inflación Núcleo Total (%)",
+    "pi_reg": "Inflación Tarifas y Regulados (%)",
 }
 TANK_3S_OBS = [
     "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
     "reservas_netas_var", "tasa_bcra", "embi", "fisc_primario", "tot",
-    "pib_agro_min", "pib_no_transable", "pib_industria",
+    "pib_agro_min", "pib_no_transable", "pib_industria", "ipc_nucleo", "ipc_regulados",
 ]
 TANK_3S_SHOCKS = [
     "eps_y", "eps_w", "eps_b", "eps_pi", "eps_q",
-    "eps_res", "eps_i", "eps_embi", "eps_fisc", "eps_tot", "eps_agro", "eps_ind",
+    "eps_res", "eps_i", "eps_embi", "eps_fisc", "eps_tot", "eps_agro", "eps_ind", "eps_reg",
 ]
 TANK_3S_SHOCK_LABELS = {
     "eps_y": "Shock Demanda Interna Servicios / No Transable (%)",
     "eps_w": "Shock Salarial Paritario / Costo Laboral (%)",
     "eps_b": "Shock Brecha Cambiaria CCL (pp)",
-    "eps_pi": "Shock Costos / Puja Inflacionaria (pp)",
+    "eps_pi": "Shock Costos / Puja Inflacionaria Núcleo (pp)",
     "eps_q": "Shock Cambiario / Devaluación Oficial (%)",
     "eps_res": "Shock Cuenta Financiera / Reservas (USD MM)",
     "eps_i": "Shock Tasa Política Monetaria BCRA (pp)",
@@ -63,6 +65,7 @@ TANK_3S_SHOCK_LABELS = {
     "eps_tot": "Shock Términos de Intercambio (%)",
     "eps_agro": "Shock Oferta Agro / Energía / Minería (%)",
     "eps_ind": "Shock Oferta / Competitividad Industrial (%)",
+    "eps_reg": "Shock Tarifas y Precios Regulados (% i.a.)",
 }
 
 
@@ -180,6 +183,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[0, 4] = -aq_drag
         H[0, 4] = 0.32 * aq_drag
         G[0, 9] = -(1.0 + 0.45 * lam) * float(np.clip(p["alpha_fisc"], 0.12, 0.40))
+        G[0, 17] = 0.025  # arrastre moderado de tarifas reguladas sobre ingreso disponible real
         M[0, 0] = -1.0  # eps_y (demanda servicios / no transable puro)
 
         # ----------------------------------------------------------------------
@@ -210,11 +214,12 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         M[2, 2] = -1.0  # eps_b
 
         # ----------------------------------------------------------------------
-        # Ec 3: Identidad Inflación Total CPI (pi = (1 - omega_cpi_t)*pi_nt + omega_cpi_t*pi_t)
+        # Ec 3: Identidad Inflación Total CPI (pi = 0.80*pi_core + 0.20*pi_reg)
         # ----------------------------------------------------------------------
+        omega_reg = 0.20
         G[3, 3] = 1.0
-        G[3, 14] = -omega_cpi_nt
-        G[3, 15] = -omega_cpi_t
+        G[3, 16] = -(1.0 - omega_reg)
+        G[3, 17] = -omega_reg
 
         # ----------------------------------------------------------------------
         # Ec 4: UIP Oficial Administrada
@@ -349,10 +354,11 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[14, 4] = -1.00 * kappa_e_nt
         H[14, 4] = 0.35 * kappa_e_nt
         G[14, 2] = -0.008 * kb_scale
-        M[14, 3] = -1.0  # eps_pi (simétrico para preservar escala unitaria en pi)
+        H[14, 17] = -0.06  # efecto de segunda vuelta de tarifas/energía sobre servicios núcleo
+        M[14, 3] = -1.0  # eps_pi (simétrico para preservar escala unitaria en pi_core)
 
         # ----------------------------------------------------------------------
-        # Ec 15: Curva de Phillips Transable / Bienes (pi_t)
+        # Ec 15: Curva de Phillips Núcleo Transable / Bienes (pi_t)
         # Menor rigidez, alto pass-through cambiario directo y sensibilidad a brecha CCL.
         # ----------------------------------------------------------------------
         gamma_b_t = float(np.clip(0.88 * gamma_b, 0.36, 0.64))
@@ -369,7 +375,27 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[15, 4] = -1.00 * kappa_e_t
         H[15, 4] = 0.35 * kappa_e_t
         G[15, 2] = -0.022 * kb_scale
+        H[15, 17] = -0.04  # efecto de segunda vuelta de energía/combustibles sobre bienes transables
         M[15, 3] = -1.0  # eps_pi
+
+        # ----------------------------------------------------------------------
+        # Ec 16: Identidad Inflación Núcleo Total (pi_core = (1-omega_cpi_t)*pi_nt + omega_cpi_t*pi_t)
+        # ----------------------------------------------------------------------
+        G[16, 16] = 1.0
+        G[16, 14] = -omega_cpi_nt
+        G[16, 15] = -omega_cpi_t
+
+        # ----------------------------------------------------------------------
+        # Ec 17: Bloque Tarifas y Precios Regulados (pi_reg, 20% canasta IPC INDEC)
+        # Persistencia propia de ciclos tarifarios, indexación parcial a IPC pasado,
+        # componente cambiario acotado (energía/combustibles) y shock dedicado eps_reg.
+        # ----------------------------------------------------------------------
+        G[17, 17] = 1.0
+        H[17, 17] = -0.58
+        H[17, 3] = -0.22
+        G[17, 4] = -0.18 * kappa_e
+        M[17, 12] = -1.0  # eps_reg (shock dedicado de tarifas/regulados)
+        M[17, 3] = -0.20  # arrastre menor ante shock de costos generalizado eps_pi
 
         Sigma_eps = np.diag([
             p["sig_y"] ** 2,
@@ -384,6 +410,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
             p["sig_tot"] ** 2,
             p.get("sig_agro", 2.8) ** 2,
             p.get("sig_ind", 2.2) ** 2,
+            p.get("sig_reg", 2.2) ** 2,
         ])
         return F, G, H, M, Sigma_eps
 
@@ -445,6 +472,10 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         Z[12, 13] = phi_y_ia
         if endog_on:
             Z[12, 12] = 1.0
+        # 13: ipc_nucleo (observable directa mapeada a pi_core)
+        D[13], Z[13, 16] = float(steady_state["pi_meta"]), 1.0
+        # 14: ipc_regulados (observable directa mapeada a pi_reg)
+        D[14], Z[14, 17] = float(steady_state.get("pi_reg_eq", steady_state["pi_meta"])), 1.0
 
         return Z, D
 

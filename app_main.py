@@ -2212,8 +2212,9 @@ with tabs[1]:
                 row=1, col=1,
             )
         for _sname, _slbl, _scol, _sdash in [
-            ("pi_nt", "Inflación No Transable (pi_nt)", "#7c3aed", "solid"),
-            ("pi_t", "Inflación Transable (pi_t)", "#dc2626", "solid"),
+            ("pi_nt", "Núcleo No Transable (pi_nt)", "#7c3aed", "solid"),
+            ("pi_t", "Núcleo Transable (pi_t)", "#dc2626", "solid"),
+            ("pi_reg", "Tarifas / Regulados (pi_reg)", "#f59e0b", "dot"),
             ("pi", "IPC Total Ponderado (pi)", "#0f172a", "dash"),
         ]:
             _si = _m3s.state_names.index(_sname)
@@ -2422,7 +2423,7 @@ with tabs[1]:
                 <div style="font-size: 0.92rem; color: #1e293b; line-height: 1.6;">
                     <ul>
                         <li style="margin-bottom: 8px;">
-                            <b>1. Separación Explícita de la Industria Manufacturera (<code>N=16, M=13, K=12</code>):</b><br>
+                            <b>1. Separación Explícita de la Industria Manufacturera y 3 Bloques de Inflación (<code>N=18, M=15, K=13</code>):</b><br>
                             Desdobla el VAB No Transable en <b>Servicios Puros (\\(63\\%\\), <code>y_serv</code>)</b> e <b>Industria Manufacturera (\\(15\\%\\), <code>y_ind</code>)</b>, manteniendo el <b>Sector Primario Exportador (\\(22\\%\\), <code>y_prim</code>)</b>. Cumple la identidad contable exacta \\(\\hat{y}_t = 0.63\\hat{y}_t^{\\text{serv}} + 0.15\\hat{y}_t^{\\text{ind}} + 0.22\\hat{y}_t^{\\text{prim}} + g_{\\text{pot},t}\\).
                         </li>
                         <li style="margin-bottom: 8px;">
@@ -3559,6 +3560,7 @@ with tabs[3]:
 
                 _cond_obs_map = {
                     "eps_pi": ("ipc_total", 1.0, "% i.a."),
+                    "eps_reg": ("ipc_regulados", 1.0, "% i.a."),
                     "eps_y": ("pib_total", 1.0, "% i.a."),
                     "eps_agro": ("pib_agro_min", 1.0, "% i.a."),
                     "eps_ind": ("pib_industria", 1.0, "% i.a."),
@@ -5484,10 +5486,10 @@ with tabs[9]:
     st.latex(r"\hat{y}_t = (1-\omega_{\text{prim}})\hat{y}_t^{\text{dom}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t}, \qquad \hat{y}_t^{\text{prim}} = \rho_{\text{prim}}\hat{y}_{t-1}^{\text{prim}} + \theta_{\text{tot,prim}}\widehat{tot}_t + 0.12\hat{q}_{t-1} + \varepsilon_t^{\text{agro}}")
     st.latex(r"\hat{y}_t^{\text{dom}} = \alpha_{y,\text{lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{dom}}] + \alpha_{y,\text{lag}}\hat{y}_{t-1}^{\text{dom}} + \alpha_{w,\text{HtM}}\hat{w}_t - \alpha_r\hat{r}_t + \alpha_{\text{fisc}}\widehat{fisc}_t + \varepsilon_t^y")
 
-    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 2 Curvas de Phillips (`TANK_3S`, Servicios + Industria + Primario)** ($N=16, M=13, K=12$):")
+    st.markdown(r"**Escuela 3C — TANK-3S 3 Sectores + 3 Bloques de Inflación (`TANK_3S`, Servicios + Industria + Primario + Núcleo T/NT + Regulados)** ($N=18, M=15, K=13$):")
     st.latex(r"\hat{y}_t = \omega_{\text{serv}}\hat{y}_t^{\text{serv}} + \omega_{\text{ind}}\hat{y}_t^{\text{ind}} + \omega_{\text{prim}}\hat{y}_t^{\text{prim}} + g_{\text{pot},t} \qquad (0.63 + 0.15 + 0.22 = 1)")
     st.latex(r"\hat{y}_t^{\text{ind}} = \alpha_{\text{ind,lead}}\mathbb{E}_t[\hat{y}_{t+1}^{\text{ind}}] + \alpha_{\text{ind,lag}}\hat{y}_{t-1}^{\text{ind}} + \alpha_{w,\text{ind}}\hat{w}_t - \alpha_{r,\text{ind}}\hat{r}_t - \theta_{q,\text{ind}}\hat{q}_t + \eta_{\text{ind},q}\hat{q}_{t-1} + \varepsilon_t^{\text{ind}}")
-    st.latex(r"\hat{\pi}_t = (1-\omega_{\text{cpi,t}})\hat{\pi}_t^{\text{nt}} + \omega_{\text{cpi,t}}\hat{\pi}_t^{\text{t}}")
+    st.latex(r"\hat{\pi}_t^{\text{core}} = (1-\omega_{\text{cpi,t}})\hat{\pi}_t^{\text{nt}} + \omega_{\text{cpi,t}}\hat{\pi}_t^{\text{t}}, \qquad \hat{\pi}_t = 0.80\hat{\pi}_t^{\text{core}} + 0.20\hat{\pi}_t^{\text{reg}}")
 
     st.markdown(r"**Escuela 4 — HANK-LITE-AR Liquidez en Pesos y Portafolio Bimonetario** ($N=13, M=9$):")
     st.latex(r"\hat{\pi}_t^{\text{core}} = \beta_{\text{lead}}\mathbb{E}_t[\hat{\pi}_{t+1}^{\text{core}}] + \omega_b\hat{\pi}_{t-1}^{\text{core}} + \gamma_{\text{gap}}\hat{y}_t + \gamma_{e,\text{eff}}(\hat{q}_t - 0.28\hat{q}_{t-1}) + \kappa_{b,\text{eff}}\Delta\hat{b}_t + \varepsilon_t^\pi")

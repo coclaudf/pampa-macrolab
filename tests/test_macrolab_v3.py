@@ -1564,14 +1564,16 @@ class TestPampaMacroLabV3(unittest.TestCase):
         m_ms = MODEL_REGISTRY_V3["TANK_MS"]
         m_ar = MODEL_REGISTRY_V3["TANK_AR"]
 
-        # 1. Dimensiones exactas (N=16, M=13, K=12) con pib_industria observable nativa
-        self.assertEqual(m_3s.n_states, 16)
-        self.assertEqual(m_3s.n_obs, 13)
-        self.assertEqual(m_3s.n_shocks, 12)
-        for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi", "g_pot"):
+        # 1. Dimensiones exactas (N=18, M=15, K=13) con pib_industria, ipc_nucleo e ipc_regulados nativos
+        self.assertEqual(m_3s.n_states, 18)
+        self.assertEqual(m_3s.n_obs, 15)
+        self.assertEqual(m_3s.n_shocks, 13)
+        for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi_core", "pi_reg", "pi", "g_pot"):
             self.assertIn(st_req, m_3s.state_names)
-        self.assertIn("pib_industria", m_3s.obs_names)
+        for obs_req in ("pib_industria", "ipc_nucleo", "ipc_regulados"):
+            self.assertIn(obs_req, m_3s.obs_names)
         self.assertIn("eps_ind", m_3s.shock_names)
+        self.assertIn("eps_reg", m_3s.shock_names)
 
         # 1b. Puente OLS IPI Manufacturero -> VAB Industria en Base_de_datos.csv
         from data.monthly_bridge import aggregate_monthly_to_quarterly, load_monthly_dataset
@@ -1625,7 +1627,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
             self.assertAlmostEqual(float(Z[idx_tot, idx_y_prim]), 1.6 * omega_prim_t, places=10)
             self.assertAlmostEqual(float(Z[idx_ind_obs, idx_y_ind]), 1.6, places=10)
 
-        # 4. Dinámica diferencial por sector y 2 Curvas de Phillips en IRFs
+        # 4. Dinámica diferencial por sector y 3 bloques de inflación (pi_nt, pi_t -> pi_core; pi_reg -> pi)
         sol_3s = m_3s.solve(DEFAULT_PARAMS)
         idx_y_serv = m_3s.state_names.index("y_serv")
         idx_y_ind = m_3s.state_names.index("y_ind")
@@ -1633,6 +1635,8 @@ class TestPampaMacroLabV3(unittest.TestCase):
         idx_pi = m_3s.state_names.index("pi")
         idx_pi_nt = m_3s.state_names.index("pi_nt")
         idx_pi_t = m_3s.state_names.index("pi_t")
+        idx_pi_core = m_3s.state_names.index("pi_core")
+        idx_pi_reg = m_3s.state_names.index("pi_reg")
 
         # 4a) Shock industrial puro: mueve y_ind en t=0, no afecta y_prim en t=0
         irf_ind = compute_irf(sol_3s, m_3s.shock_index("eps_ind"), 4.0, 8)
@@ -1646,19 +1650,30 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertAlmostEqual(float(irf_rate[0, idx_y_prim]), 0.0, places=6)
 
         # 4c) Shock cambiario (+10% TCR):
-        #     - Pass-through diferenciado: pi_t > pi_nt en impacto y ponderación exacta
+        #     - Pass-through diferenciado: pi_t > pi_nt en impacto y ponderación exacta en pi_core y pi
         #     - Industria: contracción en t=0 (insumos/HtM) + rebote competitivo en t=1 > y_serv[t=1]
         irf_fx = compute_irf(sol_3s, m_3s.shock_index("eps_q"), 10.0, 8)
         omega_cpi_t = float(DEFAULT_PARAMS.get("omega_cpi_t", 0.45))
         self.assertGreater(float(irf_fx[0, idx_pi_t]), float(irf_fx[0, idx_pi_nt]))
         self.assertAlmostEqual(
-            float(irf_fx[0, idx_pi]),
+            float(irf_fx[0, idx_pi_core]),
             (1.0 - omega_cpi_t) * float(irf_fx[0, idx_pi_nt]) + omega_cpi_t * float(irf_fx[0, idx_pi_t]),
+            places=6,
+        )
+        self.assertAlmostEqual(
+            float(irf_fx[0, idx_pi]),
+            0.80 * float(irf_fx[0, idx_pi_core]) + 0.20 * float(irf_fx[0, idx_pi_reg]),
             places=6,
         )
         self.assertLess(float(irf_fx[0, idx_y_ind]), 0.0)
         self.assertGreater(float(irf_fx[1, idx_y_ind]), 0.0)
         self.assertGreater(float(irf_fx[1, idx_y_ind]), float(irf_fx[1, idx_y_serv]))
+
+        # 4d) Shock tarifario/regulados (+10 pp en eps_reg): impacto directo ~2 pp en IPC total + segunda vuelta en núcleo t=1
+        irf_reg = compute_irf(sol_3s, m_3s.shock_index("eps_reg"), 10.0, 8)
+        self.assertGreater(float(irf_reg[0, idx_pi_reg]), 9.5)
+        self.assertGreater(float(irf_reg[0, idx_pi]), 1.8)
+        self.assertGreater(float(irf_reg[1, idx_pi_nt]), 0.3)
 
         # 5. Backtest histórico, Pseudo-OOS y Proyección comparativa de los 3 TANK
         df_2426 = self.df_master[self.df_master["trimestre"] >= "2024Q1"].reset_index(drop=True)
