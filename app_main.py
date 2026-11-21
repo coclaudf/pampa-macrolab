@@ -423,12 +423,9 @@ def render_active_calibration_panel(
                         _hor_in = max(1, min(_hor_in, 16))
                         if _cut_in:
                             st.session_state["oos_sel_cutoff_val"] = str(_cut_in)
-                            st.session_state["oos_sel_cutoff"] = str(_cut_in)
                         if _mem_in:
                             st.session_state["oos_sel_mem_start_val"] = str(_mem_in)
-                            st.session_state["oos_sel_mem_start"] = str(_mem_in)
                         st.session_state["oos_sel_horizon_val"] = _hor_in
-                        st.session_state["oos_sel_horizon"] = _hor_in
                         if _env_in.get("active_scenario"):
                             st.session_state["active_scenario"] = str(_env_in["active_scenario"])
 
@@ -454,11 +451,7 @@ def render_active_calibration_panel(
                             _sh_mat_in[_q_n] = [float(_step_d.get(ch_code, 0.0)) for ch_code, _ in CANONICAL_SHOCK_CHANNELS]
                         st.session_state["cf_shocks_editor_df"] = pd.DataFrame(_sh_mat_in)
                         st.session_state["cf_enable_shocks"] = len(_sh_int) > 0
-                        st.session_state["cf_enable_shocks_toggle"] = len(_sh_int) > 0
 
-                        # Sincronizar firma de inputs rápidos en 0 para que NO pisen la tabla recién importada
-                        for _qk in ("cf_sh_e_in", "cf_sh_q_in", "cf_sh_i_in", "cf_sh_fisc_in", "cf_sh_tot_in", "cf_sh_b_in"):
-                            st.session_state[_qk] = 0.0
                         _cur_pers_in = st.session_state.get(
                             "cf_pers_radio",
                             "⚡ Impulso Transitorio (Solo en t=1, primer trimestre post-corte)",
@@ -472,6 +465,18 @@ def render_active_calibration_panel(
 
                         # 4. Restaurar sendero de metas anunciadas (target_steady_states) si viene en el JSON
                         _anc_int: Dict[int, Dict[str, float]] = parsed_data.get("target_steady_states_int", {})
+                        _pending_w_updates: Dict[str, Any] = {
+                            "oos_sel_cutoff": str(_cut_in),
+                            "oos_sel_mem_start": str(_mem_in),
+                            "oos_sel_horizon": int(_hor_in),
+                            "cf_enable_shocks_toggle": len(_sh_int) > 0,
+                            "cf_sh_e_in": 0.0,
+                            "cf_sh_q_in": 0.0,
+                            "cf_sh_i_in": 0.0,
+                            "cf_sh_fisc_in": 0.0,
+                            "cf_sh_tot_in": 0.0,
+                            "cf_sh_b_in": 0.0,
+                        }
                         if _anc_int:
                             _def_ss_in = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
                             _anc_specs_in = [
@@ -486,11 +491,18 @@ def render_active_calibration_panel(
                                 _a_step = _anc_int.get(_h_i, {})
                                 _anc_df_in[_q_n] = [float(_a_step.get(a[0], a[2])) for a in _anc_specs_in]
                             st.session_state["cf_anchors_editor_df"] = pd.DataFrame(_anc_df_in)
-                            st.session_state["cf_use_target_ss"] = True
-                            st.session_state["cf_anc_preset_choice"] = "✏️ Calibración Manual Libre (Personalizar tabla)"
+                            _pending_w_updates["cf_use_target_ss"] = True
+                            _pending_w_updates["cf_anc_preset_choice"] = "✏️ Calibración Manual Libre (Personalizar tabla)"
                             st.session_state["prev_oos_anc_preset"] = "✏️ Calibración Manual Libre (Personalizar tabla)"
                         else:
-                            st.session_state["cf_use_target_ss"] = False
+                            _pending_w_updates["cf_use_target_ss"] = False
+
+                        # Encolar actualizaciones de widgets ya instanciados para aplicarlas al inicio del rerun antes de crear widgets
+                        st.session_state["_pending_oos_widget_updates"] = _pending_w_updates
+                        st.session_state["exp_applied_notice"] = (
+                            f"✅ Experimento JSON cargado: corte `{_clean_cut_in}`, memoria `{_mem_in}`, "
+                            f"horizonte `H={_hor_in}` y `{len(_sh_int)}` trimestres con shocks restaurados en la tabla."
+                        )
 
                         st.session_state[f"exp_upload_digest_{_tab_slug}"] = _exp_digest
                         st.session_state["exp_json_ver"] = _exp_up_ver + 1
@@ -2892,7 +2904,15 @@ with tabs[3]:
     # SUBPESTAÑA 1: LABORATORIO DE EXPERIMENTACIÓN CONTRAFÁCTICA Y SHOCKS DE POLÍTICA
     # --------------------------------------------------------------------------
     with tab_bt_oos:
+        # Aplicar actualizaciones de widgets encoladas por importación de JSON ANTES de instanciar widgets
+        _pend_w = st.session_state.pop("_pending_oos_widget_updates", None)
+        if isinstance(_pend_w, dict):
+            for _wk, _wv in _pend_w.items():
+                st.session_state[_wk] = _wv
+
         st.subheader("🔬 Laboratorio de Experimentación Contrafáctica y Shocks de Política (Pseudo Out-of-Sample)")
+        if st.session_state.get("exp_applied_notice"):
+            st.success(st.session_state["exp_applied_notice"])
         st.caption(
             "Permite seleccionar **cualquier trimestre histórico** como fecha de corte e inyectar "
             "**shocks de política económica o eventos exógenos** (salto cambiario, ajuste fiscal, suba de tasas, sequía, brecha) "

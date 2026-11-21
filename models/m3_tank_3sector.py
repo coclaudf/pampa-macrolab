@@ -157,7 +157,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         elas_imp = max(float(p.get("elas_imp_y", 2.15)), 1.90)
         s_m_bop = 0.20 * elas_imp
         theta_x = float(np.clip(p.get("eta_x_q", 0.14), 0.04, 0.28))
-        eta_ind_q = float(np.clip(p.get("eta_ind_q", 0.38), 0.10, 0.75))
+        eta_ind_q = float(np.clip(0.55 * p.get("eta_ind_q", 0.38), 0.10, 0.30))
         chi_j = 0.45 * float(np.clip(p.get("chi_costo", p.get("chi_j_bop", 0.048)), 0.020, 0.100))
         theta_qf = float(np.clip(p.get("theta_qf", 0.10), 0.02, 0.25))
         aq_drag = float(np.clip(1.6 * p["alpha_q"], -0.15, 0.15))
@@ -241,7 +241,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[4, 7] = 0.08 * grd
         G[4, 8] = -0.32 * grd
         G[4, 2] = -0.004
-        G[4, 19] = 0.012  # mayor stock de RIN aprecia/estabiliza TCR real; caída de RIN presiona devaluación
+        G[4, 19] = 0.010  # mayor stock de RIN aprecia/estabiliza TCR real; caída de RIN presiona devaluación
         M[4, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
@@ -284,7 +284,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[8, 9] = -0.14 * float(np.clip(p["eta_fisc_embi"], 0.05, 0.80))
         G[8, 10] = p["eta_ext_embi"]
         G[8, 5] = 0.015
-        G[8, 18] = -0.018  # +10 pp Deuda/PIB -> +18 pb EMBI (canal de solvencia)
+        G[8, 18] = -0.012  # +10 pp Deuda/PIB -> +12 pb EMBI (canal de solvencia)
         G[8, 19] = 0.018   # +10 USD MM stock RIN -> -18 pb EMBI (canal de liquidez externa)
         M[8, 7] = -1.0  # eps_embi
 
