@@ -239,6 +239,67 @@ def _load_initial_regime_defaults() -> Tuple[Dict[str, float], Dict[str, Dict[st
     return base_p, school_p, ss_p
 
 
+def _classify_sigma_label(z_val: float) -> str:
+    """Clasifica un shock estandarizado (en σ) según su severidad."""
+    az = abs(float(z_val))
+    if az >= 2.0:
+        return "🔴 Extremo (|z| ≥ 2.0σ)"
+    if az >= 1.0:
+        return "🟡 Moderado-Alto (1.0–2.0σ)"
+    return "⚪ Normal (< 1.0σ)"
+
+
+def _style_sigma_df(df_sig: pd.DataFrame):
+    """Colorea celdas según la magnitud del shock en desvíos estándar (σ)."""
+    def _cell_css(val):
+        try:
+            av = abs(float(val))
+        except Exception:
+            return ""
+        if av >= 2.0:
+            return "background-color: #fee2e2; color: #991b1b; font-weight: 700;"
+        if av >= 1.0:
+            return "background-color: #fef3c7; color: #92400e; font-weight: 600;"
+        return "color: #475569;"
+
+    styler = df_sig.style
+    if hasattr(styler, "map"):
+        styler = styler.map(_cell_css)
+    else:
+        styler = styler.applymap(_cell_css)
+    return styler.format("{:+.2f}")
+
+
+def _build_kalman_sigma_summary_df(
+    df_sig: pd.DataFrame,
+    df_nat: pd.DataFrame,
+    shock_labels: Dict[str, str],
+    min_abs_sigma: float = 1.0,
+    max_rows: Optional[int] = None,
+) -> pd.DataFrame:
+    """Construye tabla ordenada de shocks relevantes con su interpretación automática."""
+    rows = []
+    for q_k in df_sig.index:
+        for s_k in df_sig.columns:
+            z_v = float(df_sig.loc[q_k, s_k])
+            if abs(z_v) >= min_abs_sigma:
+                rows.append({
+                    "Trimestre": str(q_k),
+                    "Shock": s_k,
+                    "Descripción": shock_labels.get(s_k, s_k),
+                    "Desvío (σ)": round(z_v, 2),
+                    "Unidad Natural": round(float(df_nat.loc[q_k, s_k]), 3),
+                    "Interpretación": _classify_sigma_label(z_v),
+                })
+    if not rows:
+        return pd.DataFrame()
+    df_out = pd.DataFrame(rows)
+    df_out = df_out.reindex(df_out["Desvío (σ)"].abs().sort_values(ascending=False).index).reset_index(drop=True)
+    if max_rows is not None:
+        df_out = df_out.head(max_rows)
+    return df_out
+
+
 def sync_models_in_memory() -> None:
     """Sincroniza inmediatamente en memoria `model.params` de todas las instancias."""
     sp_map: Dict[str, Dict[str, float]] = st.session_state.get("school_params", {})
@@ -4478,23 +4539,15 @@ with tabs[3]:
                 _eps_nat_show = _kf_oos_bundle["eps_nat"].loc[_kf_oos_qs] if _kf_oos_qs else _kf_oos_bundle["eps_nat"].tail(4)
 
                 # Ranking automático de los shocks más fuertes en |sigma|
-                _top_shks = []
-                for _q_k in _eps_sig_show.index:
-                    for _s_k in _eps_sig_show.columns:
-                        _z_v = float(_eps_sig_show.loc[_q_k, _s_k])
-                        if abs(_z_v) >= 1.5:
-                            _top_shks.append({
-                                "Trimestre": str(_q_k),
-                                "Shock": _s_k,
-                                "Descripción": _kf_oos_bundle["model"].shock_labels.get(_s_k, _s_k),
-                                "Magnitud (σ)": round(_z_v, 2),
-                                "Magnitud Natural": round(float(_eps_nat_show.loc[_q_k, _s_k]), 2),
-                            })
-                if _top_shks:
-                    _df_top_shks = pd.DataFrame(_top_shks).reindex(
-                        pd.DataFrame(_top_shks)["Magnitud (σ)"].abs().sort_values(ascending=False).index
-                    ).head(12)
-                    st.markdown("##### 🎯 Top Shocks Estructurales Reales Detectados por Kalman (`|z| >= 1.5σ`)")
+                _df_top_shks = _build_kalman_sigma_summary_df(
+                    _eps_sig_show,
+                    _eps_nat_show,
+                    _kf_oos_bundle["model"].shock_labels,
+                    min_abs_sigma=1.0,
+                    max_rows=12,
+                )
+                if not _df_top_shks.empty:
+                    st.markdown("##### 🎯 Top Shocks Estructurales Reales Detectados por Kalman (`|z| >= 1.0σ`)")
                     st.caption(
                         "Estos son los shocks que efectivamente golpearon la economía real en la ventana evaluada. "
                         "Comparalos con tus `Shocks_Cargados` para detectar qué canal explica el error de tu pronóstico."
@@ -4504,9 +4557,11 @@ with tabs[3]:
                 _k_t1, _k_t2 = st.columns(2)
                 with _k_t1:
                     st.markdown("##### 📐 Shocks Kalman en Desvíos Estándar (`σ`)")
-                    st.dataframe(_eps_sig_show, use_container_width=True)
+                    st.caption("⚪ `< 1.0σ`: Normal | 🟡 `1.0–2.0σ`: Moderado-Alto | 🔴 `≥ 2.0σ`: Extremo")
+                    st.dataframe(_style_sigma_df(_eps_sig_show), use_container_width=True)
                 with _k_t2:
                     st.markdown("##### 🔢 Shocks Kalman en Unidades Naturales")
+                    st.caption("Magnitud directa en la unidad de cada ecuación (`pp` trimestrales / brecha).")
                     st.dataframe(_eps_nat_show, use_container_width=True)
 
                 # Gráfico de descomposición histórica de PIB o Inflación en la ventana
@@ -5685,12 +5740,27 @@ with tabs[6]:
     _kf_eps_nat_view = _kf_eps_nat_7.loc[_kf_eps_nat_7.index.isin(_q_kf_view)]
 
     with st.expander(f"📋 Tabla de Shocks Estructurales Extraídos por Kalman ({_q_kf_view[0]}–{_q_kf_view[-1]})", expanded=False):
+        _df_kf7_summary = _build_kalman_sigma_summary_df(
+            _kf_eps_sig_view,
+            _kf_eps_nat_view,
+            kf_model.shock_labels,
+            min_abs_sigma=1.0,
+            max_rows=20,
+        )
+        if not _df_kf7_summary.empty:
+            st.markdown("##### 🎯 Interpretación Automática de Shocks Relevantes (`|z| >= 1.0σ`)")
+            st.dataframe(_df_kf7_summary, use_container_width=True, hide_index=True)
+        else:
+            st.info("No se detectaron shocks con magnitud `|z| >= 1.0σ` en el rango seleccionado (todos dentro del rango normal).")
+
         _kt7_1, _kt7_2 = st.columns(2)
         with _kt7_1:
             st.markdown("##### 📐 En Desvíos Estándar (`σ`)")
-            st.dataframe(_kf_eps_sig_view, use_container_width=True)
+            st.caption("⚪ `< 1.0σ`: Normal | 🟡 `1.0–2.0σ`: Moderado-Alto | 🔴 `≥ 2.0σ`: Extremo")
+            st.dataframe(_style_sigma_df(_kf_eps_sig_view), use_container_width=True)
         with _kt7_2:
             st.markdown("##### 🔢 En Unidades Naturales")
+            st.caption("Magnitud directa en la unidad de cada ecuación (`pp` trimestrales / brecha).")
             st.dataframe(_kf_eps_nat_view, use_container_width=True)
 
     try:
