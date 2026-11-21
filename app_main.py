@@ -5645,7 +5645,20 @@ with tabs[6]:
         )
     kf_bundle = comp_forecast["schools"][kf_school_code]
     kf_model: BaseDSGEModel = kf_bundle["model"]
-    kf_res = kf_bundle["kalman"]
+    _df_kf_full_tab7 = st.session_state["df_hist"].reset_index(drop=True)
+    _kf_p_tab7 = st.session_state["school_params"].get(kf_model.code, st.session_state["params"])
+    _kf_sol_tab7 = kf_model.solve(_kf_p_tab7)
+    if _kf_sol_tab7.get("solved", False) and len(_df_kf_full_tab7) >= 2:
+        kf_res = run_kalman_filter(
+            kf_model,
+            _kf_sol_tab7,
+            _df_kf_full_tab7,
+            _kf_p_tab7,
+            st.session_state["steady_state"],
+        )
+    else:
+        kf_res = kf_bundle["kalman"]
+        _kf_sol_tab7 = kf_bundle.get("solution")
 
     with kf_c2:
         kf_state_idx = st.selectbox(
@@ -5655,19 +5668,30 @@ with tabs[6]:
             format_func=lambda i: f"{kf_model.state_labels.get(kf_model.state_names[i], kf_model.state_names[i])} ({kf_model.state_names[i]})",
         )
 
-    q_hist_all = [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
+    _n_kf_rows = int(len(kf_res["shocks_est"]))
+    q_hist_all = [str(q) for q in _df_kf_full_tab7["trimestre"].tolist()][-_n_kf_rows:]
     _kf_n_total = len(q_hist_all)
     if _kf_n_total >= 2:
-        _kf_q_start, _kf_q_end = st.select_slider(
-            "📅 Rango de Trimestres a Visualizar:",
-            options=q_hist_all,
-            value=(q_hist_all[0], q_hist_all[-1]),
-            key="kf_tab7_q_range",
-        )
+        _kf_d1, _kf_d2 = st.columns(2)
+        with _kf_d1:
+            _kf_q_start = st.selectbox(
+                "📅 Trimestre de Inicio (Muestra Kalman):",
+                options=q_hist_all,
+                index=0,
+                key="kf_tab7_q_start",
+            )
+        with _kf_d2:
+            _kf_q_end = st.selectbox(
+                "📅 Trimestre de Fin (Último con Datos):",
+                options=q_hist_all,
+                index=_kf_n_total - 1,
+                key="kf_tab7_q_end",
+            )
         _kf_i0 = q_hist_all.index(_kf_q_start)
         _kf_i1 = q_hist_all.index(_kf_q_end)
         if _kf_i0 > _kf_i1:
             _kf_i0, _kf_i1 = _kf_i1, _kf_i0
+            st.caption("ℹ️ El trimestre de inicio era posterior al de fin; se invirtió el rango automáticamente.")
     else:
         _kf_i0, _kf_i1 = 0, max(_kf_n_total - 1, 0)
     _q_kf_view = q_hist_all[_kf_i0 : _kf_i1 + 1]
@@ -5717,9 +5741,7 @@ with tabs[6]:
     st.plotly_chart(fig_hd, use_container_width=True)
 
     # Tabla de Shocks Estructurales y Exportación Completa a Excel desde Pestaña 7 (Kalman)
-    _kf_sol_tab7 = kf_bundle.get("solution")
-    _n_kf_rows = int(len(kf_res["shocks_est"]))
-    _q_kf_idx = q_hist_all[-_n_kf_rows:] if len(q_hist_all) >= _n_kf_rows else [f"T{i+1}" for i in range(_n_kf_rows)]
+    _q_kf_idx = q_hist_all
     _kf_eps_nat_7 = pd.DataFrame(kf_res["shocks_est"], index=_q_kf_idx, columns=kf_model.shock_names).round(3)
     if _kf_sol_tab7 is not None and "Sigma_eps" in _kf_sol_tab7:
         _kf_sig_7 = np.sqrt(np.maximum(np.diag(_kf_sol_tab7["Sigma_eps"]), 1e-12))
