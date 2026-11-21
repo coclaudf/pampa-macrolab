@@ -20,6 +20,7 @@ MASTER_COLUMNS: List[str] = [
     "ipc_bienes",
     "ipc_servicios",
     "tcr",
+    "dep_tc",
     "brecha_ccl",
     "tasa_bcra",
     "embi",
@@ -45,6 +46,7 @@ OBS_LABELS: Dict[str, str] = {
     "ipc_bienes": "Inflación Bienes (Transables) Anualizada (%)",
     "ipc_servicios": "Inflación Servicios (No Transables) Anualizada (%)",
     "tcr": "Índice Tipo de Cambio Real Multilateral (Eq=100)",
+    "dep_tc": "Depreciación Nominal Dólar Oficial Anualizada (%)",
     "brecha_ccl": "Brecha Cambiaria Financiera CCL vs Oficial (%)",
     "tasa_bcra": "Tasa de Política Monetaria BCRA (% TNA)",
     "embi": "Prima de Riesgo Soberano EMBI (pb)",
@@ -68,6 +70,7 @@ OBS_SHORT_LABELS: Dict[str, str] = {
     "ipc_bienes": "IPC Bienes (%)",
     "ipc_servicios": "IPC Servicios (%)",
     "tcr": "TCR Multilateral (Idx)",
+    "dep_tc": "Deprec. TC Oficial (%)",
     "brecha_ccl": "Brecha CCL (%)",
     "tasa_bcra": "Tasa BCRA (% TNA)",
     "embi": "Riesgo País EMBI (pb)",
@@ -91,6 +94,7 @@ OBS_UNITS: Dict[str, str] = {
     "ipc_bienes": "% anualiz.",
     "ipc_servicios": "% anualiz.",
     "tcr": "Índice (100=Eq)",
+    "dep_tc": "% anualiz.",
     "brecha_ccl": "%",
     "tasa_bcra": "% TNA",
     "embi": "pb",
@@ -314,6 +318,7 @@ def generate_master_dataset_ar(csv_path: Optional[str] = None) -> pd.DataFrame:
         "ipc_bienes": np.round(1.02 * ipc_nucleo, 2),
         "ipc_servicios": np.round(0.98 * ipc_nucleo, 2),
         "tcr": tcr,
+        "dep_tc": np.round(ipc_total, 2),
         "brecha_ccl": brecha_ccl,
         "tasa_bcra": tasa_bcra,
         "embi": embi,
@@ -400,6 +405,12 @@ def normalize_uploaded_dataset(df_raw: pd.DataFrame, start_quarter: Optional[str
         df["ipc_servicios"] = [
             float(base_ref.loc[q, "ipc_servicios"]) if q in base_ref.index else float(pi)
             for q, pi in zip(df["trimestre"], df["ipc_nucleo"])
+        ]
+
+    if "dep_tc" not in df.columns:
+        df["dep_tc"] = [
+            float(base_ref.loc[q, "dep_tc"]) if q in base_ref.index and "dep_tc" in base_ref.columns else float(pi)
+            for q, pi in zip(df["trimestre"], df["ipc_total"])
         ]
 
     defaults_fallback = {

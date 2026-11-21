@@ -51,7 +51,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
 
     def test_01_master_dataset_15_variables_and_2026q3_anchor(self):
         self.assertEqual(list(self.df_master.columns), MASTER_COLUMNS)
-        self.assertEqual(len(MASTER_COLUMNS), 21)
+        self.assertEqual(len(MASTER_COLUMNS), 22)
         for col in ("pib_industria", "ipc_bienes", "ipc_servicios", "rin_stock_bn", "deuda_pib", "m2_real_var"):
             self.assertIn(col, MASTER_COLUMNS)
             self.assertFalse(self.df_master[col].isna().any(), f"NaN inesperado en {col}")
@@ -1570,8 +1570,8 @@ class TestPampaMacroLabV3(unittest.TestCase):
         m_ar = MODEL_REGISTRY_V3["TANK_AR"]
 
         # 1. Dimensiones exactas (N=20, M=19, K=14) con 5 bloques IPC y cierre Stock-Flujo Deuda/RIN nativos
-        self.assertEqual(m_3s.n_states, 20)
-        self.assertEqual(m_3s.n_obs, 19)
+        self.assertEqual(m_3s.n_states, 21)
+        self.assertEqual(m_3s.n_obs, 20)
         self.assertEqual(m_3s.n_shocks, 14)
         for st_req in ("y_serv", "y_ind", "y_prim", "pi_nt", "pi_t", "pi_core", "pi_reg", "pi", "g_pot", "d_pib", "rin_stock"):
             self.assertIn(st_req, m_3s.state_names)

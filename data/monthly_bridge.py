@@ -399,6 +399,11 @@ def aggregate_monthly_to_quarterly(
         else q["ipc_nucleo"]
     )
     q["tcr"] = g["tcr"].mean().reindex(quarters_all)
+    if "tc_oficial" in df_m.columns:
+        _tc_q = g["tc_oficial"].mean().reindex(quarters_all)
+        q["dep_tc"] = ((_tc_q / _tc_q.shift(1)) ** 4 - 1.0) * 100.0
+    else:
+        q["dep_tc"] = q["ipc_total"]
     q["brecha_ccl"] = g["brecha_ccl"].mean().reindex(quarters_all)
     q["tasa_bcra"] = g["tasa_bcra"].mean().reindex(quarters_all)
     q["embi"] = g["embi"].mean().reindex(quarters_all)

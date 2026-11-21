@@ -22,7 +22,7 @@ TANK_3S_STATES = [
     "y_serv", "w_real", "brecha", "pi", "q_gap",
     "res_var", "i_nom", "r_real", "embi", "fisc", "tot_ext",
     "y_prim", "g_pot", "y_ind", "pi_nt", "pi_t", "pi_core", "pi_reg",
-    "d_pib", "rin_stock",
+    "d_pib", "rin_stock", "e_dot",
 ]
 TANK_3S_STATE_LABELS = {
     "y_serv": "Brecha Producto Servicios / No Transable Puro (63% VAB, %)",
@@ -45,12 +45,13 @@ TANK_3S_STATE_LABELS = {
     "pi_reg": "Inflación Tarifas y Regulados (%)",
     "d_pib": "Brecha Deuda Pública Bruta / PIB (pp PIB)",
     "rin_stock": "Brecha Stock Reservas Netas RIN (USD MM)",
+    "e_dot": "Brecha Depreciación Nominal Oficial (% anual.)",
 }
 TANK_3S_OBS = [
     "pib_total", "salario_real", "brecha_ccl", "ipc_total", "tcr",
     "reservas_netas_var", "tasa_bcra", "embi", "fisc_primario", "tot",
     "pib_agro_min", "pib_no_transable", "pib_industria", "ipc_nucleo", "ipc_regulados",
-    "ipc_bienes", "ipc_servicios", "rin_stock_bn", "deuda_pib",
+    "ipc_bienes", "ipc_servicios", "rin_stock_bn", "deuda_pib", "dep_tc",
 ]
 TANK_3S_SHOCKS = [
     "eps_y", "eps_w", "eps_b", "eps_pi", "eps_q",
@@ -436,6 +437,19 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         H[19, 19] = -0.78
         G[19, 5] = -0.35
 
+        # ----------------------------------------------------------------------
+        # Ec 20: Depreciación Nominal Oficial (e_dot, % anual.) y Pass-Through Directo
+        # Separa el salto/ancla nominal del dólar oficial respecto del shock de costos (eps_pi).
+        # ----------------------------------------------------------------------
+        G[20, 20] = 1.0
+        H[20, 20] = -0.45
+        M[20, 4] = -1.0  # eps_q entra directo en depreciación nominal oficial
+
+        # Pass-through nominal directo a Phillips NT (Ec 14) y T (Ec 15)
+        kq_scale = float(np.clip(p.get("kappa_q", 0.26) / 0.26, 0.3, 2.0))
+        G[14, 20] = -0.08 * kq_scale
+        G[15, 20] = -0.26 * kq_scale
+
         Sigma_eps = np.diag([
             p["sig_y"] ** 2,
             p["sig_w"] ** 2,
@@ -525,6 +539,8 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         D[17], Z[17, 19] = float(steady_state.get("rin_stock_eq", 8.0)), 1.0
         # 18: deuda_pib (observable directa mapeada a d_pib — Deuda Pública Bruta % PIB)
         D[18], Z[18, 18] = float(steady_state.get("deuda_pib_eq", 70.0)), 1.0
+        # 19: dep_tc (depreciación nominal oficial anualizada mapeada a e_dot)
+        D[19], Z[19, 20] = float(steady_state["pi_meta"]), 1.0
 
         return Z, D
 
