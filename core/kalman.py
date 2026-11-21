@@ -7,6 +7,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 from .base_model import BaseDSGEModel
+from data.dataset_loader import NUMERIC_OBS_COLUMNS
 
 
 def run_kalman_filter(
@@ -172,3 +173,122 @@ def run_kalman_filter(
         "shocks_est": shocks_est,
         "hist_decomp": hist_decomp,
     }
+
+
+KEY_DECOMP_OBSERVABLES: List[str] = [
+    "pib_total",
+    "pib_agro_min",
+    "pib_industria",
+    "pib_no_transable",
+    "salario_real",
+    "ipc_total",
+    "ipc_bienes",
+    "ipc_servicios",
+    "ipc_regulados",
+]
+
+
+def compute_observable_historical_decomposition(
+    model: BaseDSGEModel,
+    kf_out: Dict,
+    quarters: List[str],
+    params: Dict[str, float],
+    steady_state: Dict[str, float],
+    target_obs: Optional[List[str]] = None,
+) -> Dict[str, pd.DataFrame]:
+    """
+    Proyecta la descomposición histórica de Kalman (`hist_decomp`) directamente sobre
+    las variables observables relevantes (`pib_total`, `pib_agro_min`, `pib_industria`,
+    `pib_no_transable`, `salario_real`, `ipc_total`, `ipc_bienes`, `ipc_servicios`, `ipc_regulados`),
+    devolviendo la contribución exacta en pp de cada shock estructural + condición inicial + Ancla SS.
+    """
+    if not kf_out or not kf_out.get("valid", False) or "hist_decomp" not in kf_out:
+        return {}
+    hd_mat = np.asarray(kf_out["hist_decomp"], dtype=float)  # (T, N, K+1)
+    Z_all, D_all, _ = model.extended_observable_matrix(params, steady_state)
+    obs_cols = list(NUMERIC_OBS_COLUMNS)
+    targets = target_obs or KEY_DECOMP_OBSERVABLES
+    cols_df = ["Ancla_SS"] + list(model.shock_names) + ["cond_inicial"]
+    out: Dict[str, pd.DataFrame] = {}
+
+    for col in targets:
+        if col not in obs_cols:
+            continue
+        idx_o = obs_cols.index(col)
+        z_row = Z_all[idx_o, :]
+        d_val = float(D_all[idx_o])
+        # (T, K+1)
+        contrib = np.einsum("s,tsj->tj", z_row, hd_mat)
+        ancla_col = np.full((contrib.shape[0], 1), d_val)
+        mat = np.hstack([ancla_col, contrib])
+        out[col] = pd.DataFrame(mat, index=quarters, columns=cols_df).round(3)
+    return out
+
+
+def compute_oos_channel_decomposition(
+    model: BaseDSGEModel,
+    sol: Dict,
+    oos_quarters: List[str],
+    params: Dict[str, float],
+    steady_state: Dict[str, float],
+    custom_shocks: Optional[Dict[int, Dict[str, float]]],
+    baseline_ext: Optional[pd.DataFrame] = None,
+    target_obs: Optional[List[str]] = None,
+) -> Dict[str, pd.DataFrame]:
+    """
+    Descompone el escenario estimado del Laboratorio OOS en:
+      `Baseline_sin_shocks` + contribución marginal exacta en pp de cada canal de shock cargado.
+    Permite auditar qué shock explica cuánto del valor estimado en PIB, VAB sectoriales,
+    Salario Real e Inflaciones desagregadas.
+    """
+    if not sol.get("solved", False) or not oos_quarters:
+        return {}
+    from core.scenarios import map_semantic_shocks_to_model
+
+    P = sol["P"]
+    Q = sol["Q"]
+    Z_all, _, _ = model.extended_observable_matrix(params, steady_state)
+    obs_cols = list(NUMERIC_OBS_COLUMNS)
+    targets = target_obs or KEY_DECOMP_OBSERVABLES
+    H = len(oos_quarters)
+
+    # Identificar canales presentes en custom_shocks
+    active_channels: List[str] = []
+    if custom_shocks:
+        seen = set()
+        for h_i in sorted(custom_shocks.keys()):
+            for ch in custom_shocks[h_i].keys():
+                if ch not in seen and abs(float(custom_shocks[h_i][ch])) > 1e-6:
+                    seen.add(ch)
+                    active_channels.append(ch)
+
+    # Simular respuesta marginal por cada canal en isolation
+    n = model.n_states
+    ch_obs_effects: Dict[str, np.ndarray] = {}
+    for ch in active_channels:
+        z_ch = np.zeros(n)
+        y_ch = np.zeros((H, len(obs_cols)))
+        for h_i in range(H):
+            step_val = float(custom_shocks.get(h_i, {}).get(ch, 0.0)) if custom_shocks else 0.0
+            eps_vec = (
+                map_semantic_shocks_to_model({ch: step_val}, model.shock_names)
+                if abs(step_val) > 1e-9
+                else np.zeros(model.n_shocks)
+            )
+            z_ch = P @ z_ch + Q @ eps_vec
+            y_ch[h_i, :] = Z_all @ z_ch
+        ch_obs_effects[ch] = y_ch
+
+    out: Dict[str, pd.DataFrame] = {}
+    for col in targets:
+        if col not in obs_cols:
+            continue
+        idx_o = obs_cols.index(col)
+        data_d: Dict[str, np.ndarray] = {}
+        if baseline_ext is not None and col in baseline_ext.columns:
+            data_d["Baseline_sin_shocks"] = baseline_ext.loc[oos_quarters, col].to_numpy(dtype=float)
+        for ch in active_channels:
+            data_d[ch] = ch_obs_effects[ch][:, idx_o]
+        out[col] = pd.DataFrame(data_d, index=oos_quarters).round(3)
+    return out
+

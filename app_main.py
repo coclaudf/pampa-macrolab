@@ -55,7 +55,12 @@ from core import (
     parse_and_validate_experiment_payload,
     generate_scenario_executive_report,
 )
-from core.kalman import run_kalman_filter
+from core.kalman import (
+    KEY_DECOMP_OBSERVABLES,
+    compute_observable_historical_decomposition,
+    compute_oos_channel_decomposition,
+    run_kalman_filter,
+)
 from data import (
     MASTER_COLUMNS,
     MONTHLY_VAR_SPECS,
@@ -3910,16 +3915,42 @@ with tabs[3]:
                     _hd_y_arr = _kf_out["hist_decomp"][:, _idx_y, :]
                 _hd_y = pd.DataFrame(_hd_y_arr, index=_kf_qs, columns=_hd_cols).round(2)
                 _oos_obs_qs = [q for q in oos_sim_quarters if q in _kf_qs]
+                _kf_obs_decomp = compute_observable_historical_decomposition(
+                    _kf_primary_model, _kf_out, _kf_qs, _kf_p, st.session_state["steady_state"]
+                )
                 _kf_oos_bundle = {
                     "model": _kf_primary_model,
                     "eps_nat": _kf_eps_nat,
                     "eps_sig": _kf_eps_sig,
                     "hd_y": _hd_y,
                     "hd_pi": _hd_pi,
+                    "obs_decomp": _kf_obs_decomp,
                     "oos_obs_qs": _oos_obs_qs,
                 }
-        except Exception:
+        except Exception as _e_kf_oos:
+            st.caption(f"⚠️ Diagnóstico Kalman OOS no disponible: {_e_kf_oos}")
             _kf_oos_bundle = None
+
+        # Descomposición del escenario estimado OOS (Baseline + contribución exacta en pp de cada shock cargado)
+        _sim_obs_decomp = {}
+        try:
+            _m_dec = active_models[0]
+            _p_dec = st.session_state["school_params"].get(_m_dec.code, st.session_state["params"])
+            _sol_dec = _m_dec.solve(_p_dec)
+            _base_ext_dec = ext_paths_base.get(_m_dec.code) if ext_paths_base else ext_paths_oos.get(_m_dec.code)
+            _sh_for_dec = _active_oos_shocks if "_active_oos_shocks" in locals() and _active_oos_shocks else cf_custom_shocks
+            _sim_obs_decomp = compute_oos_channel_decomposition(
+                model=_m_dec,
+                sol=_sol_dec,
+                oos_quarters=list(oos_sim_quarters),
+                params=_p_dec,
+                steady_state=st.session_state["steady_state"],
+                custom_shocks=_sh_for_dec,
+                baseline_ext=_base_ext_dec,
+            )
+        except Exception as _e_sim_dec:
+            st.caption(f"⚠️ Descomposición de escenario OOS no disponible: {_e_sim_dec}")
+            _sim_obs_decomp = {}
 
         # Tabla de errores Simulado - Observado para las 20 variables en los trimestres observados del horizonte
         _df_err_ext = None
@@ -3956,7 +3987,7 @@ with tabs[3]:
             if _m_rows:
                 _df_oos_monthly_tbl = pd.DataFrame(_m_rows)
 
-        # Descarga en Excel del experimento del Laboratorio OOS (TODAS las 20 variables + Errores + Kalman)
+        # Descarga en Excel del experimento del Laboratorio OOS (TODAS las 20 variables + Errores + Descomp + Kalman)
         try:
             _xl_buf = io.BytesIO()
             _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_3S": "Proyeccion_TANK_3S", "TANK_AR": "Proyeccion_SOE_TANK"}
@@ -3987,6 +4018,18 @@ with tabs[3]:
                             )
                 if _df_err_ext is not None and not _df_err_ext.empty:
                     _df_err_ext.to_excel(_xl_writer, sheet_name="Errores_Sim_vs_Obs")
+                if _sim_obs_decomp:
+                    _sim_dec_rows = []
+                    for _vc_d, _df_d in _sim_obs_decomp.items():
+                        _tmp_d = _df_d.copy()
+                        _tmp_d.insert(0, "Trimestre", _tmp_d.index)
+                        _tmp_d.insert(0, "Variable", _vc_d)
+                        _tmp_d["Total_Estimado"] = _df_d.sum(axis=1).round(3)
+                        _sim_dec_rows.append(_tmp_d.reset_index(drop=True))
+                    if _sim_dec_rows:
+                        pd.concat(_sim_dec_rows, ignore_index=True).to_excel(
+                            _xl_writer, sheet_name="Descomp_Sim_Componentes", index=False
+                        )
                 if df_metrics_oos is not None and not df_metrics_oos.empty:
                     df_metrics_oos.to_excel(_xl_writer, sheet_name="Metricas_OOS", index=False)
                 if _active_bundle.get("audit_df") is not None:
@@ -3998,10 +4041,23 @@ with tabs[3]:
                     _kf_oos_bundle["eps_sig"].to_excel(_xl_writer, sheet_name="Kalman_Shocks_Sigma")
                     _kf_oos_bundle["hd_y"].to_excel(_xl_writer, sheet_name="Kalman_Descomp_PIB")
                     _kf_oos_bundle["hd_pi"].to_excel(_xl_writer, sheet_name="Kalman_Descomp_IPC")
+                    if _kf_oos_bundle.get("obs_decomp"):
+                        _kf_dec_rows = []
+                        for _vc_k, _df_k in _kf_oos_bundle["obs_decomp"].items():
+                            _sub_k = _df_k.loc[_kf_oos_bundle["oos_obs_qs"]] if _kf_oos_bundle["oos_obs_qs"] else _df_k.tail(6)
+                            _tmp_k = _sub_k.copy()
+                            _tmp_k.insert(0, "Trimestre", _tmp_k.index)
+                            _tmp_k.insert(0, "Variable", _vc_k)
+                            _tmp_k["Total_Kalman"] = _sub_k.sum(axis=1).round(3)
+                            _kf_dec_rows.append(_tmp_k.reset_index(drop=True))
+                        if _kf_dec_rows:
+                            pd.concat(_kf_dec_rows, ignore_index=True).to_excel(
+                                _xl_writer, sheet_name="Kalman_Obs_Componentes", index=False
+                            )
                 if vis_freq != "Trimestral" and _df_oos_monthly_tbl is not None:
                     _df_oos_monthly_tbl.to_excel(_xl_writer, sheet_name="Mensualizado_OOS", index=False)
             st.download_button(
-                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Errores + Kalman) (.xlsx)",
+                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Componentes + Kalman) (.xlsx)",
                 data=_xl_buf.getvalue(),
                 file_name=f"laboratorio_oos_{'_'.join(active_codes)}_{clean_cut}_H{sel_horizon}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -4484,6 +4540,104 @@ with tabs[3]:
                     margin=dict(t=45, b=30, l=45, r=20),
                 )
                 st.plotly_chart(_fig_kf_oos, use_container_width=True, key="oos_kf_hd_chart")
+
+        # ----------------------------------------------------------------------
+        # DESCOMPOSICIÓN EXPLÍCITA DE COMPONENTES: REALIDAD OBSERVADA vs ESTIMADO
+        # ----------------------------------------------------------------------
+        if (_kf_oos_bundle is not None and _kf_oos_bundle.get("obs_decomp")) or _sim_obs_decomp:
+            with st.expander(
+                "🧩 Descomposición de Componentes: ¿Qué explica el Valor Observado vs. el Valor Estimado?",
+                expanded=True,
+            ):
+                _dec_opts = [c for c in KEY_DECOMP_OBSERVABLES if c in (_sim_obs_decomp or _kf_oos_bundle.get("obs_decomp", {}))]
+                _sel_dec_var = st.selectbox(
+                    "Seleccionar Variable para Auditar sus Componentes (en pp):",
+                    options=_dec_opts,
+                    format_func=lambda v: f"{OBS_LABELS.get(v, v)} ({v})",
+                    key="oos_comp_decomp_var_sel",
+                )
+                _dc_c1, _dc_c2 = st.columns(2)
+                _dc_pal = [
+                    "#94a3b8", "#2563eb", "#dc2626", "#f59e0b", "#10b981", "#8b5cf6",
+                    "#ec4899", "#06b6d4", "#84cc16", "#f97316", "#6366f1", "#14b8a6",
+                    "#e11d48", "#a855f7", "#64748b", "#cbd5e1",
+                ]
+
+                with _dc_c1:
+                    st.markdown("##### 📍 Realidad Observada (Kalman — Aporte por Shock)")
+                    _kf_obs_d_map = _kf_oos_bundle.get("obs_decomp", {}) if _kf_oos_bundle else {}
+                    if _sel_dec_var in _kf_obs_d_map:
+                        _df_k_v = _kf_obs_d_map[_sel_dec_var].copy()
+                        _q_show_k = _kf_oos_bundle["oos_obs_qs"] if _kf_oos_bundle.get("oos_obs_qs") else _df_k_v.index[-4:].tolist()
+                        _df_k_v = _df_k_v.loc[_q_show_k]
+                        # Separar Ancla_SS + cond_inicial de los shocks con impacto >= 0.05 pp
+                        _sh_cols_k = [c for c in _df_k_v.columns if c not in ("Ancla_SS",) and float(_df_k_v[c].abs().max()) >= 0.05]
+                        _fig_dk = go.Figure()
+                        for _ji, _ck in enumerate(["Ancla_SS"] + _sh_cols_k):
+                            if _ck in _df_k_v.columns:
+                                _fig_dk.add_trace(
+                                    go.Bar(
+                                        x=_df_k_v.index.tolist(),
+                                        y=_df_k_v[_ck].to_numpy(dtype=float),
+                                        name=_ck,
+                                        marker_color=_dc_pal[_ji % len(_dc_pal)],
+                                    )
+                                )
+                        if df_obs_ext is not None and _sel_dec_var in df_obs_ext.columns:
+                            _obs_pts_k = df_obs_ext.reindex(_q_show_k)[_sel_dec_var].to_numpy(dtype=float)
+                            _fig_dk.add_trace(
+                                go.Scatter(
+                                    x=_q_show_k, y=_obs_pts_k, mode="lines+markers",
+                                    name="Dato Real Observado", line=dict(color="#0f172a", width=3),
+                                )
+                            )
+                        _fig_dk.update_layout(
+                            barmode="relative", height=350, template="plotly_white",
+                            margin=dict(t=30, b=30, l=40, r=15),
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, font=dict(size=10)),
+                        )
+                        st.plotly_chart(_fig_dk, use_container_width=True, key="oos_decomp_obs_chart")
+                        _df_k_tbl = _df_k_v[["Ancla_SS"] + _sh_cols_k].copy()
+                        _df_k_tbl["Total_Kalman"] = _df_k_v.sum(axis=1).round(2)
+                        st.dataframe(_df_k_tbl.round(2), use_container_width=True)
+                    else:
+                        st.info("Sin datos observados en el horizonte para descomposición Kalman.")
+
+                with _dc_c2:
+                    st.markdown("##### 🔭 Escenario Estimado (Baseline + Aporte por Shock)")
+                    if _sel_dec_var in _sim_obs_decomp:
+                        _df_s_v = _sim_obs_decomp[_sel_dec_var].copy()
+                        _cols_s_show = [c for c in _df_s_v.columns if c == "Baseline_sin_shocks" or float(_df_s_v[c].abs().max()) >= 0.02]
+                        _fig_ds = go.Figure()
+                        for _ji, _cs in enumerate(_cols_s_show):
+                            _fig_ds.add_trace(
+                                go.Bar(
+                                    x=_df_s_v.index.tolist(),
+                                    y=_df_s_v[_cs].to_numpy(dtype=float),
+                                    name=_cs,
+                                    marker_color=_dc_pal[_ji % len(_dc_pal)],
+                                )
+                            )
+                        if _prim_code_ui in ext_paths_oos and _sel_dec_var in ext_paths_oos[_prim_code_ui].columns:
+                            _sim_pts = ext_paths_oos[_prim_code_ui][_sel_dec_var].to_numpy(dtype=float)
+                            _fig_ds.add_trace(
+                                go.Scatter(
+                                    x=ext_paths_oos[_prim_code_ui].index.tolist(), y=_sim_pts,
+                                    mode="lines+markers", name="Total Proyectado",
+                                    line=dict(color=active_models[0].color, width=3, dash="dash"),
+                                )
+                            )
+                        _fig_ds.update_layout(
+                            barmode="relative", height=350, template="plotly_white",
+                            margin=dict(t=30, b=30, l=40, r=15),
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, font=dict(size=10)),
+                        )
+                        st.plotly_chart(_fig_ds, use_container_width=True, key="oos_decomp_sim_chart")
+                        _df_s_tbl = _df_s_v[_cols_s_show].copy()
+                        _df_s_tbl["Total_Estimado"] = _df_s_v.sum(axis=1).round(2)
+                        st.dataframe(_df_s_tbl.round(2), use_container_width=True)
+                    else:
+                        st.info("Sin descomposición de escenario disponible.")
 
         # Dictamen Clínico y Resumen Ejecutivo Automatizado del Escenario (RFC v3.3 Copiable)
         exec_report_md = generate_scenario_executive_report(

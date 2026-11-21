@@ -335,7 +335,8 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         # ----------------------------------------------------------------------
         # Ec 13: Curva Sectorial Industria Manufacturera (y_ind, 15% VAB)
         # Competidora de importaciones: fuerte canal de competitividad rezagada (eta_ind_q),
-        # derrame de demanda doméstica (y_serv), capital de trabajo (r_real) y hoja de balance t=0.
+        # derrame de demanda doméstica (y_serv), financiamiento de capital de trabajo (r_real, embi),
+        # fricción de insumos importados (brecha), costos energéticos/tarifarios (pi_reg) y hoja de balance t=0.
         # ----------------------------------------------------------------------
         rho_ind = 0.52
         G[13, 13] = 1.0
@@ -344,6 +345,9 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[13, 1] = -0.14 * lam * (alpha_w / 0.28)  # demanda HtM de bienes industriales
         H[13, 1] = 0.06  # costo salarial real rezagado sobre competitividad industrial
         G[13, 7] = 0.55 * r_is_coef  # financiamiento de capital de trabajo
+        G[13, 8] = 0.08  # +100 pb EMBI -> -0.08 pp industria (encarece crédito comercial e insumos)
+        G[13, 2] = 0.015  # +10 pp brecha CCL -> -0.15 pp industria (fricción/incertidumbre insumos importados)
+        H[13, 17] = 0.035  # +10 pp tarifas/energía regulada -> -0.35 pp industria (costos energéticos)
         G[13, 4] = -0.50 * aq_drag  # impacto hoja de balance en t=0
         H[13, 4] = -eta_ind_q  # sustitución importadora / competitividad real en t-1
         M[13, 11] = -1.0  # eps_ind
