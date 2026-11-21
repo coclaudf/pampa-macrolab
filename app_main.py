@@ -5601,8 +5601,25 @@ with tabs[6]:
         )
 
     q_hist_all = [str(q) for q in st.session_state["df_hist"]["trimestre"].tolist()]
-    decomp_mat = kf_res["hist_decomp"][:, kf_state_idx, :]
-    filt_state_series = kf_res["z_filt"][:, kf_state_idx]
+    _kf_n_total = len(q_hist_all)
+    if _kf_n_total >= 2:
+        _kf_q_start, _kf_q_end = st.select_slider(
+            "📅 Rango de Trimestres a Visualizar:",
+            options=q_hist_all,
+            value=(q_hist_all[0], q_hist_all[-1]),
+            key="kf_tab7_q_range",
+        )
+        _kf_i0 = q_hist_all.index(_kf_q_start)
+        _kf_i1 = q_hist_all.index(_kf_q_end)
+        if _kf_i0 > _kf_i1:
+            _kf_i0, _kf_i1 = _kf_i1, _kf_i0
+    else:
+        _kf_i0, _kf_i1 = 0, max(_kf_n_total - 1, 0)
+    _q_kf_view = q_hist_all[_kf_i0 : _kf_i1 + 1]
+
+    decomp_mat_full = kf_res["hist_decomp"][:, kf_state_idx, :]
+    decomp_mat = decomp_mat_full[_kf_i0 : _kf_i1 + 1, :]
+    filt_state_series = kf_res["z_filt"][_kf_i0 : _kf_i1 + 1, kf_state_idx]
 
     shock_palette = [
         "#2563eb", "#dc2626", "#f59e0b", "#10b981", "#8b5cf6",
@@ -5612,7 +5629,7 @@ with tabs[6]:
     for j_sh, sh_code in enumerate(kf_model.shock_names):
         fig_hd.add_trace(
             go.Bar(
-                x=q_hist_all,
+                x=_q_kf_view,
                 y=decomp_mat[:, j_sh],
                 name=kf_model.shock_labels.get(sh_code, sh_code),
                 marker_color=shock_palette[j_sh % len(shock_palette)],
@@ -5620,7 +5637,7 @@ with tabs[6]:
         )
     fig_hd.add_trace(
         go.Bar(
-            x=q_hist_all,
+            x=_q_kf_view,
             y=decomp_mat[:, kf_model.n_shocks],
             name="Condición Inicial / Transición",
             marker_color="#cbd5e1",
@@ -5628,7 +5645,7 @@ with tabs[6]:
     )
     fig_hd.add_trace(
         go.Scatter(
-            x=q_hist_all,
+            x=_q_kf_view,
             y=filt_state_series,
             mode="lines+markers",
             name="Estado Filtrado Total",
@@ -5638,9 +5655,9 @@ with tabs[6]:
     fig_hd.update_layout(
         barmode="relative",
         height=470,
-        title=f"Descomposición Histórica ({kf_model.short_name}): {kf_model.state_names[kf_state_idx]} | Log-Lik Nativa: {kf_res['log_lik']:.2f}",
+        title=f"Descomposición Histórica ({kf_model.short_name}): {kf_model.state_names[kf_state_idx]} ({_q_kf_view[0]}–{_q_kf_view[-1]}) | Log-Lik Nativa: {kf_res['log_lik']:.2f}",
         template="plotly_white",
-        xaxis=dict(categoryorder="array", categoryarray=q_hist_all),
+        xaxis=dict(categoryorder="array", categoryarray=_q_kf_view),
     )
     st.plotly_chart(fig_hd, use_container_width=True)
 
@@ -5656,7 +5673,7 @@ with tabs[6]:
         _kf_eps_sig_7 = _kf_eps_nat_7.copy()
     _kf_states_7 = pd.DataFrame(kf_res["z_filt"], index=_q_kf_idx, columns=kf_model.state_names).round(3)
     _kf_decomp_7 = pd.DataFrame(
-        decomp_mat, index=_q_kf_idx, columns=list(kf_model.shock_names) + ["cond_inicial"]
+        decomp_mat_full, index=_q_kf_idx, columns=list(kf_model.shock_names) + ["cond_inicial"]
     ).round(3)
     _kf_obs_fit_7 = (
         pd.DataFrame(kf_res["y_filt_all"], index=_q_kf_idx, columns=NUMERIC_OBS_COLUMNS).round(3)
@@ -5664,14 +5681,17 @@ with tabs[6]:
         else pd.DataFrame()
     )
 
-    with st.expander("📋 Tabla de Shocks Estructurales Extraídos por Kalman (Últimos 8 Trimestres)", expanded=False):
+    _kf_eps_sig_view = _kf_eps_sig_7.loc[_kf_eps_sig_7.index.isin(_q_kf_view)]
+    _kf_eps_nat_view = _kf_eps_nat_7.loc[_kf_eps_nat_7.index.isin(_q_kf_view)]
+
+    with st.expander(f"📋 Tabla de Shocks Estructurales Extraídos por Kalman ({_q_kf_view[0]}–{_q_kf_view[-1]})", expanded=False):
         _kt7_1, _kt7_2 = st.columns(2)
         with _kt7_1:
             st.markdown("##### 📐 En Desvíos Estándar (`σ`)")
-            st.dataframe(_kf_eps_sig_7.tail(8), use_container_width=True)
+            st.dataframe(_kf_eps_sig_view, use_container_width=True)
         with _kt7_2:
             st.markdown("##### 🔢 En Unidades Naturales")
-            st.dataframe(_kf_eps_nat_7.tail(8), use_container_width=True)
+            st.dataframe(_kf_eps_nat_view, use_container_width=True)
 
     try:
         _kf_xl_buf = io.BytesIO()
