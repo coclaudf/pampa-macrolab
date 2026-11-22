@@ -195,6 +195,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[0, 9] = -(1.0 + 0.45 * lam) * float(np.clip(p["alpha_fisc"], 0.12, 0.40))
         G[0, 17] = 0.025  # arrastre moderado de tarifas reguladas sobre ingreso disponible real
         M[0, 0] = -1.0  # eps_y (demanda servicios / no transable puro)
+        M[0, 3] = 0.06  # erosión de poder adquisitivo ante shock de costos/oferta eps_pi
 
         # ----------------------------------------------------------------------
         # Ec 1: Salario Real (w_real) con Inercia Contractual e Histéresis
@@ -203,13 +204,15 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[1, 1] = 1.0
         H[1, 1] = -rho_w
         G[1, 4] = phi_e
-        H[1, 4] = -0.24 * phi_e
+        H[1, 4] = -0.28 * phi_e
         G[1, 0] = -0.45 * phi_y * omega_serv
         G[1, 13] = -0.45 * phi_y * omega_ind
         G[1, 11] = -0.45 * phi_y * omega_prim
         G[1, 7] = 0.32
         G[1, 3], H[1, 3] = 0.04, -0.04
         M[1, 1] = -1.0  # eps_w
+        M[1, 3] = 0.14  # erosión salarial real ante sorpresa inflacionaria de costos eps_pi
+        M[1, 12] = 0.06  # erosión salarial real ante shock tarifario eps_reg
 
         # ----------------------------------------------------------------------
         # Ec 2: Brecha Financiera CCL vs Oficial
@@ -352,6 +355,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[13, 4] = -0.50 * aq_drag  # impacto hoja de balance en t=0
         H[13, 4] = -eta_ind_q  # sustitución importadora / competitividad real en t-1
         M[13, 11] = -1.0  # eps_ind
+        M[13, 3] = 0.06  # compresión de márgenes/capital de trabajo ante shock de costos eps_pi
 
         # ----------------------------------------------------------------------
         # Ec 14: Curva de Phillips No Transable / Servicios (pi_nt)

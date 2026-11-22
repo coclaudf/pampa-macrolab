@@ -3770,6 +3770,31 @@ with tabs[3]:
                     "eps_tot": ("tot", 100.0 / _tot_eq_ref, "índice TdI→%"),
                 }
 
+                # Factor de ganancia contemporánea (Z @ Q) del modelo primario para que el condicionamiento
+                # (¿Condicional? = True) alcance con precisión el nivel objetivo ingresado en ese trimestre.
+                _cond_ref_model = next((m for m in active_models if m.code == seq_ref_code), active_models[0])
+                _cond_ref_p = st.session_state["school_params"].get(_cond_ref_model.code, st.session_state["params"])
+                _cond_ref_sol = _cond_ref_model.solve(_cond_ref_p)
+                _cond_Z_ext, _, _ = _cond_ref_model.extended_observable_matrix(_cond_ref_p, st.session_state["steady_state"])
+                _cond_Q = _cond_ref_sol.get("Q") if _cond_ref_sol.get("solved", False) else None
+
+                def _gain_for_channel(_ch_code: str, _obs_col: Optional[str], _scale_mult: float = 1.0) -> float:
+                    if _cond_Q is None or _obs_col is None or _obs_col not in NUMERIC_OBS_COLUMNS:
+                        return 1.0
+                    try:
+                        _obs_i = NUMERIC_OBS_COLUMNS.index(_obs_col)
+                        _e_unit = map_semantic_shocks_to_model({_ch_code: 1.0}, _cond_ref_model.shock_names)
+                        _dy_unit = float(_cond_Z_ext[_obs_i, :] @ (_cond_Q @ _e_unit))
+                        if _ch_code in ("eps_e", "eps_q"):
+                            # En TCR, _surp está expresado en % de variación sobre _prev_tcr (~100), mientras Z_ext proyecta puntos de índice
+                            _tcr_eq_g = max(float(st.session_state["steady_state"].get("tcr_eq", 116.7)), 1.0)
+                            _g_eff = _dy_unit * (100.0 / _tcr_eq_g)
+                        else:
+                            _g_eff = _dy_unit * _scale_mult
+                        return float(_g_eff) if abs(_g_eff) > 0.15 else 1.0
+                    except Exception:
+                        return 1.0
+
                 def _eval_seq_state(_cur_shocks: Dict[int, Dict[str, float]]):
                     _r_s, _e_s = get_cached_pseudo_oos_extended(
                         model_codes=active_codes,
@@ -3831,7 +3856,8 @@ with tabs[3]:
                                 _ch_label = "eps_e (Nom→Real)"
                             else:
                                 _ch_label = "eps_q (ΔTCR %)"
-                            _surp = _obj_eff - _exp_val
+                            _g_fx = _gain_for_channel(_sc, "tcr", 1.0)
+                            _surp = (_obj_eff - _exp_val) / _g_fx
                         elif _sc == "eps_w" and _qpm_df is not None and len(_qpm_df) > _h:
                             _col_w = "w_real" if "w_real" in _qpm_df.columns else "salario_real"
                             _exp_val = float(_qpm_df[_col_w].iloc[_h])
@@ -3843,12 +3869,14 @@ with tabs[3]:
                             _obj_eff = (_prod4 - 1.0) * 100.0
                             _note_extra = f"Nom {_obj_f:+.2f}% / IPCq {(_pi_q_fac - 1)*100:+.2f}%"
                             _ch_label = "eps_w (Nom→Real)"
-                            _surp = _obj_eff - _exp_val
+                            _g_w = _gain_for_channel("eps_w", "salario_real", 1.0)
+                            _surp = (_obj_eff - _exp_val) / _g_w
                         elif _sc in _cond_obs_map and _ext_df is not None and len(_ext_df) > _h:
                             _obs_c, _scale_s, _unit_s = _cond_obs_map[_sc]
                             if _obs_c in _ext_df.columns:
                                 _exp_val = float(_ext_df[_obs_c].iloc[_h])
-                                _surp = (_obj_f - _exp_val) * _scale_s
+                                _g_ch = _gain_for_channel(_sc, _obs_c, _scale_s)
+                                _surp = ((_obj_f - _exp_val) * _scale_s) / _g_ch
                                 _note_extra = f"Obs: {_obs_c} ({_unit_s})"
                         else:
                             _note_extra = "Sin observable directo; shock puro"

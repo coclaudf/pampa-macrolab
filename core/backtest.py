@@ -496,7 +496,7 @@ def _rebase_state_vector(
             z_out[idx] += float(ss_from["pib_prim_pot"] - ss_to["pib_prim_pot"])
         elif st_name in ("y_dom", "y_serv", "y_ind"):
             z_out[idx] += float(ss_from["pib_dom_pot"] - ss_to["pib_dom_pot"])
-        elif st_name in ("pi", "pi_core", "pi_nt", "pi_t"):
+        elif st_name in ("pi", "pi_core", "pi_nt", "pi_t", "e_dot"):
             z_out[idx] += float(ss_from["pi_meta"] - ss_to["pi_meta"])
         elif st_name == "pi_reg":
             z_out[idx] += float(ss_from["pi_reg_eq"] - ss_to["pi_reg_eq"])
@@ -590,7 +590,7 @@ class BacktestEngine:
         ss_base = self.steady_state
         p = {**DEFAULT_PARAMS, **(params or {})}
 
-        if school_code in ("TANK_AR", "TANK_MS"):
+        if school_code in ("TANK_AR", "TANK_MS", "TANK_3S"):
             delta_omega = 0.65 * (float(p.get("omega_index", 0.55)) - 0.55) + 0.35 * (
                 float(p.get("theta_calvo", 0.45)) - 0.45
             )
@@ -782,7 +782,7 @@ class BacktestEngine:
         stds_raw = np.nanstd(Y_all, axis=0)
         stds_raw = np.where(np.isfinite(stds_raw), stds_raw, 1.0)
         obs_stds = np.maximum(stds_raw, 0.5)
-        if model.code in ("TANK_AR", "TANK_MS"):
+        if model.code in ("TANK_AR", "TANK_MS", "TANK_3S"):
             d_om = float(p_m.get("omega_index", 0.55)) - 0.55
             d_pt = float(p_m.get("kappa_q", 0.26)) - 0.26
         elif model.code == "PK_SFC":
