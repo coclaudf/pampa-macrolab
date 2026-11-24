@@ -496,8 +496,18 @@ def _rebase_state_vector(
             z_out[idx] += float(ss_from["pib_prim_pot"] - ss_to["pib_prim_pot"])
         elif st_name in ("y_dom", "y_serv", "y_ind"):
             z_out[idx] += float(ss_from["pib_dom_pot"] - ss_to["pib_dom_pot"])
-        elif st_name in ("pi", "pi_core", "pi_nt", "pi_t", "e_dot"):
+        elif st_name in ("pi", "pi_core", "e_dot"):
             z_out[idx] += float(ss_from["pi_meta"] - ss_to["pi_meta"])
+        elif st_name == "pi_nt":
+            z_out[idx] += float(
+                ss_from.get("pi_servicios_eq", ss_from["pi_meta"])
+                - ss_to.get("pi_servicios_eq", ss_to["pi_meta"])
+            )
+        elif st_name == "pi_t":
+            z_out[idx] += float(
+                ss_from.get("pi_bienes_eq", ss_from["pi_meta"])
+                - ss_to.get("pi_bienes_eq", ss_to["pi_meta"])
+            )
         elif st_name == "pi_reg":
             z_out[idx] += float(ss_from["pi_reg_eq"] - ss_to["pi_reg_eq"])
         elif st_name == "q_gap":
@@ -640,6 +650,26 @@ class BacktestEngine:
             prior_level=26.0, q_level=40.0, r_obs=14.0, adapt_gamma=ag_pi, max_gain=mg_pi,
             p0_level=64.0, clip_min=4.0, clip_max=255.0,
         )
+        pi_bienes_series = (
+            df_slice["ipc_bienes"].to_numpy(dtype=float)
+            if "ipc_bienes" in df_slice.columns
+            else df_slice["ipc_total"].to_numpy(dtype=float)
+        )
+        pi_bienes_tr = _causal_kalman_level(
+            pi_bienes_series,
+            prior_level=38.0, q_level=36.0, r_obs=14.0, adapt_gamma=ag_pi, max_gain=mg_pi,
+            p0_level=64.0, clip_min=4.0, clip_max=220.0,
+        )
+        pi_servicios_series = (
+            df_slice["ipc_servicios"].to_numpy(dtype=float)
+            if "ipc_servicios" in df_slice.columns
+            else df_slice["ipc_total"].to_numpy(dtype=float)
+        )
+        pi_servicios_tr = _causal_kalman_level(
+            pi_servicios_series,
+            prior_level=42.0, q_level=38.0, r_obs=14.0, adapt_gamma=ag_pi, max_gain=mg_pi,
+            p0_level=64.0, clip_min=4.0, clip_max=255.0,
+        )
         brecha_tr = _causal_kalman_level(
             df_slice["brecha_ccl"].to_numpy(dtype=float),
             prior_level=36.0, q_level=32.0, r_obs=14.0, adapt_gamma=ag_b, max_gain=mg_b,
@@ -710,6 +740,8 @@ class BacktestEngine:
             ss_t["pib_dom_pot"] = float(pib_dom_tr[idx])
             ss_t["pi_meta"] = pi_t
             ss_t["pi_reg_eq"] = float(pi_reg_tr[idx])
+            ss_t["pi_bienes_eq"] = float(pi_bienes_tr[idx])
+            ss_t["pi_servicios_eq"] = float(pi_servicios_tr[idx])
             ss_t["tcr_eq"] = float(tcr_tr[idx])
             ss_t["brecha_eq"] = float(brecha_tr[idx])
             ss_t["r_neutral"] = r_real_anchor
@@ -1172,7 +1204,12 @@ class BacktestEngine:
                 target_pi = float(ss_step.get("pi_meta", 12.0))
                 innov_pi = sim_pi_step - target_pi
                 k_gain = float(np.clip(0.35 * (1.0 - float(credibility_weight)), 0.0, 0.75))
-                dynamic_ss["pi_meta"] = float(np.clip(target_pi + k_gain * innov_pi, 5.0, 300.0))
+                shift_pi = k_gain * innov_pi
+                dynamic_ss["pi_meta"] = float(np.clip(target_pi + shift_pi, 5.0, 300.0))
+                if "pi_bienes_eq" in dynamic_ss:
+                    dynamic_ss["pi_bienes_eq"] = float(np.clip(float(dynamic_ss["pi_bienes_eq"]) + shift_pi, 5.0, 300.0))
+                if "pi_servicios_eq" in dynamic_ss:
+                    dynamic_ss["pi_servicios_eq"] = float(np.clip(float(dynamic_ss["pi_servicios_eq"]) + shift_pi, 5.0, 300.0))
 
         self.last_oos_extended[model.code] = pd.DataFrame(
             ext_oos,

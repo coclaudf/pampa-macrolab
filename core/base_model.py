@@ -325,7 +325,7 @@ class BaseDSGEModel:
                 if "brecha" in s_idx:
                     row[s_idx["brecha"]] = -0.04
         elif obs_col == "ipc_bienes":
-            d = float(ss["pi_meta"])
+            d = float(ss.get("pi_bienes_eq", ss["pi_meta"]))
             if "pi_t" in s_idx:
                 row[s_idx["pi_t"]] = 1.0
             else:
@@ -336,7 +336,7 @@ class BaseDSGEModel:
                 if "brecha" in s_idx:
                     row[s_idx["brecha"]] = 0.08
         elif obs_col == "ipc_servicios":
-            d = float(ss["pi_meta"])
+            d = float(ss.get("pi_servicios_eq", ss["pi_meta"]))
             if "pi_nt" in s_idx:
                 row[s_idx["pi_nt"]] = 1.0
             else:

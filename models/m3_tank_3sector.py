@@ -370,12 +370,12 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         F[14, 14] = -gamma_f_nt
         H[14, 14] = -gamma_b_nt
         G[14, 0] = -1.15 * kappa_y
-        G[14, 1] = -1.35 * kappa_w
-        H[14, 1] = 0.10 * alpha_w
+        G[14, 1] = -1.85 * kappa_w - 0.015 * alpha_w
+        H[14, 1] = 0.08 * alpha_w
         G[14, 4] = -1.00 * kappa_e_nt
         H[14, 4] = 0.35 * kappa_e_nt
         G[14, 2] = -0.008 * kb_scale
-        H[14, 17] = -0.06  # efecto de segunda vuelta de tarifas/energía sobre servicios núcleo
+        H[14, 17] = -0.09  # efecto de segunda vuelta reforzado de tarifas/energía sobre servicios núcleo
         M[14, 3] = -1.0  # eps_pi (simétrico para preservar escala unitaria en pi_core)
 
         # ----------------------------------------------------------------------
@@ -536,9 +536,9 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         # 14: ipc_regulados (observable directa mapeada a pi_reg)
         D[14], Z[14, 17] = float(steady_state.get("pi_reg_eq", steady_state["pi_meta"])), 1.0
         # 15: ipc_bienes (observable directa mapeada a pi_t — Curva de Phillips Transable)
-        D[15], Z[15, 15] = float(steady_state["pi_meta"]), 1.0
+        D[15], Z[15, 15] = float(steady_state.get("pi_bienes_eq", steady_state["pi_meta"])), 1.0
         # 16: ipc_servicios (observable directa mapeada a pi_nt — Curva de Phillips No Transable)
-        D[16], Z[16, 14] = float(steady_state["pi_meta"]), 1.0
+        D[16], Z[16, 14] = float(steady_state.get("pi_servicios_eq", steady_state["pi_meta"])), 1.0
         # 17: rin_stock_bn (observable directa mapeada a rin_stock — Stock RIN_Neta_Tesoro USD MM)
         D[17], Z[17, 19] = float(steady_state.get("rin_stock_eq", 8.0)), 1.0
         # 18: deuda_pib (observable directa mapeada a d_pib — Deuda Pública Bruta % PIB)
