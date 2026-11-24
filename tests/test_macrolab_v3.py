@@ -1747,6 +1747,53 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertIn("DM Global (HLN)", res["df_summary"].columns)
         self.assertEqual(set(res["df_summary"]["model_code"]), {"TANK_3S", "TANK_MS"})
 
+    def test_32_monthly_nowcast_and_dynamic_disaggregation(self):
+        """Verifica nowcasting mensual de borde dentado (overrides) y desagregación dinámica reconciliada con TANK_3S."""
+        from core.monthly_nowcast import (
+            disaggregate_tank3s_to_monthly_dynamic,
+            run_monthly_nowcast,
+        )
+        from data.monthly_bridge import load_monthly_dataset
+
+        df_m, meta = load_monthly_dataset(os.path.join(ROOT_DIR, "data", "Base_de_datos.csv"))
+        nc_base = run_monthly_nowcast(df_m, overrides=None, horizon_months=4, bridge_meta=meta)
+        nc_stress = run_monthly_nowcast(
+            df_m,
+            overrides={"2026-11": {"tc_oficial": 1610.0, "embi": 1120.0}},
+            horizon_months=4,
+            bridge_meta=meta,
+        )
+        self.assertIn("quarter_nowcast", nc_stress)
+        self.assertGreater(nc_stress["quarter_nowcast"]["embi"], nc_base["quarter_nowcast"]["embi"] + 150.0)
+        self.assertGreater(nc_stress["quarter_nowcast"]["ipc_bienes"], nc_base["quarter_nowcast"]["ipc_bienes"] + 2.0)
+        self.assertGreater(
+            nc_stress["carryover_next_quarter"]["tc_oficial_carryover_pct"],
+            nc_base["carryover_next_quarter"]["tc_oficial_carryover_pct"],
+        )
+
+        m_3s = MODEL_REGISTRY_V3["TANK_3S"]
+        bt = BacktestEngine(self.df_master, STEADY_STATE_DEFAULTS, "2020Q1", "2026Q3")
+        oos = bt.run_pseudo_out_of_sample(
+            models_list=[m_3s],
+            memory_start="2024Q1",
+            cutoff_quarter="2026Q3",
+            horizon=5,
+            base_params=DEFAULT_PARAMS,
+            school_params={"TANK_3S": DEFAULT_PARAMS},
+        )
+        df_q = oos.dict_extended_paths["TANK_3S"]
+        df_m_dyn = disaggregate_tank3s_to_monthly_dynamic(
+            df_fc_quarterly=df_q,
+            df_monthly_hist=df_m,
+            last_complete_quarter="2026Q3",
+            bridge_meta=meta,
+        )
+        self.assertEqual(len(df_m_dyn), 15)
+        for q_chk in ("2027Q1", "2027Q2", "2027Q3", "2027Q4"):
+            sub = df_m_dyn[df_m_dyn["trimestre"] == q_chk]
+            ipc_ann = (np.prod(1.0 + sub["ipc_m"].to_numpy(dtype=float) / 100.0) ** 4 - 1.0) * 100.0
+            self.assertAlmostEqual(ipc_ann, float(df_q.loc[q_chk, "ipc_total"]), delta=0.05)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

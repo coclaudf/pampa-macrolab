@@ -4766,6 +4766,105 @@ with tabs[3]:
             key="oos_dl_btn",
         )
 
+        with st.expander(
+            "📅 Complemento Mensual: Nowcasting de Coyuntura (Borde Dentado) y Desagregación Dinámica",
+            expanded=False,
+        ):
+            st.caption(
+                "Módulo satélite complementario (no altera la proyección trimestral DSGE). "
+                "Permite inyectar datos frescos del mes en curso (ej. EMBI > 1100 pb, TC > $1600) "
+                "para nowcastear el cierre del trimestre parcial, medir el arrastre (carry-over) al trimestre siguiente "
+                "y desagregar la proyección trimestral con estacionalidad empírica reconciliada exactamente."
+            )
+            _df_m_oos = st.session_state.get("df_monthly")
+            _meta_m_oos = st.session_state.get("monthly_meta", {})
+            if _df_m_oos is not None and not _df_m_oos.empty:
+                from core.monthly_nowcast import (
+                    disaggregate_tank3s_to_monthly_dynamic,
+                    run_monthly_nowcast,
+                )
+
+                _last_m_obs = str(_df_m_oos["fecha"].iloc[-1])
+                _next_m_def = str(pd.Period(_last_m_obs, freq="M") + 1)
+
+                _use_rt_ov = st.checkbox(
+                    f"Inyectar datos frescos de coyuntura para {_next_m_def} (sin modificar Base_de_datos.csv)",
+                    value=False,
+                    key="oos_m_use_rt_ov",
+                )
+                _rt_overrides = None
+                if _use_rt_ov:
+                    _ov_c1, _ov_c2, _ov_c3, _ov_c4 = st.columns(4)
+                    _last_tc = float(pd.to_numeric(_df_m_oos["tc_oficial"], errors="coerce").dropna().iloc[-1])
+                    _last_embi = float(pd.to_numeric(_df_m_oos["embi"], errors="coerce").dropna().iloc[-1])
+                    _last_br = float(pd.to_numeric(_df_m_oos["brecha_ccl"], errors="coerce").dropna().iloc[-1])
+                    _last_bad = float(pd.to_numeric(_df_m_oos["tasa_badlar"], errors="coerce").dropna().iloc[-1])
+                    with _ov_c1:
+                        _ov_tc = st.number_input("TC Oficial ($/USD)", value=round(_last_tc, 1), step=10.0, key="oos_m_ov_tc")
+                    with _ov_c2:
+                        _ov_embi = st.number_input("EMBI (pb)", value=round(_last_embi, 0), step=25.0, key="oos_m_ov_embi")
+                    with _ov_c3:
+                        _ov_br = st.number_input("Brecha CCL (%)", value=round(_last_br, 1), step=0.5, key="oos_m_ov_br")
+                    with _ov_c4:
+                        _ov_bad = st.number_input("Tasa BADLAR (% TNA)", value=round(_last_bad, 1), step=0.5, key="oos_m_ov_bad")
+                    _rt_overrides = {
+                        _next_m_def: {
+                            "tc_oficial": float(_ov_tc),
+                            "embi": float(_ov_embi),
+                            "brecha_ccl": float(_ov_br),
+                            "tasa_badlar": float(_ov_bad),
+                        }
+                    }
+
+                _nc_res = run_monthly_nowcast(
+                    df_monthly_hist=_df_m_oos,
+                    overrides=_rt_overrides,
+                    horizon_months=4,
+                    bridge_meta=_meta_m_oos,
+                )
+                _q_nc = _nc_res.get("quarter_nowcast", {})
+                _co_nc = _nc_res.get("carryover_next_quarter", {})
+                if _q_nc:
+                    st.markdown(f"##### 📡 Nowcast de Cierre `{_q_nc.get('trimestre', '')}` y Arrastre Estadístico")
+                    _k1, _k2, _k3, _k4, _k5 = st.columns(5)
+                    _k1.metric("IPC Total (% anualiz.)", f"{_q_nc.get('ipc_total', 0.0):.1f}%")
+                    _k2.metric("Δ TC Oficial (eps_e trim.)", f"{_q_nc.get('eps_e_trim_pct', 0.0):+.2f}%")
+                    _k3.metric("EMBI Promedio (pb)", f"{_q_nc.get('embi', 0.0):.0f}")
+                    _k4.metric("PIB Nowcast (% i.a.)", f"{_q_nc.get('pib_total_nowcast', 0.0):+.2f}%")
+                    _k5.metric(
+                        f"Arrastre TC → {_co_nc.get('trimestre_siguiente', '')}",
+                        f"{_co_nc.get('tc_oficial_carryover_pct', 0.0):+.2f}%",
+                    )
+
+                _m_src_codes = [c for c in active_codes if c in ext_paths_oos]
+                if _m_src_codes:
+                    _def_m_idx = _m_src_codes.index("TANK_3S") if "TANK_3S" in _m_src_codes else 0
+                    _sel_m_school = st.selectbox(
+                        "Escuela a desagregar dinámicamente a frecuencia mensual:",
+                        options=_m_src_codes,
+                        index=_def_m_idx,
+                        key="oos_m_dyn_school",
+                    )
+                    _df_m_dyn = disaggregate_tank3s_to_monthly_dynamic(
+                        df_fc_quarterly=ext_paths_oos[_sel_m_school],
+                        df_monthly_hist=_df_m_oos,
+                        last_complete_quarter=clean_cut,
+                        overrides=_rt_overrides,
+                        bridge_meta=_meta_m_oos,
+                    )
+                    if not _df_m_dyn.empty:
+                        st.markdown(f"##### 📆 Trayectoria Mensual Dinámica Reconciliada (`{_sel_m_school}`)")
+                        st.dataframe(_df_m_dyn, use_container_width=True, hide_index=True)
+                        st.download_button(
+                            label=f"📥 Descargar Serie Mensual Dinámica {_sel_m_school} (CSV)",
+                            data=_df_m_dyn.to_csv(index=False).encode("utf-8"),
+                            file_name=f"mensual_dinamico_{_sel_m_school}_{clean_cut}.csv",
+                            mime="text/csv",
+                            key="oos_m_dyn_dl_btn",
+                        )
+            else:
+                st.info("No se encontró el histórico mensual (`Base_de_datos.csv`) en la sesión.")
+
         render_active_calibration_panel(
             "Laboratorio OOS",
             cutoff_quarter=clean_cut,

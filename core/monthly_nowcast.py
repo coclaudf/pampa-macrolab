@@ -1,0 +1,574 @@
+r"""
+Módulo Satélite Mensual Complementario: Nowcasting de Borde Dentado (Jagged Edge)
+y Desagregación Dinámica Reconciliada con TANK_3S.
+
+No modifica el motor DSGE trimestral (`TANK_3S`, `TANK_MS`, `TANK_AR`) ni `core/backtest.py`.
+Aporta dos capacidades complementarias para análisis de coyuntura argentina:
+1. `run_monthly_nowcast`: Filtro de Kalman mensual de nivel local con manejo nativo de `NaN`
+   (jagged edge), estacionalidad empírica robusta y transmisión mensual de alta frecuencia
+   (pass-through cambiario de `tc_oficial` a bloques de IPC y canal financiero de `embi` hacia
+   brecha, tasa y actividad EMAE/IPI). Permite inyectar *overrides* en tiempo real (ej. mes en
+   curso con EMBI > 1100 pb y TC > $1600) sin alterar `Base_de_datos.csv`, calculando el
+   cierre nowcasteado del trimestre en curso y el efecto arrastre (*carry-over*) hacia el
+   trimestre siguiente.
+2. `disaggregate_tank3s_to_monthly_dynamic`: Desagrega cualquier proyección trimestral de
+   `TANK_3S` a frecuencia mensual incorporando estacionalidad empírica y meses observados /
+   overrides, con reconciliación exacta (compuesta en los 5 bloques del IPC, promedio exacto
+   en niveles/tasas y suma exacta en flujos de reservas).
+"""
+
+from typing import Any, Dict, List, Optional, Tuple
+import numpy as np
+import pandas as pd
+
+from data.monthly_bridge import _months_for_quarter, _smooth_quarterly_levels_to_monthly
+
+
+IPC_MONTHLY_COLS: Tuple[str, ...] = (
+    "ipc_m",
+    "ipc_nucleo_m",
+    "ipc_bienes_m",
+    "ipc_servicios_m",
+    "ipc_regulados_m",
+)
+
+IPC_Q_TO_M_MAP: Dict[str, str] = {
+    "ipc_total": "ipc_m",
+    "ipc_nucleo": "ipc_nucleo_m",
+    "ipc_bienes": "ipc_bienes_m",
+    "ipc_servicios": "ipc_servicios_m",
+    "ipc_regulados": "ipc_regulados_m",
+}
+
+
+def _next_months(last_ym: str, n_months: int) -> List[str]:
+    p0 = pd.Period(str(last_ym), freq="M")
+    return [str(p0 + i) for i in range(1, int(n_months) + 1)]
+
+
+def _quarter_of_ym(ym: str) -> str:
+    return str(pd.Period(str(ym), freq="M").asfreq("Q"))
+
+
+def _kalman_local_level_1d(
+    y: np.ndarray,
+    q_var: float = 0.25,
+    r_var: float = 0.50,
+    clip_min: Optional[float] = None,
+    clip_max: Optional[float] = None,
+) -> Tuple[np.ndarray, float]:
+    """Filtro de Kalman escalar de nivel local con soporte nativo para NaNs (jagged edge)."""
+    arr = np.asarray(y, dtype=float)
+    valid_idx = np.where(np.isfinite(arr))[0]
+    if valid_idx.size == 0:
+        return np.zeros_like(arr), 0.0
+
+    level = float(arr[valid_idx[0]])
+    p_var = max(r_var, 1.0)
+    out = np.zeros_like(arr, dtype=float)
+
+    for t in range(len(arr)):
+        p_pred = p_var + q_var
+        val = arr[t]
+        if np.isfinite(val):
+            innov = float(val) - level
+            s_var = p_pred + r_var
+            k_gain = p_pred / max(s_var, 1e-8)
+            level = level + k_gain * innov
+            p_var = (1.0 - k_gain) * p_pred
+        else:
+            p_var = p_pred
+        if clip_min is not None:
+            level = max(level, clip_min)
+        if clip_max is not None:
+            level = min(level, clip_max)
+        out[t] = level
+
+    return out, float(level)
+
+
+def estimate_monthly_seasonality(
+    df_monthly: pd.DataFrame,
+    cols: Tuple[str, ...] = IPC_MONTHLY_COLS,
+    min_year: int = 2020,
+    max_abs_effect: float = 0.55,
+) -> Dict[str, Dict[int, float]]:
+    """
+    Estima factores estacionales aditivos centrados en 0 por mes calendario (1..12)
+    usando la mediana histórica de desvíos respecto a la media móvil centrada de 5 meses
+    (robusto ante picos extremos como dic-2023).
+    """
+    out: Dict[str, Dict[int, float]] = {}
+    if df_monthly is None or df_monthly.empty or "fecha" not in df_monthly.columns:
+        for col in cols:
+            out[col] = {m: 0.0 for m in range(1, 13)}
+        return out
+
+    df = df_monthly.copy()
+    dt = pd.to_datetime(df["fecha"].astype(str) + "-01", errors="coerce")
+    df["_year"] = dt.dt.year
+    df["_month"] = dt.dt.month
+    df = df[df["_year"] >= int(min_year)].copy()
+
+    for col in cols:
+        if col not in df.columns:
+            out[col] = {m: 0.0 for m in range(1, 13)}
+            continue
+        s = pd.to_numeric(df[col], errors="coerce")
+        trend = s.rolling(window=5, center=True, min_periods=3).median()
+        dev = s - trend
+        raw_fac = {}
+        for m in range(1, 13):
+            vals_m = dev[df["_month"] == m].dropna()
+            raw_fac[m] = float(np.median(vals_m)) if len(vals_m) >= 2 else 0.0
+        mean_f = float(np.mean(list(raw_fac.values())))
+        out[col] = {
+            m: float(np.clip(raw_fac[m] - mean_f, -max_abs_effect, max_abs_effect))
+            for m in range(1, 13)
+        }
+    return out
+
+
+def _reconcile_monthly_rates_exact(
+    raw_m_rates: np.ndarray,
+    target_q_ann: float,
+) -> np.ndarray:
+    """
+    Ajusta aditivamente 3 tasas mensuales (% m/m) para que su composición anualizada
+    [(1+r1/100)(1+r2/100)(1+r3/100)]^4 - 1 coincida exactamente con `target_q_ann`,
+    preservando el perfil relativo intra-trimestral (estacionalidad + pass-through).
+    """
+    r = np.asarray(raw_m_rates, dtype=float).copy()
+    target_q_fac = float(max(1.0 + float(target_q_ann) / 100.0, 0.05)) ** 0.25
+
+    for _ in range(18):
+        facs = np.maximum(1.0 + r / 100.0, 0.25)
+        cur_q_fac = float(np.prod(facs))
+        ratio = target_q_fac / max(cur_q_fac, 1e-8)
+        if abs(ratio - 1.0) < 1e-9:
+            break
+        mult = ratio ** (1.0 / 3.0)
+        r = (facs * mult - 1.0) * 100.0
+    return r
+
+
+def run_monthly_nowcast(
+    df_monthly_hist: pd.DataFrame,
+    overrides: Optional[Dict[str, Dict[str, float]]] = None,
+    horizon_months: int = 6,
+    bridge_meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Ejecuta el nowcast mensual de borde dentado (jagged edge) con Kalman escalar +
+    transmisión de alta frecuencia (pass-through cambiario y riesgo país) + estacionalidad.
+
+    Parámetros
+    ----------
+    df_monthly_hist : DataFrame
+        Salida de `load_monthly_dataset("data/Base_de_datos.csv")`.
+    overrides : dict, opcional
+        Diccionario `{ "YYYY-MM": { "tc_oficial": 1610.0, "embi": 1120.0, ... } }` para
+        inyectar datos frescos del mes en curso o escenarios cortos sin modificar el CSV.
+    horizon_months : int
+        Cantidad de meses futuros a proyectar después del último mes presente en el histórico.
+    bridge_meta : dict, opcional
+        Metadatos OLS (`emae_bridge_slope`, `ipi_bridge_slope`, etc.) de `load_monthly_dataset`.
+
+    Retorna
+    -------
+    dict con:
+        - `df_monthly`: DataFrame mensual (últimos 6 meses históricos + meses nowcast/proyectados).
+        - `quarter_nowcast`: dict con el cierre estimado del trimestre en curso (en unidades DSGE).
+        - `carryover_next_quarter`: dict con el efecto arrastre estadístico hacia el trimestre siguiente.
+        - `seasonality`: factores estacionales estimados.
+    """
+    if df_monthly_hist is None or df_monthly_hist.empty:
+        return {
+            "df_monthly": pd.DataFrame(),
+            "quarter_nowcast": {},
+            "carryover_next_quarter": {},
+            "seasonality": {},
+        }
+
+    df = df_monthly_hist.sort_values("fecha").reset_index(drop=True).copy()
+    seasonality = estimate_monthly_seasonality(df, cols=IPC_MONTHLY_COLS)
+
+    last_hist_ym = str(df["fecha"].iloc[-1])
+    overrides_clean: Dict[str, Dict[str, float]] = {}
+    if overrides:
+        for ym, d_vals in overrides.items():
+            if isinstance(d_vals, dict) and d_vals:
+                overrides_clean[str(ym)] = {str(k): float(v) for k, v in d_vals.items() if np.isfinite(v)}
+
+    # Determinar horizonte total de meses a construir
+    fut_months = _next_months(last_hist_ym, max(int(horizon_months), 3))
+    extra_ov_months = sorted([ym for ym in overrides_clean.keys() if ym > last_hist_ym and ym not in fut_months])
+    all_fut_months = sorted(set(fut_months + extra_ov_months))
+
+    # Construir tabla extendida de trabajo (últimos 36 meses históricos + meses futuros)
+    work_hist = df.tail(36).copy()
+    work_hist["origen"] = "Observado"
+
+    # Aplicar overrides que caigan sobre meses ya existentes en histórico
+    for ym, d_vals in overrides_clean.items():
+        mask = work_hist["fecha"].astype(str) == ym
+        if mask.any():
+            for k, v in d_vals.items():
+                if k in work_hist.columns:
+                    work_hist.loc[mask, k] = v
+            work_hist.loc[mask, "origen"] = "Override"
+
+    fut_rows = []
+    for ym in all_fut_months:
+        row = {c: np.nan for c in work_hist.columns}
+        row["fecha"] = ym
+        row["trimestre"] = _quarter_of_ym(ym)
+        row["origen"] = "Nowcast"
+        if ym in overrides_clean:
+            for k, v in overrides_clean[ym].items():
+                if k in row:
+                    row[k] = v
+            row["origen"] = "Override + Nowcast"
+        fut_rows.append(row)
+
+    work = pd.concat([work_hist, pd.DataFrame(fut_rows)], ignore_index=True)
+    n_hist = len(work_hist)
+    n_tot = len(work)
+
+    # Estimar crawl cambiario mensual base pre-nowcast (últimos 3 meses observados)
+    tc_s = pd.to_numeric(work["tc_oficial"], errors="coerce").to_numpy(dtype=float)
+    tc_pct_hist = np.diff(tc_s[:n_hist]) / np.maximum(tc_s[: n_hist - 1], 1.0) * 100.0
+    valid_tc_pct = tc_pct_hist[np.isfinite(tc_pct_hist)]
+    base_crawl_m = float(np.median(valid_tc_pct[-3:])) if valid_tc_pct.size >= 1 else 1.5
+    base_crawl_m = float(np.clip(base_crawl_m, 0.5, 6.0))
+
+    # Niveles Kalman base al cierre del histórico para cada serie clave
+    def _last_kalman(col: str, q_v: float, r_v: float, default: float) -> float:
+        if col not in work.columns:
+            return default
+        arr = pd.to_numeric(work[col].iloc[:n_hist], errors="coerce").to_numpy(dtype=float)
+        if not np.any(np.isfinite(arr)):
+            return default
+        _, lvl = _kalman_local_level_1d(arr, q_var=q_v, r_var=r_v)
+        return float(lvl)
+
+    lvl_embi = _last_kalman("embi", 4000.0, 2500.0, 550.0)
+    lvl_brecha = _last_kalman("brecha_ccl", 2.0, 1.5, 6.0)
+    lvl_badlar = _last_kalman("tasa_badlar", 2.5, 1.5, 23.0)
+    lvl_ipc_b = _last_kalman("ipc_bienes_m", 0.15, 0.25, 1.8)
+    lvl_ipc_s = _last_kalman("ipc_servicios_m", 0.15, 0.25, 2.5)
+    lvl_ipc_n = _last_kalman("ipc_nucleo_m", 0.15, 0.25, 2.0)
+    lvl_ipc_r = _last_kalman("ipc_regulados_m", 0.20, 0.30, 2.0)
+    lvl_emae_yoy = _last_kalman("emae_yoy", 0.60, 1.20, 0.0)
+    lvl_ipi_yoy = _last_kalman("ipi_yoy", 1.00, 1.80, -2.0)
+
+    # Completar NaNs rezagados (jagged edge) en el último bloque histórico y proyectar meses futuros
+    prev_de_surp = 0.0
+    prev_dembi_100 = 0.0
+
+    # Asegurar columnas derivadas
+    for col_req in ("emae_yoy", "ipi_yoy", "pib_nowcast_m", "pib_ind_nowcast_m", "tc_oficial_mom"):
+        if col_req not in work.columns:
+            work[col_req] = np.nan
+
+    # Calcular emae_yoy e ipi_yoy donde existan índices en histórico
+    if "emae_desestac" in work.columns:
+        emae_idx = pd.to_numeric(work["emae_desestac"], errors="coerce")
+        emae_yoy_calc = (emae_idx / emae_idx.shift(12) - 1.0) * 100.0
+        work["emae_yoy"] = work["emae_yoy"].combine_first(emae_yoy_calc)
+    if "ipi_manufacturero" in work.columns:
+        ipi_idx = pd.to_numeric(work["ipi_manufacturero"], errors="coerce")
+        ipi_yoy_calc = (ipi_idx / ipi_idx.shift(12) - 1.0) * 100.0
+        work["ipi_yoy"] = work["ipi_yoy"].combine_first(ipi_yoy_calc)
+
+    # Recalcular niveles Kalman de EMAE/IPI YoY ahora que están poblados
+    lvl_emae_yoy = _last_kalman("emae_yoy", 0.60, 1.20, 0.0)
+    lvl_ipi_yoy = _last_kalman("ipi_yoy", 1.00, 1.80, -2.0)
+
+    slope_emae = float((bridge_meta or {}).get("emae_bridge_slope", 0.9868))
+    inter_emae = float((bridge_meta or {}).get("emae_bridge_intercept", 0.0323))
+    slope_ipi = float((bridge_meta or {}).get("ipi_bridge_slope", 0.95))
+    inter_ipi = float((bridge_meta or {}).get("ipi_bridge_intercept", 0.0))
+
+    # Recorrer desde el inicio del trimestre parcial (últimos 3 meses del histórico) hasta el final
+    start_fill = max(1, n_hist - 3)
+    for t in range(start_fill, n_tot):
+        ym_t = str(work.loc[t, "fecha"])
+        cal_m = int(ym_t.split("-")[1])
+
+        # 1) TC Oficial (% m/m y sorpresa cambiaria)
+        tc_prev = float(work.loc[t - 1, "tc_oficial"])
+        if pd.isna(work.loc[t, "tc_oficial"]):
+            work.loc[t, "tc_oficial"] = tc_prev * (1.0 + base_crawl_m / 100.0)
+        tc_curr = float(work.loc[t, "tc_oficial"])
+        de_m = ((tc_curr / max(tc_prev, 1.0)) - 1.0) * 100.0
+        work.loc[t, "tc_oficial_mom"] = de_m
+        de_surp = de_m - base_crawl_m if t >= n_hist - 1 else 0.0
+
+        # 2) EMBI (pb y sorpresa en 100 pb)
+        embi_prev = float(work.loc[t - 1, "embi"]) if pd.notna(work.loc[t - 1, "embi"]) else lvl_embi
+        if pd.isna(work.loc[t, "embi"]):
+            # Reversión gradual hacia nivel local / equilibrio reciente
+            work.loc[t, "embi"] = float(np.clip(0.82 * embi_prev + 0.18 * lvl_embi, 250.0, 3000.0))
+        embi_curr = float(work.loc[t, "embi"])
+        dembi_100 = (embi_curr - embi_prev) / 100.0 if t >= n_hist - 1 else 0.0
+
+        # 3) Brecha CCL (%)
+        br_prev = float(work.loc[t - 1, "brecha_ccl"]) if pd.notna(work.loc[t - 1, "brecha_ccl"]) else lvl_brecha
+        if pd.isna(work.loc[t, "brecha_ccl"]):
+            br_est = 0.78 * br_prev + 0.22 * lvl_brecha + 1.15 * dembi_100 - 0.12 * max(de_surp, 0.0)
+            work.loc[t, "brecha_ccl"] = float(np.clip(br_est, 0.5, 180.0))
+
+        # 4) Tasa BADLAR (% TNA)
+        bad_prev = float(work.loc[t - 1, "tasa_badlar"]) if pd.notna(work.loc[t - 1, "tasa_badlar"]) else lvl_badlar
+        if pd.isna(work.loc[t, "tasa_badlar"]):
+            bad_est = 0.80 * bad_prev + 0.20 * lvl_badlar + 0.85 * dembi_100 + 0.35 * max(de_surp, 0.0)
+            work.loc[t, "tasa_badlar"] = float(np.clip(bad_est, 8.0, 150.0))
+
+        # 5) Bloques IPC mensuales (% m/m) con estacionalidad + pass-through diferenciado
+        s_b = seasonality["ipc_bienes_m"][cal_m]
+        s_s = seasonality["ipc_servicios_m"][cal_m]
+        s_n = seasonality["ipc_nucleo_m"][cal_m]
+        s_r = seasonality["ipc_regulados_m"][cal_m]
+
+        pt_b = 0.22 * de_surp + 0.14 * prev_de_surp
+        pt_s = 0.06 * de_surp + 0.08 * prev_de_surp
+        pt_n = 0.14 * de_surp + 0.11 * prev_de_surp
+        pt_r = 0.05 * de_surp + 0.04 * prev_de_surp
+
+        if pd.isna(work.loc[t, "ipc_bienes_m"]):
+            work.loc[t, "ipc_bienes_m"] = float(np.clip(lvl_ipc_b + s_b + pt_b, 0.1, 25.0))
+        if pd.isna(work.loc[t, "ipc_servicios_m"]):
+            work.loc[t, "ipc_servicios_m"] = float(np.clip(lvl_ipc_s + s_s + pt_s, 0.2, 25.0))
+        if pd.isna(work.loc[t, "ipc_nucleo_m"]):
+            core_raw = lvl_ipc_n + s_n + pt_n
+            core_bs = 0.55 * float(work.loc[t, "ipc_servicios_m"]) + 0.45 * float(work.loc[t, "ipc_bienes_m"])
+            work.loc[t, "ipc_nucleo_m"] = float(np.clip(0.55 * core_raw + 0.45 * core_bs, 0.1, 25.0))
+        if pd.isna(work.loc[t, "ipc_regulados_m"]):
+            work.loc[t, "ipc_regulados_m"] = float(np.clip(lvl_ipc_r + s_r + pt_r, 0.1, 30.0))
+        if pd.isna(work.loc[t, "ipc_m"]):
+            work.loc[t, "ipc_m"] = float(
+                0.80 * float(work.loc[t, "ipc_nucleo_m"]) + 0.20 * float(work.loc[t, "ipc_regulados_m"])
+            )
+
+        # 6) TCR mensual coherente con tc_oficial, pi* (0.23%/m) e ipc_m
+        tcr_prev = float(work.loc[t - 1, "tcr"]) if pd.notna(work.loc[t - 1, "tcr"]) else 103.0
+        if pd.isna(work.loc[t, "tcr"]):
+            pi_m_t = float(work.loc[t, "ipc_m"])
+            work.loc[t, "tcr"] = float(tcr_prev * ((1.0 + de_m / 100.0) * 1.0023 / max(1.0 + pi_m_t / 100.0, 0.5)))
+
+        # 7) Actividad mensual (EMAE YoY -> PIB nowcast; IPI YoY -> Industria nowcast)
+        emae_prev = float(work.loc[t - 1, "emae_yoy"]) if pd.notna(work.loc[t - 1, "emae_yoy"]) else lvl_emae_yoy
+        if pd.isna(work.loc[t, "emae_yoy"]):
+            emae_est = 0.78 * emae_prev + 0.22 * lvl_emae_yoy - 0.20 * dembi_100 - 0.15 * prev_dembi_100 - 0.08 * max(de_surp, 0.0)
+            work.loc[t, "emae_yoy"] = float(np.clip(emae_est, -15.0, 15.0))
+        ipi_prev = float(work.loc[t - 1, "ipi_yoy"]) if pd.notna(work.loc[t - 1, "ipi_yoy"]) else lvl_ipi_yoy
+        if pd.isna(work.loc[t, "ipi_yoy"]):
+            ipi_est = 0.74 * ipi_prev + 0.26 * lvl_ipi_yoy - 0.30 * dembi_100 - 0.20 * prev_dembi_100 - 0.12 * max(de_surp, 0.0) + 0.10 * max(prev_de_surp, 0.0)
+            work.loc[t, "ipi_yoy"] = float(np.clip(ipi_est, -20.0, 20.0))
+
+        work.loc[t, "pib_nowcast_m"] = inter_emae + slope_emae * float(work.loc[t, "emae_yoy"])
+        work.loc[t, "pib_ind_nowcast_m"] = inter_ipi + slope_ipi * float(work.loc[t, "ipi_yoy"])
+
+        # Actualizar niveles suaves solo con datos observados/overrides
+        if t < n_hist:
+            lvl_ipc_b = 0.75 * lvl_ipc_b + 0.25 * (float(work.loc[t, "ipc_bienes_m"]) - s_b)
+            lvl_ipc_s = 0.75 * lvl_ipc_s + 0.25 * (float(work.loc[t, "ipc_servicios_m"]) - s_s)
+            lvl_ipc_n = 0.75 * lvl_ipc_n + 0.25 * (float(work.loc[t, "ipc_nucleo_m"]) - s_n)
+            lvl_ipc_r = 0.75 * lvl_ipc_r + 0.25 * (float(work.loc[t, "ipc_regulados_m"]) - s_r)
+
+        prev_de_surp = de_surp
+        prev_dembi_100 = dembi_100
+
+    # Resumen del trimestre parcial en curso (ej. 2026Q4) y arrastre estadístico hacia el siguiente (2027Q1)
+    curr_q = _quarter_of_ym(last_hist_ym)
+    q_sub = work[work["trimestre"].astype(str) == curr_q]
+    prev_q = str(pd.Period(curr_q, freq="Q") - 1)
+    prev_q_sub = work[work["trimestre"].astype(str) == prev_q]
+
+    def _comp_ann(s: pd.Series) -> float:
+        vals = pd.to_numeric(s, errors="coerce").dropna().to_numpy(dtype=float)
+        if vals.size == 0:
+            return np.nan
+        return float((np.prod(1.0 + vals / 100.0) ** (12.0 / vals.size) - 1.0) * 100.0)
+
+    quarter_nowcast: Dict[str, Any] = {"trimestre": curr_q}
+    if len(q_sub) == 3:
+        tc_q_avg = float(q_sub["tc_oficial"].mean())
+        tc_prev_q_avg = float(prev_q_sub["tc_oficial"].mean()) if len(prev_q_sub) > 0 else tc_q_avg
+        eps_e_q = ((tc_q_avg / max(tc_prev_q_avg, 1.0)) - 1.0) * 100.0
+        quarter_nowcast.update({
+            "ipc_total": round(_comp_ann(q_sub["ipc_m"]), 2),
+            "ipc_nucleo": round(_comp_ann(q_sub["ipc_nucleo_m"]), 2),
+            "ipc_bienes": round(_comp_ann(q_sub["ipc_bienes_m"]), 2),
+            "ipc_servicios": round(_comp_ann(q_sub["ipc_servicios_m"]), 2),
+            "ipc_regulados": round(_comp_ann(q_sub["ipc_regulados_m"]), 2),
+            "tc_oficial_prom": round(tc_q_avg, 2),
+            "eps_e_trim_pct": round(eps_e_q, 2),
+            "tcr": round(float(q_sub["tcr"].mean()), 2),
+            "embi": round(float(q_sub["embi"].mean()), 1),
+            "brecha_ccl": round(float(q_sub["brecha_ccl"].mean()), 2),
+            "tasa_badlar": round(float(q_sub["tasa_badlar"].mean()), 2),
+            "pib_total_nowcast": round(float(q_sub["pib_nowcast_m"].mean()), 2),
+            "pib_industria_nowcast": round(float(q_sub["pib_ind_nowcast_m"].mean()), 2),
+        })
+
+        # Efecto arrastre (carry-over) hacia el trimestre siguiente si dic se mantuviera plano
+        tc_dec = float(q_sub["tc_oficial"].iloc[-1])
+        tc_carryover = ((tc_dec / max(tc_q_avg, 1.0)) - 1.0) * 100.0
+        ipc_facs = 1.0 + q_sub["ipc_m"].to_numpy(dtype=float) / 100.0
+        idx_q = np.cumprod(ipc_facs)
+        ipc_carryover_q = ((idx_q[-1] / float(np.mean(idx_q))) - 1.0) * 100.0
+        carryover_next = {
+            "trimestre_siguiente": str(pd.Period(curr_q, freq="Q") + 1),
+            "tc_oficial_carryover_pct": round(float(tc_carryover), 2),
+            "ipc_carryover_trim_pct": round(float(ipc_carryover_q), 2),
+        }
+    else:
+        carryover_next = {}
+
+    keep_cols = [
+        "fecha", "trimestre", "origen",
+        "ipc_m", "ipc_nucleo_m", "ipc_bienes_m", "ipc_servicios_m", "ipc_regulados_m",
+        "tc_oficial", "tc_oficial_mom", "tcr", "brecha_ccl", "embi", "tasa_badlar",
+        "emae_yoy", "ipi_yoy", "pib_nowcast_m", "pib_ind_nowcast_m",
+    ]
+    keep_cols = [c for c in keep_cols if c in work.columns]
+    df_out = work.iloc[max(0, n_hist - 6) :][keep_cols].reset_index(drop=True)
+
+    return {
+        "df_monthly": df_out,
+        "quarter_nowcast": quarter_nowcast,
+        "carryover_next_quarter": carryover_next,
+        "seasonality": seasonality,
+    }
+
+
+def disaggregate_tank3s_to_monthly_dynamic(
+    df_fc_quarterly: pd.DataFrame,
+    df_monthly_hist: pd.DataFrame,
+    last_complete_quarter: Optional[str] = None,
+    overrides: Optional[Dict[str, Dict[str, float]]] = None,
+    bridge_meta: Optional[Dict[str, Any]] = None,
+) -> pd.DataFrame:
+    """
+    Desagrega una proyección trimestral de `TANK_3S` (`df_fc_quarterly` con índice `YYYYQn`)
+    a trayectoria mensual dinámica (`YYYY-MM`) con:
+    - Estacionalidad empírica mensual en los 5 bloques del IPC.
+    - Reconciliación EXACTA contra cada trimestre del DSGE (compuesta en tasas IPC,
+      promedio exacto en niveles/tasas y suma exacta en flujos de reservas).
+    - Preservación opcional de meses ya observados u *overrides* en el trimestre parcial.
+    """
+    if df_fc_quarterly is None or df_fc_quarterly.empty or df_monthly_hist is None or df_monthly_hist.empty:
+        return pd.DataFrame()
+
+    df_m = df_monthly_hist.sort_values("fecha").reset_index(drop=True).copy()
+    seasonality = estimate_monthly_seasonality(df_m, cols=IPC_MONTHLY_COLS)
+
+    fut_quarters = [str(q) for q in df_fc_quarterly.index.tolist()]
+    if last_complete_quarter is None:
+        last_complete_quarter = str(pd.Period(fut_quarters[0], freq="Q") - 1)
+
+    anchor_sub = df_m[df_m["trimestre"].astype(str) <= str(last_complete_quarter)]
+    if anchor_sub.empty:
+        anchor_sub = df_m
+
+    def _anchor(col: str, fallback: Optional[str] = None, default: float = 0.0) -> float:
+        for c in (col, fallback):
+            if c and c in anchor_sub.columns:
+                s = pd.to_numeric(anchor_sub[c], errors="coerce").dropna()
+                if not s.empty:
+                    return float(s.iloc[-1])
+        return default
+
+    months_all: List[str] = []
+    quarters_all: List[str] = []
+    for fq in fut_quarters:
+        ms = _months_for_quarter(fq)
+        months_all.extend(ms)
+        quarters_all.extend([fq] * 3)
+
+    n_m = len(months_all)
+    out = pd.DataFrame({"fecha": months_all, "trimestre": quarters_all})
+
+    # 1) Los 5 bloques del IPC con tendencia suavizada + estacionalidad + reconciliación compuesta exacta
+    for q_col, m_col in IPC_Q_TO_M_MAP.items():
+        if q_col not in df_fc_quarterly.columns:
+            continue
+        q_vals = pd.to_numeric(df_fc_quarterly[q_col], errors="coerce").to_numpy(dtype=float)
+        # Base mensual suavizada de tasa mensual equivalente
+        q_eq_m = ((np.maximum(1.0 + q_vals / 100.0, 0.05)) ** (1.0 / 12.0) - 1.0) * 100.0
+        base_smooth = _smooth_quarterly_levels_to_monthly(_anchor(m_col, "ipc_m", 2.0), q_eq_m)
+        m_series = np.zeros(n_m, dtype=float)
+        for q_i, fq in enumerate(fut_quarters):
+            sl = slice(3 * q_i, 3 * q_i + 3)
+            ms_q = months_all[sl]
+            seas_vec = np.array([seasonality[m_col][int(ym.split("-")[1])] for ym in ms_q], dtype=float)
+            raw_3 = base_smooth[sl] + seas_vec
+            m_series[sl] = _reconcile_monthly_rates_exact(raw_3, float(q_vals[q_i]))
+        out[m_col] = np.round(m_series, 3)
+
+    # 2) Niveles y tasas (promedio trimestral exacto)
+    level_specs = [
+        ("tcr", "tcr", None, 103.0, 40.0),
+        ("brecha_ccl", "brecha_ccl", None, 6.0, 0.0),
+        ("tasa_bcra", "tasa_badlar", "tasa_bcra", 23.0, 0.0),
+        ("embi", "embi", None, 550.0, 50.0),
+        ("salario_real", "salario_real_yoy", None, 0.0, -50.0),
+        ("pib_total", "pib_nowcast_m", None, 0.0, -30.0),
+        ("pib_industria", "pib_ind_nowcast_m", None, 0.0, -35.0),
+    ]
+    for q_col, m_col, fb_col, def_v, min_v in level_specs:
+        if q_col not in df_fc_quarterly.columns:
+            continue
+        q_vals = pd.to_numeric(df_fc_quarterly[q_col], errors="coerce").to_numpy(dtype=float)
+        raw_m = _smooth_quarterly_levels_to_monthly(_anchor(m_col, fb_col, def_v), q_vals)
+        # Reconciliación aditiva exacta para que el promedio de los 3 meses iguale el trimestre DSGE
+        for q_i in range(len(fut_quarters)):
+            sl = slice(3 * q_i, 3 * q_i + 3)
+            diff = float(q_vals[q_i]) - float(np.mean(raw_m[sl]))
+            raw_m[sl] = np.maximum(raw_m[sl] + diff, min_v)
+        out[m_col] = np.round(raw_m, 3)
+
+    # 3) Flujo de reservas (suma exacta de los 3 meses = flujo trimestral DSGE)
+    if "reservas_netas_var" in df_fc_quarterly.columns:
+        res_q = pd.to_numeric(df_fc_quarterly["reservas_netas_var"], errors="coerce").to_numpy(dtype=float)
+        out["reservas_netas_var_m"] = np.round(np.repeat(res_q / 3.0, 3), 3)
+
+    # 4) TC Oficial implícito mensual coherente con TCR, IPC mensual y pi* (0.23%/m)
+    if "tcr" in out.columns and "ipc_m" in out.columns:
+        tc_prev = _anchor("tc_oficial", default=1515.0)
+        tcr_prev = _anchor("tcr", default=103.0)
+        tc_path = np.zeros(n_m, dtype=float)
+        for i in range(n_m):
+            tcr_i = float(out.loc[i, "tcr"])
+            pi_i = float(out.loc[i, "ipc_m"])
+            tc_i = tc_prev * (tcr_i / max(tcr_prev, 1.0)) * ((1.0 + pi_i / 100.0) / 1.0023)
+            tc_path[i] = tc_i
+            tc_prev = tc_i
+            tcr_prev = tcr_i
+        out["tc_oficial_imp"] = np.round(tc_path, 2)
+
+    # 5) Etiquetar origen y marcar meses observados / overrides si existen
+    obs_idx = df_m.set_index("fecha")
+    orig_col = []
+    for i, ym in enumerate(months_all):
+        if overrides and ym in overrides:
+            orig_col.append("Override (Tiempo Real)")
+            for k, v in overrides[ym].items():
+                if k in out.columns and np.isfinite(v):
+                    out.loc[i, k] = float(v)
+                elif k == "tc_oficial" and "tc_oficial_imp" in out.columns and np.isfinite(v):
+                    out.loc[i, "tc_oficial_imp"] = float(v)
+        elif ym in obs_idx.index:
+            orig_col.append("Observado (Base)")
+            for col in ("ipc_m", "ipc_nucleo_m", "ipc_bienes_m", "ipc_servicios_m", "ipc_regulados_m", "tcr", "brecha_ccl", "embi", "tasa_badlar"):
+                if col in out.columns and col in obs_idx.columns and pd.notna(obs_idx.loc[ym, col]):
+                    out.loc[i, col] = round(float(obs_idx.loc[ym, col]), 3)
+            if "tc_oficial" in obs_idx.columns and "tc_oficial_imp" in out.columns and pd.notna(obs_idx.loc[ym, "tc_oficial"]):
+                out.loc[i, "tc_oficial_imp"] = round(float(obs_idx.loc[ym, "tc_oficial"]), 2)
+        else:
+            orig_col.append("TANK_3S Dinámico Mensual")
+    out.insert(2, "origen", orig_col)
+
+    return out
