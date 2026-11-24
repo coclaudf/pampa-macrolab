@@ -140,21 +140,32 @@ def parse_and_validate_experiment_payload(raw_json: str | bytes | dict) -> Tuple
         # Aceptar también archivos de calibración exportados desde el Sandbox (que usan 'global_params' en vez de 'base_params')
         if "base_params" not in data and "global_params" in data:
             data["base_params"] = data["global_params"]
-        required = ["base_params", "school_params", "steady_state"]
-        for req in required:
-            if req not in data:
-                return False, {}, f"Estructura JSON inválida: falta '{req}'."
+
+        # Soportar JSONs livianos de escenario (generados por agentes IA o usuarios con solo environment + custom_shocks)
+        has_cal_keys = any(k in data for k in ("base_params", "school_params", "steady_state"))
+        has_scenario_keys = any(k in data for k in ("custom_shocks", "environment", "target_steady_states"))
+        if not has_cal_keys and not has_scenario_keys:
+            return False, {}, "Estructura JSON inválida: debe contener 'custom_shocks'/'environment' o 'base_params'."
+
+        # Aceptar conditional_channels tanto en la raíz como dentro de 'environment'
+        env_block = data.get("environment")
+        if "conditional_channels" not in data and isinstance(env_block, dict) and "conditional_channels" in env_block:
+            data["conditional_channels"] = env_block["conditional_channels"]
 
         # Restaurar claves int en shocks y anchors
         parsed_shocks: Dict[int, Dict[str, float]] = {}
-        for k_s, v_s in data.get("custom_shocks", {}).items():
-            if isinstance(v_s, dict):
-                parsed_shocks[int(k_s)] = {str(sc): float(val) for sc, val in v_s.items()}
+        raw_shocks = data.get("custom_shocks") or {}
+        if isinstance(raw_shocks, dict):
+            for k_s, v_s in raw_shocks.items():
+                if isinstance(v_s, dict):
+                    parsed_shocks[int(k_s)] = {str(sc): float(val) for sc, val in v_s.items()}
 
         parsed_anchors: Dict[int, Dict[str, float]] = {}
-        for k_a, v_a in data.get("target_steady_states", {}).items():
-            if isinstance(v_a, dict):
-                parsed_anchors[int(k_a)] = {str(sc): float(val) for sc, val in v_a.items()}
+        raw_anchors = data.get("target_steady_states") or {}
+        if isinstance(raw_anchors, dict):
+            for k_a, v_a in raw_anchors.items():
+                if isinstance(v_a, dict):
+                    parsed_anchors[int(k_a)] = {str(sc): float(val) for sc, val in v_a.items()}
 
         data["custom_shocks_int"] = parsed_shocks
         data["target_steady_states_int"] = parsed_anchors

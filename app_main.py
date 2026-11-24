@@ -474,8 +474,9 @@ def render_active_calibration_panel(
                 if _exp_digest != st.session_state.get(f"exp_upload_digest_{_tab_slug}", ""):
                     ok, parsed_data, msg = parse_and_validate_experiment_payload(_raw_exp_bytes)
                     if ok:
-                        # 1. Aplicar parámetros y steady state de forma limpia (con herencia TANK_AR -> TANK_MS -> TANK_3S)
-                        apply_uploaded_calibration_json(parsed_data)
+                        # 1. Aplicar parámetros y steady state si vienen en el JSON (si es un JSON liviano de escenario, conserva la calibración activa)
+                        if any(k in parsed_data for k in ("base_params", "global_params", "school_params", "steady_state")):
+                            apply_uploaded_calibration_json(parsed_data)
                         if "param_origins" in parsed_data and isinstance(parsed_data["param_origins"], dict):
                             st.session_state["param_origins"] = parsed_data["param_origins"]
                         if "change_log" in parsed_data and isinstance(parsed_data["change_log"], list):
@@ -500,6 +501,8 @@ def render_active_calibration_panel(
                         _clean_cut_in = str(_cut_in).split()[0]
                         _oos_qs_in = next_quarters(_clean_cut_in, _hor_in)
                         _cond_in_list = parsed_data.get("conditional_channels")
+                        if _cond_in_list is None and isinstance(_env_in, dict):
+                            _cond_in_list = _env_in.get("conditional_channels")
                         if isinstance(_cond_in_list, list):
                             _cond_set_in = {str(c) for c in _cond_in_list}
                         else:
