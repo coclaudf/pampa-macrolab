@@ -1,0 +1,44 @@
+{
+  "version": "3.4",
+  "tab": "Laboratorio OOS",
+  "environment": {
+    "cutoff_quarter": "2025Q3",
+    "memory_start": "2024Q1",
+    "horizon": 4,
+    "active_scenario": "piloto_automatico",
+    "conditional_channels": [
+      "eps_e",
+      "eps_w",
+      "eps_tot",
+      "eps_b"
+    ]
+  },
+  "custom_shocks": {
+    "0": {
+      "eps_e": 7.78,
+      "eps_w": 5.35,
+      "eps_tot": 140.68,
+      "eps_b": 5.0,
+      "eps_cost": 4.0
+    },
+    "1": {
+      "eps_e": -1.21,
+      "eps_w": 6.57,
+      "eps_tot": 148.2,
+      "eps_b": 4.67,
+      "eps_cost": 12.0
+    },
+    "2": {
+      "eps_e": -0.62,
+      "eps_w": 8.67,
+      "eps_tot": 144.15,
+      "eps_b": 6.0
+    },
+    "3": {
+      "eps_e": 6.43,
+      "eps_w": 3.38,
+      "eps_tot": 143.91,
+      "eps_b": 5.67
+    }
+  }
+}
