@@ -4148,8 +4148,65 @@ with tabs[3]:
                             )
                 if vis_freq != "Trimestral" and _df_oos_monthly_tbl is not None:
                     _df_oos_monthly_tbl.to_excel(_xl_writer, sheet_name="Mensualizado_OOS", index=False)
+                _df_m_xl = st.session_state.get("df_monthly")
+                _meta_m_xl = st.session_state.get("monthly_meta", {})
+                if _df_m_xl is not None and not _df_m_xl.empty:
+                    from core.monthly_nowcast import (
+                        disaggregate_tank3s_to_monthly_dynamic,
+                        run_monthly_nowcast,
+                    )
+
+                    _xl_overrides = None
+                    if st.session_state.get("oos_m_use_rt_ov", False):
+                        _last_m_xl = str(_df_m_xl["fecha"].iloc[-1])
+                        _next_m_xl = str(pd.Period(_last_m_xl, freq="M") + 1)
+                        _xl_overrides = {
+                            _next_m_xl: {
+                                "tc_oficial": float(st.session_state.get("oos_m_ov_tc", 1525.0)),
+                                "embi": float(st.session_state.get("oos_m_ov_embi", 660.0)),
+                                "brecha_ccl": float(st.session_state.get("oos_m_ov_br", 7.0)),
+                                "tasa_badlar": float(st.session_state.get("oos_m_ov_bad", 22.6)),
+                            }
+                        }
+
+                    _xl_m_code = (
+                        st.session_state.get("oos_m_dyn_school")
+                        if st.session_state.get("oos_m_dyn_school") in ext_paths_oos
+                        else ("TANK_3S" if "TANK_3S" in ext_paths_oos else (active_codes[0] if active_codes and active_codes[0] in ext_paths_oos else None))
+                    )
+                    if _xl_m_code is not None:
+                        _df_m_dyn_xl = disaggregate_tank3s_to_monthly_dynamic(
+                            df_fc_quarterly=ext_paths_oos[_xl_m_code],
+                            df_monthly_hist=_df_m_xl,
+                            last_complete_quarter=clean_cut,
+                            overrides=_xl_overrides,
+                            bridge_meta=_meta_m_xl,
+                        )
+                        if not _df_m_dyn_xl.empty:
+                            _df_m_dyn_xl.to_excel(
+                                _xl_writer,
+                                sheet_name=f"Mensual_Dinamico_{_xl_m_code}"[:31],
+                                index=False,
+                            )
+
+                    _nc_xl = run_monthly_nowcast(
+                        df_monthly_hist=_df_m_xl,
+                        overrides=_xl_overrides,
+                        horizon_months=4,
+                        bridge_meta=_meta_m_xl,
+                    )
+                    _q_nc_xl = _nc_xl.get("quarter_nowcast", {})
+                    _co_nc_xl = _nc_xl.get("carryover_next_quarter", {})
+                    if _q_nc_xl:
+                        _nc_rows_xl = [{"Indicador": k, "Valor": v} for k, v in _q_nc_xl.items()]
+                        _nc_rows_xl.extend([{"Indicador": k, "Valor": v} for k, v in _co_nc_xl.items()])
+                        pd.DataFrame(_nc_rows_xl).to_excel(
+                            _xl_writer,
+                            sheet_name="Nowcast_Cierre_Q",
+                            index=False,
+                        )
             st.download_button(
-                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Componentes + Kalman) (.xlsx)",
+                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Componentes + Kalman + Mensual Dinámico) (.xlsx)",
                 data=_xl_buf.getvalue(),
                 file_name=f"laboratorio_oos_{'_'.join(active_codes)}_{clean_cut}_H{sel_horizon}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
