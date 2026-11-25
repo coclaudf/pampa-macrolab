@@ -1174,6 +1174,9 @@ class BacktestEngine:
         sim_oos = np.zeros((H_oos, len(KEY_OUTPUT_SPECS)))
         ext_oos = np.zeros((H_oos, len(NUMERIC_OBS_COLUMNS)))
         dynamic_ss = dict(ss_cutoff)
+        adaptive_delta: Dict[str, float] = {"pi_meta": 0.0, "pi_bienes_eq": 0.0, "pi_servicios_eq": 0.0}
+        _idx_embi_ext = NUMERIC_OBS_COLUMNS.index("embi") if "embi" in NUMERIC_OBS_COLUMNS else -1
+        _idx_dep_ext = NUMERIC_OBS_COLUMNS.index("dep_tc") if "dep_tc" in NUMERIC_OBS_COLUMNS else -1
 
         for step in range(H_oos):
             eps_step = np.zeros(model.n_shocks)
@@ -1186,6 +1189,10 @@ class BacktestEngine:
             # de lo contrario, mantener dynamic_ss como base
             if target_steady_states and step in target_steady_states:
                 ss_step = {**dynamic_ss, **target_steady_states[step]}
+                if adaptive_anchors:
+                    for _ak, _dv in adaptive_delta.items():
+                        if _ak in ss_step and abs(_dv) > 1e-9:
+                            ss_step[_ak] = float(np.clip(float(ss_step[_ak]) + _dv, 5.0, 300.0))
             else:
                 ss_step = dict(dynamic_ss)
 
@@ -1196,20 +1203,51 @@ class BacktestEngine:
             Z_ext_step, D_ext_step, _ = model.extended_observable_matrix(p_m, ss_step)
             ext_oos[step, :] = D_ext_step + Z_ext_step @ z_curr
 
-            # Aprendizaje adaptativo de expectativas (Credibilidad FMI / Regla de Kalman):
-            # Si la credibilidad es imperfecta (credibility_weight < 1.0) y la inflación simulada
-            # sorprende al alza, las expectativas/anclas se desanclan gradualmente para el paso t+1.
+            # Aprendizaje adaptativo de expectativas (Credibilidad FMI + Gatillo de Cambio de Régimen 2016-2019):
+            # Si la credibilidad es imperfecta (credibility_weight < 1.0):
+            # 1) Sorpresa inflacionaria (innov_pi) desancla gradualmente las expectativas.
+            # 2) Gatillo cambiario-financiero (evidencia 2018-2019): si EMBI > 600 pb o brecha > 12 pp
+            #    con depreciación nominal superior al ancla, las expectativas se desanclan de forma asimétrica
+            #    (más rápido en pi_bienes_eq que en pi_servicios_eq), manteniendo tcr_eq intacto.
             if adaptive_anchors and step + 1 < H_oos:
+                cred_gap = float(np.clip(1.0 - float(credibility_weight), 0.0, 1.0))
                 sim_pi_step = float(step_out[1])  # índice 1 es pi_anual
                 target_pi = float(ss_step.get("pi_meta", 12.0))
                 innov_pi = sim_pi_step - target_pi
-                k_gain = float(np.clip(0.35 * (1.0 - float(credibility_weight)), 0.0, 0.75))
-                shift_pi = k_gain * innov_pi
-                dynamic_ss["pi_meta"] = float(np.clip(target_pi + shift_pi, 5.0, 300.0))
+                k_gain = float(np.clip(0.35 * cred_gap, 0.0, 0.75))
+                shift_pi_base = k_gain * innov_pi
+
+                # Gatillo cambiario-financiero calibrado con quiebre 2018Q2-2019Q4
+                embi_step = float(ext_oos[step, _idx_embi_ext]) if _idx_embi_ext >= 0 else 500.0
+                dep_step = float(ext_oos[step, _idx_dep_ext]) if _idx_dep_ext >= 0 else target_pi
+                brecha_step = float(step_out[4])  # índice 4 es brecha
+                excess_dep = max(0.0, dep_step - target_pi)
+                excess_br = max(0.0, brecha_step - 12.0)
+                if embi_step > 600.0:
+                    stress_fac = float(np.clip((embi_step - 600.0) / 400.0, 0.0, 1.0))
+                elif excess_br > 0.0:
+                    stress_fac = 0.5
+                else:
+                    stress_fac = 0.0
+
+                k_reg = float(np.clip(0.55 * cred_gap, 0.0, 0.55))
+                push_b = k_reg * stress_fac * (0.28 * excess_dep + 0.30 * excess_br)
+                push_s = k_reg * stress_fac * (0.11 * excess_dep + 0.12 * excess_br)
+                push_pi = 0.45 * push_b + 0.55 * push_s
+
+                d_pi = shift_pi_base + push_pi
+                d_b = shift_pi_base + push_b
+                d_s = 0.45 * shift_pi_base + push_s
+
+                adaptive_delta["pi_meta"] = float(np.clip(adaptive_delta["pi_meta"] + d_pi, -40.0, 80.0))
+                adaptive_delta["pi_bienes_eq"] = float(np.clip(adaptive_delta["pi_bienes_eq"] + d_b, -40.0, 95.0))
+                adaptive_delta["pi_servicios_eq"] = float(np.clip(adaptive_delta["pi_servicios_eq"] + d_s, -40.0, 70.0))
+
+                dynamic_ss["pi_meta"] = float(np.clip(target_pi + d_pi, 5.0, 300.0))
                 if "pi_bienes_eq" in dynamic_ss:
-                    dynamic_ss["pi_bienes_eq"] = float(np.clip(float(dynamic_ss["pi_bienes_eq"]) + shift_pi, 5.0, 300.0))
+                    dynamic_ss["pi_bienes_eq"] = float(np.clip(float(ss_step.get("pi_bienes_eq", target_pi)) + d_b, 5.0, 300.0))
                 if "pi_servicios_eq" in dynamic_ss:
-                    dynamic_ss["pi_servicios_eq"] = float(np.clip(float(dynamic_ss["pi_servicios_eq"]) + shift_pi, 5.0, 300.0))
+                    dynamic_ss["pi_servicios_eq"] = float(np.clip(float(ss_step.get("pi_servicios_eq", target_pi)) + d_s, 5.0, 300.0))
 
         self.last_oos_extended[model.code] = pd.DataFrame(
             ext_oos,
@@ -1410,13 +1448,22 @@ def compute_kalman_anchor_path(
     horizon: int,
     params: Optional[Dict[str, float]] = None,
     school_code: str = "QPM_AR",
+    analog_df: Optional[pd.DataFrame] = None,
+    analog_start: Optional[str] = None,
+    analog_end: Optional[str] = None,
+    nominal_only_analog: bool = True,
+    include_sectoral_cpi_anchors: bool = False,
 ) -> pd.DataFrame:
     r"""
     Estima el sendero econométrico de anclas adaptativas (Time-Varying Equilibrium)
     utilizando el Filtro Causal Adaptativo de Nivel Local de Kalman.
-    Si el horizonte abarca trimestres observados en `df_hist`, extrae la trayectoria latente real.
-    Si se proyecta hacia adelante (futuro), extrapola la convergencia estocástica suave hacia
-    el estado estacionario estructural de largo plazo.
+    - Si el horizonte abarca trimestres observados en `df_hist` y no se especificó un
+      régimen análogo, extrae la trayectoria latente real.
+    - Si se proyecta hacia el futuro (o se selecciona un período histórico análogo
+      `[analog_start, analog_end]`, ej. `2018Q2–2019Q4`), extrapola una convergencia suave
+      desde el nivel de corte hacia el régimen objetivo (por defecto aplicando el análogo
+      solo a las anclas nominales `pi_meta`, `pi_bienes_eq` y `pi_servicios_eq` para
+      preservar `tcr_eq` y no apagar el pass-through cambiario).
     """
     bt = BacktestEngine(
         df_hist=df_hist,
@@ -1430,30 +1477,67 @@ def compute_kalman_anchor_path(
     full_anchors = bt._build_adaptive_anchors(params=params, school_code=school_code, s_idx=0, e_idx=len(df_hist) - 1)
     sim_quarters = next_quarters(cutoff_quarter, horizon)
 
+    has_analog = bool(analog_start and analog_end)
     anc_keys = [
         ("pi_meta", "Meta Inflación Anualizada (%)", float(steady_state.get("pi_meta", 14.0))),
+    ]
+    if has_analog or include_sectoral_cpi_anchors:
+        anc_keys.extend([
+            ("pi_bienes_eq", "Ancla Inflación Bienes (%)", float(steady_state.get("pi_bienes_eq", steady_state.get("pi_meta", 13.0)))),
+            ("pi_servicios_eq", "Ancla Inflación Servicios (%)", float(steady_state.get("pi_servicios_eq", steady_state.get("pi_meta", 17.0)))),
+        ])
+    anc_keys.extend([
         ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(steady_state.get("brecha_eq", 5.0))),
         ("tcr_eq", "TCR de Equilibrio (Índice)", float(steady_state.get("tcr_eq", 116.7))),
         ("salario_real_eq", "Salario Real de Equilibrio (%)", float(steady_state.get("salario_real_eq", 2.0))),
         ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(steady_state.get("reservas_var_eq", 1.2))),
-    ]
+    ])
+
+    # Calcular targets del régimen análogo histórico si fue especificado
+    analog_targets: Dict[str, float] = {}
+    if has_analog:
+        src_df = analog_df if (analog_df is not None and not analog_df.empty) else df_hist
+        q_col = src_df["trimestre"].astype(str)
+        sub_an = src_df[(q_col >= str(analog_start)) & (q_col <= str(analog_end))]
+        if not sub_an.empty:
+            obs_to_anc = {
+                "ipc_total": "pi_meta",
+                "ipc_bienes": "pi_bienes_eq",
+                "ipc_servicios": "pi_servicios_eq",
+            }
+            if not nominal_only_analog:
+                obs_to_anc.update({
+                    "brecha_ccl": "brecha_eq",
+                    "tcr": "tcr_eq",
+                    "salario_real": "salario_real_eq",
+                    "reservas_netas_var": "reservas_var_eq",
+                })
+            for obs_c, anc_c in obs_to_anc.items():
+                if obs_c in sub_an.columns:
+                    vals = pd.to_numeric(sub_an[obs_c], errors="coerce").dropna()
+                    if not vals.empty:
+                        analog_targets[anc_c] = float(vals.mean())
 
     data_dict = {"Variable": [f"{k[0]} — {k[1]}" for k in anc_keys]}
     last_known = full_anchors[min(c_idx, len(full_anchors) - 1)]
 
     for h_idx, q_name in enumerate(sim_quarters):
         step_vals = []
-        if q_name in quarters_hist:
+        if (not has_analog) and (q_name in quarters_hist):
             q_idx = quarters_hist.index(q_name)
             ss_q = full_anchors[min(q_idx, len(full_anchors) - 1)]
             for k_code, _, def_val in anc_keys:
                 step_vals.append(round(float(ss_q.get(k_code, def_val)), 1))
             last_known = ss_q
         else:
-            decay = 0.82 ** (h_idx + 1)
+            decay = (0.72 if has_analog else 0.82) ** (h_idx + 1)
             for k_code, _, def_val in anc_keys:
                 start_val = float(last_known.get(k_code, def_val))
-                target_val = float(steady_state.get(k_code, def_val))
+                if has_analog:
+                    # En modo análogo nominal_only, las variables no incluidas en analog_targets quedan fijas en start_val
+                    target_val = float(analog_targets.get(k_code, start_val))
+                else:
+                    target_val = float(steady_state.get(k_code, def_val))
                 proj_val = target_val + decay * (start_val - target_val)
                 step_vals.append(round(proj_val, 1))
         data_dict[q_name] = step_vals

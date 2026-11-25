@@ -3464,26 +3464,82 @@ with tabs[3]:
                 "Shock Anti-inflacionario Rápido (80% → 50% → 30% → 15%)",
                 "Steady State Base Canónico",
             ]
+            _ANALOG_REGIME_MAP = {
+                "Automático (Steady State actual)": (None, None),
+                "Análogo: Estabilización sin Cepo (2016Q4–2018Q1)": ("2016Q4", "2018Q1"),
+                "Análogo: Corrida y Cambio de Régimen (2018Q2–2019Q4)": ("2018Q2", "2019Q4"),
+                "Análogo: Cepo y Brecha Alta (2020Q1–2023Q4)": ("2020Q1", "2023Q4"),
+                "Ventana Histórica Personalizada": ("CUSTOM", "CUSTOM"),
+            }
+            _sel_analog_regime = st.selectbox(
+                "📚 Régimen Análogo Histórico (para Auto-Calibrar Kalman):",
+                options=list(_ANALOG_REGIME_MAP.keys()),
+                index=0,
+                key="cf_analog_regime_sel",
+                help="Opcional: orienta la transición de anclas hacia un régimen histórico real de Argentina (ej. 2018Q2–2019Q4) combinable con Aprendizaje Adaptativo.",
+            )
+            _an_s, _an_e = _ANALOG_REGIME_MAP[_sel_analog_regime]
+            if _an_s == "CUSTOM":
+                _ca1, _ca2 = st.columns(2)
+                with _ca1:
+                    _an_s = st.text_input("Desde (YYYYQ#):", value="2018Q2", key="cf_analog_custom_s").strip()
+                with _ca2:
+                    _an_e = st.text_input("Hasta (YYYYQ#):", value="2019Q4", key="cf_analog_custom_e").strip()
+            _analog_nom_only = st.checkbox(
+                "Aplicar análogo solo a anclas nominales (proteger `tcr_eq`)",
+                value=True,
+                key="cf_analog_nom_only",
+                help="Recomendado: evita que subir tcr_eq absorba el salto cambiario y apague el pass-through inflacionario.",
+            )
+
             def _cb_kalman_auto_oos():
+                _sel_ar = st.session_state.get("cf_analog_regime_sel", "Automático (Steady State actual)")
+                _a_s, _a_e = _ANALOG_REGIME_MAP.get(_sel_ar, (None, None))
+                if _a_s == "CUSTOM":
+                    _a_s = str(st.session_state.get("cf_analog_custom_s", "2018Q2")).strip()
+                    _a_e = str(st.session_state.get("cf_analog_custom_e", "2019Q4")).strip()
+                _nom_only = bool(st.session_state.get("cf_analog_nom_only", True))
+                _analog_df_in = None
+                if _a_s and _a_e:
+                    _df_m_an = st.session_state.get("df_monthly")
+                    if _df_m_an is not None and not _df_m_an.empty:
+                        try:
+                            _analog_df_in, _, _ = aggregate_monthly_to_quarterly(
+                                _df_m_an,
+                                meta=st.session_state.get("monthly_meta", {}),
+                                start_quarter="2004Q1",
+                            )
+                        except Exception:
+                            _analog_df_in = st.session_state["df_hist"]
+                    else:
+                        _analog_df_in = st.session_state["df_hist"]
+
                 st.session_state["cf_anchors_editor_df"] = compute_kalman_anchor_path(
                     df_hist=st.session_state["df_hist"],
                     steady_state=st.session_state.get("steady_state", STEADY_STATE_DEFAULTS),
                     cutoff_quarter=clean_cut,
                     horizon=int(sel_horizon),
                     params=st.session_state.get("params"),
+                    analog_df=_analog_df_in,
+                    analog_start=_a_s,
+                    analog_end=_a_e,
+                    nominal_only_analog=_nom_only,
                 )
                 st.session_state["cf_anc_preset_choice"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
                 st.session_state["prev_oos_anc_preset"] = "🤖 Auto-Calibración Causal Kalman (Frontera Econométrica)"
                 st.session_state["cf_use_target_ss"] = True
-                log_macro_change("Calibración Anclas", f"Auto-calibración Kalman para corte {clean_cut} (H={sel_horizon})")
-                st.session_state["preset_applied_notice"] = f"🤖 Anclas auto-calibradas con éxito mediante Filtro Causal de Kalman para corte {clean_cut}."
+                _lbl_log = f"{_sel_ar} [{_a_s}–{_a_e}]" if (_a_s and _a_e) else f"Kalman estándar ({clean_cut})"
+                log_macro_change("Calibración Anclas", f"Auto-calibración {_lbl_log} (H={sel_horizon})")
+                st.session_state["preset_applied_notice"] = f"🤖 Anclas auto-calibradas: {_lbl_log}."
 
             def _cb_kalman_reset_oos():
                 def_ss = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
                 blank_specs = [
-                    ("pi_meta", "Meta Inflación Anualizada (%)", float(def_ss.get("pi_meta", 12.0))),
+                    ("pi_meta", "Meta Inflación Anualizada (%)", float(def_ss.get("pi_meta", 14.0))),
+                    ("pi_bienes_eq", "Ancla Inflación Bienes (%)", float(def_ss.get("pi_bienes_eq", 13.0))),
+                    ("pi_servicios_eq", "Ancla Inflación Servicios (%)", float(def_ss.get("pi_servicios_eq", 17.0))),
                     ("brecha_eq", "Brecha CCL de Equilibrio (pp)", float(def_ss.get("brecha_eq", 5.0))),
-                    ("tcr_eq", "TCR de Equilibrio (Índice)", float(def_ss.get("tcr_eq", 100.0))),
+                    ("tcr_eq", "TCR de Equilibrio (Índice)", float(def_ss.get("tcr_eq", 116.7))),
                     ("salario_real_eq", "Salario Real de Equilibrio (%)", float(def_ss.get("salario_real_eq", 2.0))),
                     ("reservas_var_eq", "Flujo Reservas RIN (USD MM)", float(def_ss.get("reservas_var_eq", 1.2))),
                 ]
@@ -3502,7 +3558,7 @@ with tabs[3]:
                     "🤖 Auto-Calibrar (Kalman)",
                     key="btn_kalman_auto_oos",
                     use_container_width=True,
-                    help="Estima el sendero de anclas óptimo mediante el Filtro Causal Adaptativo de Kalman.",
+                    help="Estima el sendero de anclas óptimo mediante el Filtro Causal Adaptativo de Kalman (y Régimen Análogo si fue seleccionado).",
                     on_click=_cb_kalman_auto_oos,
                 )
 
