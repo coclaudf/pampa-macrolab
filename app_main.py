@@ -4286,14 +4286,26 @@ with tabs[3]:
                 key="cf_show_base_chk",
             )
 
-        # Gráfico Superpuesto OOS
+        # Gráfico Superpuesto OOS (Variables Clave en Tasas + Índices de Nivel Base 100)
+        _OOS_INDEX_SPECS = [
+            {"key": "pib_total_idx", "label": "PIB Total (Nivel)", "unit": "Índice Base 2004 = 100"},
+            {"key": "emae_idx", "label": "EMAE Desestacionalizado (Nivel)", "unit": "Índice Base 2004 = 100"},
+            {"key": "pib_agro_min_idx", "label": "VAB Agro/Energía/Minería (Nivel)", "unit": "Índice Base 2004 = 100"},
+            {"key": "pib_industria_idx", "label": "VAB Industria Manufacturera (Nivel)", "unit": "Índice Base 2004 = 100"},
+            {"key": "pib_no_transable_idx", "label": "VAB No Transable / Servicios (Nivel)", "unit": "Índice Base 2004 = 100"},
+            {"key": "salario_real_idx", "label": "Salario Real (Nivel)", "unit": "Índice Base 2004 = 100"},
+            {"key": "tcr_idx", "label": "TCR Multilateral ITCRM (Nivel)", "unit": "Índice Base dic-2015 = 100"},
+        ]
+        _OOS_ALL_SPECS = list(KEY_OUTPUT_SPECS) + _OOS_INDEX_SPECS
+        _OOS_INDEX_KEYS = {sp["key"] for sp in _OOS_INDEX_SPECS}
+
         c_ch_v, c_ch_s = st.columns([1.3, 1.7])
         with c_ch_v:
             sel_oos_key = st.selectbox(
-                "Seleccionar Variable Clave para el Gráfico Fuera de Muestra:",
-                options=[sp["key"] for sp in KEY_OUTPUT_SPECS],
+                "Seleccionar Variable Clave o Índice Base 100 para el Gráfico Fuera de Muestra:",
+                options=[sp["key"] for sp in _OOS_ALL_SPECS],
                 index=1,
-                format_func=lambda k: next(f"{sp['label']} [{sp['unit']}]" for sp in KEY_OUTPUT_SPECS if sp["key"] == k),
+                format_func=lambda k: next(f"{sp['label']} [{sp['unit']}]" for sp in _OOS_ALL_SPECS if sp["key"] == k),
                 key="oos_chart_var",
             )
         with c_ch_s:
@@ -4307,7 +4319,8 @@ with tabs[3]:
             if not sel_oos_schools:
                 sel_oos_schools = list(active_codes)
 
-        sel_oos_spec = next(sp for sp in KEY_OUTPUT_SPECS if sp["key"] == sel_oos_key)
+        sel_oos_spec = next(sp for sp in _OOS_ALL_SPECS if sp["key"] == sel_oos_key)
+        _is_idx_oos = sel_oos_key in _OOS_INDEX_KEYS
         quarters_win = list(df_obs_win.index)
         q_left = [q for q in quarters_win if q <= clean_cut]
 
@@ -4323,15 +4336,68 @@ with tabs[3]:
         # Eje temporal completo consolidado para Plotly
         all_plot_quarters = q_left + [q for q in oos_sim_quarters if q not in q_left]
 
+        # Si el usuario eligió un Índice Base 100, construir series observadas (hasta el último dato real)
+        # y proyectadas (estrictamente desde clean_cut, cero look-ahead) por escuela.
+        _obs_idx_series = None
+        _sim_idx_by_school: Dict[str, pd.Series] = {}
+        _base_idx_by_school: Dict[str, pd.Series] = {}
+        if _is_idx_oos:
+            _df_m_ch = st.session_state.get("df_monthly")
+            _meta_m_ch = st.session_state.get("monthly_meta", {})
+            if _df_m_ch is not None and not _df_m_ch.empty:
+                from core.monthly_nowcast import build_level_indices_dataframe
+
+                _last_real_q_ch = str(st.session_state["df_hist"]["trimestre"].iloc[-1])
+                _dummy_fc_obs = pd.DataFrame(index=[_last_real_q_ch], data={"tcr": [np.nan]})
+                _df_obs_idx_full = build_level_indices_dataframe(
+                    df_monthly_hist=_df_m_ch,
+                    df_hist_quarterly=st.session_state["df_hist"],
+                    df_fc_quarterly=_dummy_fc_obs,
+                    cutoff_quarter=_last_real_q_ch,
+                    bridge_meta=_meta_m_ch,
+                    start_display_quarter=str(clean_mem),
+                )
+                if not _df_obs_idx_full.empty and sel_oos_key in _df_obs_idx_full.columns:
+                    _obs_idx_series = _df_obs_idx_full.set_index("trimestre")[sel_oos_key]
+
+                for _m_c in sel_oos_schools:
+                    if _m_c in ext_paths_oos:
+                        _df_s_idx = build_level_indices_dataframe(
+                            df_monthly_hist=_df_m_ch,
+                            df_hist_quarterly=st.session_state["df_hist"],
+                            df_fc_quarterly=ext_paths_oos[_m_c],
+                            cutoff_quarter=clean_cut,
+                            bridge_meta=_meta_m_ch,
+                            start_display_quarter=str(clean_mem),
+                        )
+                        if not _df_s_idx.empty and sel_oos_key in _df_s_idx.columns:
+                            _sim_idx_by_school[_m_c] = _df_s_idx.set_index("trimestre")[sel_oos_key]
+                    if ext_paths_base and _m_c in ext_paths_base:
+                        _df_b_idx = build_level_indices_dataframe(
+                            df_monthly_hist=_df_m_ch,
+                            df_hist_quarterly=st.session_state["df_hist"],
+                            df_fc_quarterly=ext_paths_base[_m_c],
+                            cutoff_quarter=clean_cut,
+                            bridge_meta=_meta_m_ch,
+                            start_display_quarter=str(clean_mem),
+                        )
+                        if not _df_b_idx.empty and sel_oos_key in _df_b_idx.columns:
+                            _base_idx_by_school[_m_c] = _df_b_idx.set_index("trimestre")[sel_oos_key]
+
         fig_oos = go.Figure()
 
         if "Trayectoria Contrafáctica" in vis_mode:
             # Línea histórica observada (a la izquierda del corte)
             if q_left:
+                _y_left_vals = (
+                    [_obs_idx_series.get(q, np.nan) for q in q_left]
+                    if (_is_idx_oos and _obs_idx_series is not None)
+                    else df_obs_win.loc[q_left, sel_oos_key].to_numpy(dtype=float)
+                )
                 fig_oos.add_trace(
                     go.Scatter(
                         x=q_left,
-                        y=df_obs_win.loc[q_left, sel_oos_key].to_numpy(dtype=float),
+                        y=_y_left_vals,
                         mode="lines+markers",
                         name=f"Serie Histórica Observada ({clean_mem}–{clean_cut})",
                         line=dict(color="#475569", width=2.5),
@@ -4341,10 +4407,15 @@ with tabs[3]:
 
             # Realidad observada (a la derecha del corte: línea negra gruesa)
             if len(q_obs_right) > 1:
+                _y_right_obs = (
+                    [_obs_idx_series.get(q, np.nan) for q in q_obs_right]
+                    if (_is_idx_oos and _obs_idx_series is not None)
+                    else df_obs_win.loc[q_obs_right, sel_oos_key].to_numpy(dtype=float)
+                )
                 fig_oos.add_trace(
                     go.Scatter(
                         x=q_obs_right,
-                        y=df_obs_win.loc[q_obs_right, sel_oos_key].to_numpy(dtype=float),
+                        y=_y_right_obs,
                         mode="lines+markers",
                         name="Realidad Observada INDEC/BCRA (Ventana Ciega)",
                         line=dict(color="#000000", width=4.0),
@@ -4353,15 +4424,25 @@ with tabs[3]:
                 )
 
             # Proyecciones ciegas / contrafácticas de cada escuela (a la derecha del corte)
-            val_cutoff = float(df_obs_win.loc[clean_cut, sel_oos_key])
+            val_cutoff = (
+                float(_obs_idx_series.get(clean_cut, np.nan))
+                if (_is_idx_oos and _obs_idx_series is not None)
+                else float(df_obs_win.loc[clean_cut, sel_oos_key])
+            )
 
             for m_obj in active_models:
                 if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
-                    sim_df_m = sim_paths_oos[m_obj.code]
-                    y_proj = [val_cutoff] + [
-                        float(sim_df_m.loc[q, sel_oos_key]) if q in sim_df_m.index else np.nan
-                        for q in oos_sim_quarters
-                    ]
+                    if _is_idx_oos:
+                        _s_idx_m = _sim_idx_by_school.get(m_obj.code)
+                        if _s_idx_m is None:
+                            continue
+                        y_proj = [val_cutoff] + [float(_s_idx_m.get(q, np.nan)) for q in oos_sim_quarters]
+                    else:
+                        sim_df_m = sim_paths_oos[m_obj.code]
+                        y_proj = [val_cutoff] + [
+                            float(sim_df_m.loc[q, sel_oos_key]) if q in sim_df_m.index else np.nan
+                            for q in oos_sim_quarters
+                        ]
                     lbl = f"{m_obj.short_name} (Contrafáctico)" if has_cf_shocks else f"{m_obj.short_name} (Proyección Ciega)"
                     fig_oos.add_trace(
                         go.Scatter(
@@ -4375,36 +4456,55 @@ with tabs[3]:
                     )
                     # Baseline sin shocks punteado si está activo
                     if has_cf_shocks and show_base_lines and sim_paths_base and m_obj.code in sim_paths_base:
-                        sim_base_m = sim_paths_base[m_obj.code]
-                        y_base = [val_cutoff] + [
-                            float(sim_base_m.loc[q, sel_oos_key]) if q in sim_base_m.index else np.nan
-                            for q in oos_sim_quarters
-                        ]
-                        fig_oos.add_trace(
-                            go.Scatter(
-                                x=q_sim_right,
-                                y=y_base,
-                                mode="lines",
-                                name=f"{m_obj.short_name} (Base sin shocks)",
-                                line=dict(color=m_obj.color, width=1.4, dash="dot"),
-                                opacity=0.6,
-                                showlegend=False,
+                        if _is_idx_oos:
+                            _b_idx_m = _base_idx_by_school.get(m_obj.code)
+                            y_base = (
+                                [val_cutoff] + [float(_b_idx_m.get(q, np.nan)) for q in oos_sim_quarters]
+                                if _b_idx_m is not None
+                                else None
                             )
-                        )
+                        else:
+                            sim_base_m = sim_paths_base[m_obj.code]
+                            y_base = [val_cutoff] + [
+                                float(sim_base_m.loc[q, sel_oos_key]) if q in sim_base_m.index else np.nan
+                                for q in oos_sim_quarters
+                            ]
+                        if y_base is not None:
+                            fig_oos.add_trace(
+                                go.Scatter(
+                                    x=q_sim_right,
+                                    y=y_base,
+                                    mode="lines",
+                                    name=f"{m_obj.short_name} (Base sin shocks)",
+                                    line=dict(color=m_obj.color, width=1.4, dash="dot"),
+                                    opacity=0.6,
+                                    showlegend=False,
+                                )
+                            )
             y_title_lbl = f"{sel_oos_spec['label']} [{sel_oos_spec['unit']}]"
         else:
             # Modo Desvío Teórico Puro: Delta = y_shock - y_base
             y_title_lbl = f"Δ {sel_oos_spec['label']} (Desvío neto respecto al baseline)"
             for m_obj in active_models:
                 if m_obj.code in sel_oos_schools and m_obj.code in sim_paths_oos:
-                    sim_df_m = sim_paths_oos[m_obj.code]
-                    base_df_m = sim_paths_base[m_obj.code] if (sim_paths_base and m_obj.code in sim_paths_base) else sim_df_m
-                    y_diff = [0.0] + [
-                        float(sim_df_m.loc[q, sel_oos_key] - base_df_m.loc[q, sel_oos_key])
-                        if (q in sim_df_m.index and q in base_df_m.index)
-                        else 0.0
-                        for q in oos_sim_quarters
-                    ]
+                    if _is_idx_oos:
+                        _s_idx_m = _sim_idx_by_school.get(m_obj.code)
+                        _b_idx_m = _base_idx_by_school.get(m_obj.code, _s_idx_m)
+                        if _s_idx_m is None or _b_idx_m is None:
+                            continue
+                        y_diff = [0.0] + [
+                            float(_s_idx_m.get(q, 0.0) - _b_idx_m.get(q, 0.0))
+                            for q in oos_sim_quarters
+                        ]
+                    else:
+                        sim_df_m = sim_paths_oos[m_obj.code]
+                        base_df_m = sim_paths_base[m_obj.code] if (sim_paths_base and m_obj.code in sim_paths_base) else sim_df_m
+                        y_diff = [0.0] + [
+                            float(sim_df_m.loc[q, sel_oos_key] - base_df_m.loc[q, sel_oos_key])
+                            if (q in sim_df_m.index and q in base_df_m.index)
+                            else 0.0
+                            for q in oos_sim_quarters
+                        ]
                     fig_oos.add_trace(
                         go.Scatter(
                             x=q_sim_right,
@@ -4539,14 +4639,86 @@ with tabs[3]:
             _df_ext_base_ui = ext_paths_base.get(_prim_code_ui)
             st.markdown("---")
             with st.expander(
-                f"📊 Variables Desagregadas del Laboratorio — {active_models[0].short_name} (VAB Sectorial, 5 Bloques IPC, Tasa, EMBI, Stock-Flujo)",
+                f"📊 Variables Desagregadas del Laboratorio — {active_models[0].short_name} (VAB Sectorial, 5 Bloques IPC, Tasa, EMBI, Stock-Flujo e Índices Base 100)",
                 expanded=True,
             ):
+                _IDX_EXT_LABELS = {
+                    "pib_total_idx": "PIB Total [Índice Base 2004 = 100]",
+                    "emae_idx": "EMAE Desestacionalizado [Índice Base 2004 = 100]",
+                    "pib_agro_min_idx": "VAB Agro/Energía/Minería [Índice Base 2004 = 100]",
+                    "pib_industria_idx": "VAB Industria Manufacturera [Índice Base 2004 = 100]",
+                    "pib_no_transable_idx": "VAB No Transable / Servicios [Índice Base 2004 = 100]",
+                    "salario_real_idx": "Salario Real [Índice Base 2004 = 100]",
+                    "tcr_idx": "TCR Multilateral ITCRM [Índice Base dic-2015 = 100]",
+                }
+                _IDX_EXT_SHORT = {
+                    "pib_total_idx": "PIB Total (Base 2004=100)",
+                    "emae_idx": "EMAE (Base 2004=100)",
+                    "pib_agro_min_idx": "VAB Agro/Min (Base 2004=100)",
+                    "pib_industria_idx": "VAB Industria (Base 2004=100)",
+                    "pib_no_transable_idx": "VAB No Trans. (Base 2004=100)",
+                    "salario_real_idx": "Salario Real (Base 2004=100)",
+                    "tcr_idx": "TCR ITCRM (Base dic-15=100)",
+                }
+                _IDX_EXT_UNITS = {
+                    "pib_total_idx": "Índice Base 2004 = 100",
+                    "emae_idx": "Índice Base 2004 = 100",
+                    "pib_agro_min_idx": "Índice Base 2004 = 100",
+                    "pib_industria_idx": "Índice Base 2004 = 100",
+                    "pib_no_transable_idx": "Índice Base 2004 = 100",
+                    "salario_real_idx": "Índice Base 2004 = 100",
+                    "tcr_idx": "Índice Base dic-2015 = 100",
+                }
+
+                # Construir tablas de índices Base 100 (proyectado, baseline y observado real) si existe histórico mensual
+                _df_m_ext_u = st.session_state.get("df_monthly")
+                _meta_m_ext_u = st.session_state.get("monthly_meta", {})
+                _df_ext_idx_proj = pd.DataFrame()
+                _df_ext_idx_base = pd.DataFrame()
+                _df_ext_idx_obs = pd.DataFrame()
+                if _df_m_ext_u is not None and not _df_m_ext_u.empty:
+                    from core.monthly_nowcast import build_level_indices_dataframe
+
+                    _df_ext_idx_proj = build_level_indices_dataframe(
+                        df_monthly_hist=_df_m_ext_u,
+                        df_hist_quarterly=st.session_state["df_hist"],
+                        df_fc_quarterly=_df_ext_proj,
+                        cutoff_quarter=clean_cut,
+                        bridge_meta=_meta_m_ext_u,
+                        start_display_quarter=str(clean_mem),
+                    ).set_index("trimestre")
+                    if _df_ext_base_ui is not None and not _df_ext_base_ui.empty:
+                        _df_ext_idx_base = build_level_indices_dataframe(
+                            df_monthly_hist=_df_m_ext_u,
+                            df_hist_quarterly=st.session_state["df_hist"],
+                            df_fc_quarterly=_df_ext_base_ui,
+                            cutoff_quarter=clean_cut,
+                            bridge_meta=_meta_m_ext_u,
+                            start_display_quarter=str(clean_mem),
+                        ).set_index("trimestre")
+                    _last_real_ext_q = str(st.session_state["df_hist"]["trimestre"].iloc[-1])
+                    _dummy_fc_ext_obs = pd.DataFrame(index=[_last_real_ext_q], data={"tcr": [np.nan]})
+                    _df_ext_idx_obs = build_level_indices_dataframe(
+                        df_monthly_hist=_df_m_ext_u,
+                        df_hist_quarterly=st.session_state["df_hist"],
+                        df_fc_quarterly=_dummy_fc_ext_obs,
+                        cutoff_quarter=_last_real_ext_q,
+                        bridge_meta=_meta_m_ext_u,
+                        start_display_quarter=str(clean_mem),
+                    ).set_index("trimestre")
+
                 _grp_map = {
-                    "🏭 Actividad Sectorial (VAB)": ["pib_total", "pib_agro_min", "pib_industria", "pib_no_transable"],
+                    "🏭 Actividad Sectorial (VAB)": [
+                        "pib_total", "pib_agro_min", "pib_industria", "pib_no_transable",
+                        "pib_total_idx", "emae_idx", "pib_agro_min_idx", "pib_industria_idx", "pib_no_transable_idx",
+                    ],
                     "🔥 Inflación Desagregada (5 Bloques)": ["ipc_total", "ipc_nucleo", "ipc_bienes", "ipc_servicios", "ipc_regulados"],
-                    "🏦 Tasa, Cambiario y Riesgo": ["tasa_bcra", "tcr", "brecha_ccl", "salario_real", "embi"],
+                    "🏦 Tasa, Cambiario y Riesgo": ["tasa_bcra", "tcr", "tcr_idx", "brecha_ccl", "salario_real", "salario_real_idx", "embi"],
                     "🏛️ Fiscal, Externo y Stock-Flujo": ["fisc_primario", "tot", "reservas_netas_var", "rin_stock_bn", "deuda_pib", "m2_real_var"],
+                    "📈 Índices de Nivel (Base 100)": [
+                        "pib_total_idx", "emae_idx", "pib_agro_min_idx", "pib_industria_idx",
+                        "pib_no_transable_idx", "salario_real_idx", "tcr_idx",
+                    ],
                 }
                 _g_col1, _g_col2 = st.columns([1.2, 1.3])
                 with _g_col1:
@@ -4555,50 +4727,98 @@ with tabs[3]:
                         options=list(_grp_map.keys()),
                         key="oos_ext_grp_sel",
                     )
-                _grp_vars = [v for v in _grp_map[_sel_grp] if v in _df_ext_proj.columns]
+                _grp_vars = [
+                    v for v in _grp_map[_sel_grp]
+                    if (v in _df_ext_proj.columns) or (v in _IDX_EXT_LABELS and not _df_ext_idx_proj.empty and v in _df_ext_idx_proj.columns)
+                ]
                 with _g_col2:
                     _sel_ext_var = st.selectbox(
                         "Variable Específica (Gráfico Comparativo):",
                         options=_grp_vars,
-                        format_func=lambda v: f"{OBS_LABELS.get(v, v)} ({v})",
+                        format_func=lambda v: _IDX_EXT_LABELS[v] if v in _IDX_EXT_LABELS else f"{OBS_LABELS.get(v, v)} ({v})",
                         key="oos_ext_var_sel",
                     )
 
+                _is_ext_idx = _sel_ext_var in _IDX_EXT_LABELS
                 _fig_ext = go.Figure()
-                if df_obs_ext is not None and _sel_ext_var in df_obs_ext.columns:
+                if _is_ext_idx:
+                    _proj_qs_ext = [str(q) for q in _df_ext_proj.index.tolist()]
+                    if not _df_ext_idx_obs.empty and _sel_ext_var in _df_ext_idx_obs.columns:
+                        _obs_qs_plot = [q for q in _df_ext_idx_obs.index if q <= str(df_obs_ext.index[-1])] if df_obs_ext is not None else list(_df_ext_idx_obs.index)
+                        _fig_ext.add_trace(
+                            go.Scatter(
+                                x=_obs_qs_plot,
+                                y=_df_ext_idx_obs.loc[_obs_qs_plot, _sel_ext_var].to_numpy(dtype=float),
+                                mode="lines+markers",
+                                name="Real Observado",
+                                line=dict(color="#0f172a", width=3),
+                                marker=dict(size=6),
+                            )
+                        )
+                    if not _df_ext_idx_base.empty and _sel_ext_var in _df_ext_idx_base.columns:
+                        _base_qs_plot = [q for q in _proj_qs_ext if q in _df_ext_idx_base.index]
+                        _fig_ext.add_trace(
+                            go.Scatter(
+                                x=_base_qs_plot,
+                                y=_df_ext_idx_base.loc[_base_qs_plot, _sel_ext_var].to_numpy(dtype=float),
+                                mode="lines",
+                                name="Baseline (sin shocks)",
+                                line=dict(color="#94a3b8", width=2, dash="dot"),
+                            )
+                        )
+                    if not _df_ext_idx_proj.empty and _sel_ext_var in _df_ext_idx_proj.columns:
+                        _sim_qs_plot = [q for q in _proj_qs_ext if q in _df_ext_idx_proj.index]
+                        _fig_ext.add_trace(
+                            go.Scatter(
+                                x=_sim_qs_plot,
+                                y=_df_ext_idx_proj.loc[_sim_qs_plot, _sel_ext_var].to_numpy(dtype=float),
+                                mode="lines+markers",
+                                name=f"Proyectado ({active_models[0].code})",
+                                line=dict(color=active_models[0].color, width=3, dash="dash"),
+                                marker=dict(size=6),
+                            )
+                        )
+                    _ext_title = f"{_IDX_EXT_LABELS[_sel_ext_var]} — Observado vs. Proyectado ({active_models[0].code})"
+                    _ext_ytitle = _IDX_EXT_UNITS[_sel_ext_var]
+                else:
+                    if df_obs_ext is not None and _sel_ext_var in df_obs_ext.columns:
+                        _fig_ext.add_trace(
+                            go.Scatter(
+                                x=df_obs_ext.index.tolist(),
+                                y=df_obs_ext[_sel_ext_var].to_numpy(dtype=float),
+                                mode="lines+markers",
+                                name="Real Observado",
+                                line=dict(color="#0f172a", width=3),
+                                marker=dict(size=6),
+                            )
+                        )
+                    if _df_ext_base_ui is not None and _sel_ext_var in _df_ext_base_ui.columns:
+                        _fig_ext.add_trace(
+                            go.Scatter(
+                                x=_df_ext_base_ui.index.tolist(),
+                                y=_df_ext_base_ui[_sel_ext_var].to_numpy(dtype=float),
+                                mode="lines",
+                                name="Baseline (sin shocks)",
+                                line=dict(color="#94a3b8", width=2, dash="dot"),
+                            )
+                        )
                     _fig_ext.add_trace(
                         go.Scatter(
-                            x=df_obs_ext.index.tolist(),
-                            y=df_obs_ext[_sel_ext_var].to_numpy(dtype=float),
+                            x=_df_ext_proj.index.tolist(),
+                            y=_df_ext_proj[_sel_ext_var].to_numpy(dtype=float),
                             mode="lines+markers",
-                            name="Real Observado",
-                            line=dict(color="#0f172a", width=3),
+                            name=f"Proyectado ({active_models[0].code})",
+                            line=dict(color=active_models[0].color, width=3, dash="dash"),
                             marker=dict(size=6),
                         )
                     )
-                if _df_ext_base_ui is not None and _sel_ext_var in _df_ext_base_ui.columns:
-                    _fig_ext.add_trace(
-                        go.Scatter(
-                            x=_df_ext_base_ui.index.tolist(),
-                            y=_df_ext_base_ui[_sel_ext_var].to_numpy(dtype=float),
-                            mode="lines",
-                            name="Baseline (sin shocks)",
-                            line=dict(color="#94a3b8", width=2, dash="dot"),
-                        )
-                    )
-                _fig_ext.add_trace(
-                    go.Scatter(
-                        x=_df_ext_proj.index.tolist(),
-                        y=_df_ext_proj[_sel_ext_var].to_numpy(dtype=float),
-                        mode="lines+markers",
-                        name=f"Proyectado ({active_models[0].code})",
-                        line=dict(color=active_models[0].color, width=3, dash="dash"),
-                        marker=dict(size=6),
-                    )
-                )
+                    _ext_title = f"{OBS_LABELS.get(_sel_ext_var, _sel_ext_var)} — Observado vs. Proyectado ({active_models[0].code})"
+                    _ext_ytitle = OBS_LABELS.get(_sel_ext_var, _sel_ext_var)
+
                 _fig_ext.update_layout(
                     height=340,
-                    title=f"{OBS_LABELS.get(_sel_ext_var, _sel_ext_var)} — Observado vs. Proyectado ({active_models[0].code})",
+                    title=_ext_title,
+                    yaxis_title=_ext_ytitle,
                     template="plotly_white",
                     margin=dict(t=45, b=30, l=45, r=20),
                 )
@@ -4607,14 +4827,20 @@ with tabs[3]:
                 st.caption("📋 **Tabla Comparativa del Bloque Seleccionado (Proyectado vs. Observado en Ventana OOS):**")
                 _tbl_blk_rows = []
                 for _v_b in _grp_vars:
-                    _r_sim = {"Variable": OBS_SHORT_LABELS.get(_v_b, _v_b), "Serie": "Proyectado"}
-                    _r_obs = {"Variable": OBS_SHORT_LABELS.get(_v_b, _v_b), "Serie": "Observado"}
+                    _lbl_v = _IDX_EXT_SHORT[_v_b] if _v_b in _IDX_EXT_SHORT else OBS_SHORT_LABELS.get(_v_b, _v_b)
+                    _r_sim = {"Variable": _lbl_v, "Serie": "Proyectado"}
+                    _r_obs = {"Variable": _lbl_v, "Serie": "Observado"}
                     for _q_b in _df_ext_proj.index:
-                        _r_sim[str(_q_b)] = round(float(_df_ext_proj.loc[_q_b, _v_b]), 2)
-                        if df_obs_ext is not None and _q_b in df_obs_ext.index and _v_b in df_obs_ext.columns and pd.notna(df_obs_ext.loc[_q_b, _v_b]):
-                            _r_obs[str(_q_b)] = round(float(df_obs_ext.loc[_q_b, _v_b]), 2)
+                        _q_s = str(_q_b)
+                        if _v_b in _IDX_EXT_LABELS:
+                            _r_sim[_q_s] = round(float(_df_ext_idx_proj.loc[_q_s, _v_b]), 2) if (not _df_ext_idx_proj.empty and _q_s in _df_ext_idx_proj.index) else np.nan
+                            _r_obs[_q_s] = round(float(_df_ext_idx_obs.loc[_q_s, _v_b]), 2) if (not _df_ext_idx_obs.empty and _q_s in _df_ext_idx_obs.index and pd.notna(_df_ext_idx_obs.loc[_q_s, _v_b])) else np.nan
                         else:
-                            _r_obs[str(_q_b)] = np.nan
+                            _r_sim[_q_s] = round(float(_df_ext_proj.loc[_q_b, _v_b]), 2)
+                            if df_obs_ext is not None and _q_b in df_obs_ext.index and _v_b in df_obs_ext.columns and pd.notna(df_obs_ext.loc[_q_b, _v_b]):
+                                _r_obs[_q_s] = round(float(df_obs_ext.loc[_q_b, _v_b]), 2)
+                            else:
+                                _r_obs[_q_s] = np.nan
                     _tbl_blk_rows.append(_r_obs)
                     _tbl_blk_rows.append(_r_sim)
                 st.dataframe(pd.DataFrame(_tbl_blk_rows), use_container_width=True, hide_index=True)
