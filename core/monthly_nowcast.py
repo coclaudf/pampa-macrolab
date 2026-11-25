@@ -572,3 +572,178 @@ def disaggregate_tank3s_to_monthly_dynamic(
     out.insert(2, "origen", orig_col)
 
     return out
+
+
+def _chain_yoy_quarterly_series(
+    quarters_all: List[str],
+    yoy_map: Dict[str, float],
+    base_levels: Dict[str, float],
+) -> Dict[str, float]:
+    """
+    Reconstruye una serie de nivel trimestral encadenando exactamente año contra año:
+        I_t = I_{t-4} * (1 + g_t_yoy / 100)
+    respetando los niveles semilla de `base_levels` (ej. los 4 trimestres del año base 2004 = 100).
+    """
+    levels: Dict[str, float] = {str(k): float(v) for k, v in base_levels.items() if np.isfinite(v)}
+    for q in quarters_all:
+        if q in levels:
+            continue
+        p_prev4 = str(pd.Period(q, freq="Q") - 4)
+        g_yoy = yoy_map.get(q, np.nan)
+        if p_prev4 in levels and np.isfinite(g_yoy):
+            levels[q] = levels[p_prev4] * (1.0 + float(g_yoy) / 100.0)
+    return levels
+
+
+def build_level_indices_dataframe(
+    df_monthly_hist: pd.DataFrame,
+    df_hist_quarterly: pd.DataFrame,
+    df_fc_quarterly: pd.DataFrame,
+    cutoff_quarter: str,
+    bridge_meta: Optional[Dict[str, Any]] = None,
+    start_display_quarter: str = "2020Q1",
+) -> pd.DataFrame:
+    """
+    Construye una tabla trimestral de Índices de Nivel preservando las bases originales = 100
+    (sin alterar ninguna serie de tasas):
+      - `tcr_idx`              : ITCRM multilateral (Base dic-2015 = 100, directa).
+      - `salario_real_idx`     : Salario Real (Base promedio 2004 = 100, encadenado YoY exacto).
+      - `emae_idx`             : EMAE desestacionalizado (Base 2004 = 100, encadenado YoY vía puente OLS).
+      - `pib_total_idx`        : PIB Total (Base 2004 = 100, encadenado YoY exacto desde 2005Q1).
+      - `pib_agro_min_idx`     : VAB Agro/Energía/Minería (Base 2004 = 100, encadenado YoY exacto).
+      - `pib_industria_idx`    : VAB Industria Manufacturera (Base 2004 = 100 desde nivel real INDEC + YoY exacto).
+      - `pib_no_transable_idx` : VAB No Transable / Servicios (Base 2004 = 100, encadenado YoY exacto).
+
+    Garantiza que toda variación interanual `(I_t / I_{t-4} - 1) * 100` coincida exactamente
+    con la tasa `% i.a.` histórica y proyectada.
+    """
+    if df_fc_quarterly is None or df_fc_quarterly.empty or df_monthly_hist is None or df_monthly_hist.empty:
+        return pd.DataFrame()
+
+    df_m = df_monthly_hist.sort_values("fecha").copy()
+    if "trimestre" not in df_m.columns:
+        df_m["trimestre"] = pd.to_datetime(df_m["fecha"].astype(str) + "-01").dt.to_period("Q").astype(str)
+
+    # 1) Agregación trimestral histórica completa desde 2004Q1
+    q_m = df_m.groupby("trimestre", sort=True)
+    hist_qs_full = sorted(q_m.groups.keys())
+    cut_q = str(cutoff_quarter)
+    hist_qs = [q for q in hist_qs_full if q <= cut_q]
+    fc_qs = [str(q) for q in df_fc_quarterly.index.tolist() if str(q) > cut_q]
+    all_qs = hist_qs + fc_qs
+
+    # Mapas históricos desde dataset_maestro_ar (prevalece en 2020Q1..cutoff por reconciliación exacta)
+    hq = df_hist_quarterly.copy() if df_hist_quarterly is not None else pd.DataFrame()
+    if not hq.empty and "trimestre" in hq.columns:
+        hq["trimestre"] = hq["trimestre"].astype(str)
+        hq = hq.set_index("trimestre")
+
+    # Helper para armar mapa YoY combinando Base_de_datos (2005..2019), dataset_maestro (2020..cut) y forecast (>cut)
+    def _build_yoy_map(col_name: str, q_agg: str = "last") -> Dict[str, float]:
+        ymap: Dict[str, float] = {}
+        if col_name in df_m.columns:
+            s_m = q_m[col_name].last() if q_agg == "last" else q_m[col_name].mean()
+            for q_k, v in s_m.items():
+                if str(q_k) <= cut_q and pd.notna(v):
+                    ymap[str(q_k)] = float(v)
+        if not hq.empty and col_name in hq.columns:
+            for q_k, v in hq[col_name].items():
+                if str(q_k) <= cut_q and pd.notna(v):
+                    ymap[str(q_k)] = float(v)
+        if col_name in df_fc_quarterly.columns:
+            for q_k, v in df_fc_quarterly[col_name].items():
+                if str(q_k) > cut_q and pd.notna(v):
+                    ymap[str(q_k)] = float(v)
+        return ymap
+
+    # 2) TCR (Base dic-2015 = 100, directa en nivel)
+    tcr_map: Dict[str, float] = {}
+    if "tcr" in df_m.columns:
+        for q_k, v in q_m["tcr"].mean().items():
+            if str(q_k) <= cut_q and pd.notna(v):
+                tcr_map[str(q_k)] = float(v)
+    if not hq.empty and "tcr" in hq.columns:
+        for q_k, v in hq["tcr"].items():
+            if str(q_k) <= cut_q and pd.notna(v):
+                tcr_map[str(q_k)] = float(v)
+    if "tcr" in df_fc_quarterly.columns:
+        for q_k, v in df_fc_quarterly["tcr"].items():
+            if str(q_k) > cut_q and pd.notna(v):
+                tcr_map[str(q_k)] = float(v)
+
+    # 3) EMAE (Base oficial 2004 = 100 en histórico; proyectado vía YoY OLS desde pib_total)
+    emae_base_map: Dict[str, float] = {}
+    if "emae_desestac" in df_m.columns:
+        for q_k, v in q_m["emae_desestac"].mean().items():
+            if str(q_k) <= cut_q and pd.notna(v):
+                emae_base_map[str(q_k)] = float(v)
+    slope_emae = float((bridge_meta or {}).get("emae_bridge_slope", 0.9868))
+    inter_emae = float((bridge_meta or {}).get("emae_bridge_intercept", 0.0323))
+    pib_yoy_map = _build_yoy_map("pib_total")
+    emae_yoy_fc: Dict[str, float] = {}
+    for q_k in all_qs:
+        if q_k not in emae_base_map and q_k in pib_yoy_map:
+            g_p = pib_yoy_map[q_k]
+            emae_yoy_fc[q_k] = (g_p - inter_emae) / slope_emae if abs(slope_emae) > 1e-6 else g_p
+    emae_map = _chain_yoy_quarterly_series(all_qs, emae_yoy_fc, emae_base_map)
+
+    # 4) Salario Real (Base promedio 2004 = 100 desde salario_real_idx histórico + YoY proyectado)
+    sal_base_map: Dict[str, float] = {}
+    if "salario_real_idx" in df_m.columns:
+        s_sal_q = q_m["salario_real_idx"].mean()
+        vals_2004 = [float(s_sal_q[q]) for q in ("2004Q1", "2004Q2", "2004Q3", "2004Q4") if q in s_sal_q.index and pd.notna(s_sal_q[q])]
+        ref_2004_sal = float(np.mean(vals_2004)) if vals_2004 else float(s_sal_q.dropna().iloc[0])
+        for q_k, v in s_sal_q.items():
+            if str(q_k) <= cut_q and pd.notna(v) and ref_2004_sal > 0:
+                sal_base_map[str(q_k)] = (float(v) / ref_2004_sal) * 100.0
+    sal_yoy_map = _build_yoy_map("salario_real", q_agg="mean")
+    sal_map = _chain_yoy_quarterly_series(all_qs, sal_yoy_map, sal_base_map)
+
+    # 5) VAB Industria (Base promedio 2004 = 100 desde nivel real INDEC + encadenado YoY exacto)
+    ind_base_map: Dict[str, float] = {}
+    if "pib_industria" in df_m.columns:
+        s_ind_raw = q_m["pib_industria"].last()
+        med_ind = float(np.nanmedian(np.abs(s_ind_raw.to_numpy(dtype=float)))) if s_ind_raw.notna().any() else 0.0
+        if med_ind > 200.0:
+            vals_04_i = [float(s_ind_raw[q]) for q in ("2004Q1", "2004Q2", "2004Q3", "2004Q4") if q in s_ind_raw.index and pd.notna(s_ind_raw[q])]
+            ref_04_i = float(np.mean(vals_04_i)) if vals_04_i else float(s_ind_raw.dropna().iloc[0])
+            for q_k, v in s_ind_raw.items():
+                if str(q_k) <= cut_q and pd.notna(v) and ref_04_i > 0:
+                    ind_base_map[str(q_k)] = (float(v) / ref_04_i) * 100.0
+    if not ind_base_map:
+        ind_base_map = {q: 100.0 for q in ("2004Q1", "2004Q2", "2004Q3", "2004Q4")}
+    ind_yoy_map = _build_yoy_map("pib_industria")
+    # En ind_yoy_map, si Base_de_datos tenía niveles (>200), eliminarlos para que solo entren YoY en encadenamiento
+    ind_yoy_clean = {q_k: v for q_k, v in ind_yoy_map.items() if abs(v) <= 200.0}
+    ind_map = _chain_yoy_quarterly_series(all_qs, ind_yoy_clean, ind_base_map)
+
+    # 6) PIB Total, VAB Agro/Minería y VAB No Transable (Base 2004 = 100, encadenado YoY exacto desde 2005Q1)
+    base_2004_pib = {
+        q: float(emae_base_map.get(q, 100.0)) for q in ("2004Q1", "2004Q2", "2004Q3", "2004Q4")
+    }
+    mean_04_p = float(np.mean(list(base_2004_pib.values())))
+    if mean_04_p > 0:
+        base_2004_pib = {q: v * 100.0 / mean_04_p for q, v in base_2004_pib.items()}
+    base_2004_flat = {q: 100.0 for q in ("2004Q1", "2004Q2", "2004Q3", "2004Q4")}
+
+    pib_map = _chain_yoy_quarterly_series(all_qs, pib_yoy_map, base_2004_pib)
+    agro_map = _chain_yoy_quarterly_series(all_qs, _build_yoy_map("pib_agro_min"), base_2004_flat)
+    nt_map = _chain_yoy_quarterly_series(all_qs, _build_yoy_map("pib_no_transable"), base_2004_flat)
+
+    # Armar DataFrame final desde start_display_quarter
+    disp_qs = [q for q in all_qs if q >= str(start_display_quarter)]
+    rows = []
+    for q in disp_qs:
+        rows.append({
+            "trimestre": q,
+            "origen": "Observado" if q <= cut_q else "Proyectado",
+            "tcr_idx": round(tcr_map.get(q, np.nan), 2),
+            "salario_real_idx": round(sal_map.get(q, np.nan), 2),
+            "emae_idx": round(emae_map.get(q, np.nan), 2),
+            "pib_total_idx": round(pib_map.get(q, np.nan), 2),
+            "pib_agro_min_idx": round(agro_map.get(q, np.nan), 2),
+            "pib_industria_idx": round(ind_map.get(q, np.nan), 2),
+            "pib_no_transable_idx": round(nt_map.get(q, np.nan), 2),
+        })
+    return pd.DataFrame(rows)
+

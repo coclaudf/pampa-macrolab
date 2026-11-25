@@ -4205,8 +4205,26 @@ with tabs[3]:
                             sheet_name="Nowcast_Cierre_Q",
                             index=False,
                         )
+
+                    if _xl_m_code is not None:
+                        from core.monthly_nowcast import build_level_indices_dataframe
+
+                        _df_idx_xl = build_level_indices_dataframe(
+                            df_monthly_hist=_df_m_xl,
+                            df_hist_quarterly=st.session_state["df_hist"],
+                            df_fc_quarterly=ext_paths_oos[_xl_m_code],
+                            cutoff_quarter=clean_cut,
+                            bridge_meta=_meta_m_xl,
+                            start_display_quarter="2020Q1",
+                        )
+                        if not _df_idx_xl.empty:
+                            _df_idx_xl.to_excel(
+                                _xl_writer,
+                                sheet_name="Indices_Nivel_Base100",
+                                index=False,
+                            )
             st.download_button(
-                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Componentes + Kalman + Mensual Dinámico) (.xlsx)",
+                label="📥 Descargar Excel Completo del Laboratorio (20 Variables + Componentes + Kalman + Mensual + Índices Base 100) (.xlsx)",
                 data=_xl_buf.getvalue(),
                 file_name=f"laboratorio_oos_{'_'.join(active_codes)}_{clean_cut}_H{sel_horizon}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -4822,6 +4840,127 @@ with tabs[3]:
             mime="text/csv",
             key="oos_dl_btn",
         )
+
+        with st.expander(
+            "📈 Índices de Nivel (Base Original = 100): TCR, Salario Real, EMAE, PIB y VAB Sectoriales",
+            expanded=False,
+        ):
+            st.caption(
+                "Reconstrucción en niveles preservando las bases originales (`Base 2004 = 100` para EMAE, Salario Real, "
+                "PIB Total y los 3 VAB; `Base dic-2015 = 100` para TCR ITCRM). Cada variación interanual `% i.a.` se encadena "
+                "exactamente año contra año (`I_t = I_{t-4} * (1 + g_t/100)`), sin alterar ninguna tasa del modelo."
+            )
+            _df_m_idx_ui = st.session_state.get("df_monthly")
+            _meta_idx_ui = st.session_state.get("monthly_meta", {})
+            _idx_src_codes = [c for c in active_codes if c in ext_paths_oos]
+            if _df_m_idx_ui is not None and not _df_m_idx_ui.empty and _idx_src_codes:
+                from core.monthly_nowcast import build_level_indices_dataframe
+
+                _ic1, _ic2 = st.columns([1.2, 1.0])
+                with _ic1:
+                    _def_idx_i = _idx_src_codes.index("TANK_3S") if "TANK_3S" in _idx_src_codes else 0
+                    _sel_idx_school = st.selectbox(
+                        "Escuela a visualizar en Índices de Nivel:",
+                        options=_idx_src_codes,
+                        index=_def_idx_i,
+                        key="oos_idx_school_sel",
+                    )
+                with _ic2:
+                    _idx_start_q = st.selectbox(
+                        "Mostrar historia desde:",
+                        options=["2020Q1", "2022Q1", "2024Q1"],
+                        index=2,
+                        key="oos_idx_start_q",
+                    )
+
+                _df_idx_ui = build_level_indices_dataframe(
+                    df_monthly_hist=_df_m_idx_ui,
+                    df_hist_quarterly=st.session_state["df_hist"],
+                    df_fc_quarterly=ext_paths_oos[_sel_idx_school],
+                    cutoff_quarter=clean_cut,
+                    bridge_meta=_meta_idx_ui,
+                    start_display_quarter=_idx_start_q,
+                )
+                _df_idx_base_ui = (
+                    build_level_indices_dataframe(
+                        df_monthly_hist=_df_m_idx_ui,
+                        df_hist_quarterly=st.session_state["df_hist"],
+                        df_fc_quarterly=ext_paths_base[_sel_idx_school],
+                        cutoff_quarter=clean_cut,
+                        bridge_meta=_meta_idx_ui,
+                        start_display_quarter=_idx_start_q,
+                    )
+                    if ext_paths_base and _sel_idx_school in ext_paths_base
+                    else pd.DataFrame()
+                )
+
+                if not _df_idx_ui.empty:
+                    _g_idx1, _g_idx2 = st.columns(2)
+                    with _g_idx1:
+                        _fig_rel = go.Figure()
+                        _fig_rel.add_trace(go.Scatter(
+                            x=_df_idx_ui["trimestre"], y=_df_idx_ui["tcr_idx"],
+                            mode="lines+markers", name="TCR (Base dic-15=100)",
+                            line=dict(color="#2563eb", width=2.4),
+                        ))
+                        _fig_rel.add_trace(go.Scatter(
+                            x=_df_idx_ui["trimestre"], y=_df_idx_ui["salario_real_idx"],
+                            mode="lines+markers", name="Salario Real (Base 2004=100)",
+                            line=dict(color="#16a34a", width=2.4),
+                        ))
+                        if not _df_idx_base_ui.empty:
+                            _sub_b_rel = _df_idx_base_ui[_df_idx_base_ui["origen"] == "Proyectado"]
+                            _fig_rel.add_trace(go.Scatter(
+                                x=_sub_b_rel["trimestre"], y=_sub_b_rel["tcr_idx"],
+                                mode="lines", name="TCR Baseline",
+                                line=dict(color="#93c5fd", width=1.6, dash="dot"),
+                            ))
+                            _fig_rel.add_trace(go.Scatter(
+                                x=_sub_b_rel["trimestre"], y=_sub_b_rel["salario_real_idx"],
+                                mode="lines", name="Salario Real Baseline",
+                                line=dict(color="#86efac", width=1.6, dash="dot"),
+                            ))
+                        _fig_rel.add_vline(x=clean_cut, line_dash="dash", line_color="#64748b")
+                        _fig_rel.update_layout(
+                            title="Precios Relativos e Ingresos (Índices Base 100)",
+                            height=330, margin=dict(l=20, r=15, t=40, b=20),
+                            legend=dict(orientation="h", y=-0.22),
+                        )
+                        st.plotly_chart(_fig_rel, use_container_width=True)
+
+                    with _g_idx2:
+                        _fig_act = go.Figure()
+                        _act_specs = [
+                            ("pib_total_idx", "PIB Total (2004=100)", "#0f172a", 2.6),
+                            ("emae_idx", "EMAE (2004=100)", "#64748b", 1.8),
+                            ("pib_agro_min_idx", "VAB Agro/Min (2004=100)", "#16a34a", 2.0),
+                            ("pib_industria_idx", "VAB Industria (2004=100)", "#dc2626", 2.0),
+                            ("pib_no_transable_idx", "VAB No Transable (2004=100)", "#7c3aed", 2.0),
+                        ]
+                        for _c_a, _lbl_a, _col_a, _w_a in _act_specs:
+                            _fig_act.add_trace(go.Scatter(
+                                x=_df_idx_ui["trimestre"], y=_df_idx_ui[_c_a],
+                                mode="lines+markers", name=_lbl_a,
+                                line=dict(color=_col_a, width=_w_a),
+                            ))
+                        _fig_act.add_vline(x=clean_cut, line_dash="dash", line_color="#64748b")
+                        _fig_act.update_layout(
+                            title="Actividad Real y VAB Sectoriales (Base 2004 = 100)",
+                            height=330, margin=dict(l=20, r=15, t=40, b=20),
+                            legend=dict(orientation="h", y=-0.22),
+                        )
+                        st.plotly_chart(_fig_act, use_container_width=True)
+
+                    st.dataframe(_df_idx_ui, use_container_width=True, hide_index=True)
+                    st.download_button(
+                        label=f"📥 Descargar Índices de Nivel Base 100 — {_sel_idx_school} (CSV)",
+                        data=_df_idx_ui.to_csv(index=False).encode("utf-8"),
+                        file_name=f"indices_base100_{_sel_idx_school}_{clean_cut}.csv",
+                        mime="text/csv",
+                        key="oos_idx_dl_btn",
+                    )
+            else:
+                st.info("No se encontró el histórico mensual (`Base_de_datos.csv`) o proyecciones activas.")
 
         with st.expander(
             "📅 Complemento Mensual: Nowcasting de Coyuntura (Borde Dentado) y Desagregación Dinámica",

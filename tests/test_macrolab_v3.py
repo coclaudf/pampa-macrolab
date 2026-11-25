@@ -1794,6 +1794,31 @@ class TestPampaMacroLabV3(unittest.TestCase):
             ipc_ann = (np.prod(1.0 + sub["ipc_m"].to_numpy(dtype=float) / 100.0) ** 4 - 1.0) * 100.0
             self.assertAlmostEqual(ipc_ann, float(df_q.loc[q_chk, "ipc_total"]), delta=0.05)
 
+        from core.monthly_nowcast import build_level_indices_dataframe
+
+        df_idx = build_level_indices_dataframe(
+            df_monthly_hist=df_m,
+            df_hist_quarterly=self.df_master,
+            df_fc_quarterly=df_q,
+            cutoff_quarter="2026Q3",
+            bridge_meta=meta,
+            start_display_quarter="2024Q1",
+        )
+        self.assertFalse(df_idx.empty)
+        idx_by_q = df_idx.set_index("trimestre")
+        for q_chk in ("2026Q4", "2027Q1", "2027Q2", "2027Q3", "2027Q4"):
+            q_prev = str(pd.Period(q_chk, freq="Q") - 4)
+            self.assertAlmostEqual(float(idx_by_q.loc[q_chk, "tcr_idx"]), float(df_q.loc[q_chk, "tcr"]), delta=0.05)
+            for col_yoy, col_idx in (
+                ("pib_total", "pib_total_idx"),
+                ("pib_agro_min", "pib_agro_min_idx"),
+                ("pib_industria", "pib_industria_idx"),
+                ("pib_no_transable", "pib_no_transable_idx"),
+                ("salario_real", "salario_real_idx"),
+            ):
+                yoy_rec = (float(idx_by_q.loc[q_chk, col_idx]) / float(idx_by_q.loc[q_prev, col_idx]) - 1.0) * 100.0
+                self.assertAlmostEqual(yoy_rec, float(df_q.loc[q_chk, col_yoy]), delta=0.05)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
