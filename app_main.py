@@ -6253,7 +6253,33 @@ with tabs[6]:
         )
     kf_bundle = comp_forecast["schools"][kf_school_code]
     kf_model: BaseDSGEModel = kf_bundle["model"]
+    _kf_hist_scope = st.radio(
+        "🗂️ Cobertura Histórica del Filtro de Kalman:",
+        options=[
+            "Muestra Maestro (2020Q1–actual)",
+            "Extendida (2016Q1–actual · incluye 2018–2019)",
+            "Histórica Completa (2005Q1–actual)",
+        ],
+        index=0,
+        horizontal=True,
+        key="kf_tab7_hist_scope",
+    )
     _df_kf_full_tab7 = st.session_state["df_hist"].reset_index(drop=True)
+    if _kf_hist_scope != "Muestra Maestro (2020Q1–actual)":
+        _df_m_k7 = st.session_state.get("df_monthly")
+        if _df_m_k7 is not None and not _df_m_k7.empty:
+            try:
+                _s_q_k7 = "2016Q1" if "2016Q1" in _kf_hist_scope else "2005Q1"
+                _df_q_ext7, _, _ = aggregate_monthly_to_quarterly(
+                    _df_m_k7,
+                    meta=st.session_state.get("monthly_meta", {}),
+                    start_quarter=_s_q_k7,
+                )
+                # Combinar historia pre-2020 con dataset_maestro_ar (2020Q1+) para preservar reconciliación exacta
+                _pre_2020 = _df_q_ext7[_df_q_ext7["trimestre"].astype(str) < "2020Q1"].copy()
+                _df_kf_full_tab7 = pd.concat([_pre_2020, _df_kf_full_tab7], ignore_index=True)
+            except Exception:
+                pass
     _kf_p_tab7 = st.session_state["school_params"].get(kf_model.code, st.session_state["params"])
     _kf_sol_tab7 = kf_model.solve(_kf_p_tab7)
     if _kf_sol_tab7.get("solved", False) and len(_df_kf_full_tab7) >= 2:
