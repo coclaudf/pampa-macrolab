@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PAMPA-MacroLab — Escenarios Pesimistas 2027 (TANK-3S · FAE ON)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .tab-btn { transition: all 0.15s ease; }
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .chart-card svg { display: block; width: 100%; height: auto; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- Header & Scenario Switcher -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 md:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2 text-xs uppercase tracking-wider text-[var(--muted-foreground)] font-semibold">
+          <span>PAMPA-MacroLab · TANK-3S</span>
+          <span>•</span>
+          <span>Régimen Sin Cepo (FAE ON)</span>
+          <span>•</span>
+          <span>Corte 2026Q3</span>
+        </div>
+        <h1 class="text-xl md:text-2xl font-bold mt-1">Escenarios Pesimistas 2027 — Pack Gráfico para Stream</h1>
+        <p id="header-subtitle" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-s4b" class="tab-btn active px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] cursor-pointer">
+          4B · Pesimista con Anclas
+        </button>
+        <button id="btn-s5" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer">
+          5 · Desanclado 2018–19
+        </button>
+        <button id="btn-cmp" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer">
+          ⚖️ Comparativa 4B vs 5
+        </button>
+      </div>
+    </header>
+
+    <!-- KPI Cards -->
+    <section id="kpi-section" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"></section>
+
+    <!-- Charts Grid (Clean for Stream Cropping / PNG Download) -->
+    <section id="charts-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Chart 1: IPC -->
+      <div class="chart-card bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col">
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <h2 class="text-sm font-bold">1. Inflación Mensual Consistente y Acumulado Anual</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Observado Ene–Sep 2026 vs. Proyectado Oct 2026–Dic 2027 (% mensual)</p>
+          </div>
+          <button onclick="downloadChartPNG('svg-ipc', 'grafico_1_ipc')" class="px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 cursor-pointer shrink-0">
+            📷 PNG
+          </button>
+        </div>
+        <div id="wrap-ipc" class="w-full"></div>
+      </div>
+
+      <!-- Chart 2: PIB + VAB NT + VAB Ind -->
+      <div class="chart-card bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col">
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <h2 class="text-sm font-bold">2. Actividad Económica: PIB (Barras) y VAB Sectorial (Líneas)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Índices trimestrales Base 2004 = 100 · Etiquetas: variación interanual (% i.a.)</p>
+          </div>
+          <button onclick="downloadChartPNG('svg-act', 'grafico_2_actividad')" class="px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 cursor-pointer shrink-0">
+            📷 PNG
+          </button>
+        </div>
+        <div id="wrap-act" class="w-full"></div>
+      </div>
+
+      <!-- Chart 3: RIN Stock + QoQ -->
+      <div class="chart-card bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col">
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <h2 class="text-sm font-bold">3. Reservas Internacionales Netas (RIN): Stock y Variación QoQ</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Barras: Stock RIN cierre trimestre (USD bn) · Línea: Δ vs. trimestre anterior (USD bn)</p>
+          </div>
+          <button onclick="downloadChartPNG('svg-rin', 'grafico_3_rin')" class="px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 cursor-pointer shrink-0">
+            📷 PNG
+          </button>
+        </div>
+        <div id="wrap-rin" class="w-full"></div>
+      </div>
+
+      <!-- Chart 4: Salario Real & TCR Real -->
+      <div class="chart-card bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col">
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <h2 class="text-sm font-bold">4. Salario Real vs. Tipo de Cambio Real Multilateral (ITCRM)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Índices trimestrales: Salario Real (Base 2004=100) y TCR Real (Base dic-2015=100)</p>
+          </div>
+          <button onclick="downloadChartPNG('svg-wtcr', 'grafico_4_salario_tcr')" class="px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 cursor-pointer shrink-0">
+            📷 PNG
+          </button>
+        </div>
+        <div id="wrap-wtcr" class="w-full"></div>
+      </div>
+    </section>
+
+    <!-- Comparison Panel (only visible in Comparativa mode) -->
+    <section id="compare-section" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold">⚖️ Tabla Comparativa Directa — Escenario 4B vs. Escenario 5 (2027)</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Mismos shocks externos/electorales de origen; la diferencia central es el anclaje vs. desanclaje nominal tipo 2018–2019</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)] text-left">
+              <th class="py-2 pr-3 font-semibold">Indicador Clave</th>
+              <th class="py-2 px-3 font-semibold text-right">4B · Pesimista con Anclas</th>
+              <th class="py-2 px-3 font-semibold text-right">5 · Desanclado 2018–19</th>
+              <th class="py-2 pl-3 font-semibold text-right">Brecha (5 vs 4B)</th>
+            </tr>
+          </thead>
+          <tbody id="compare-tbody" class="divide-y divide-[var(--border)] font-mono tabular-nums"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Host Notes: Economic Narrative + Explicit Assumptions & Shocks -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-5">
+      <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Notas del Conductor (No recortar para aire)</span>
+          <h2 id="notes-title" class="text-base font-bold mt-0.5">Dinámica Macroeconómica y Supuestos del Escenario</h2>
+        </div>
+        <span class="text-xs px-2.5 py-1 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">
+          TANK-3S · FAE ON · alpha_q=-0.05 · eta_ind_q=0.22
+        </span>
+      </div>
+
+      <div id="narrative-box" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed"></div>
+
+      <div class="space-y-2">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Shocks Condicionales y Sendero de Anclas Cargados (2026Q4–2027Q4)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)] text-right">
+                <th class="py-2 pr-3 text-left font-semibold">Trimestre</th>
+                <th class="py-2 px-2 font-semibold">Dólar Oficial (`eps_e` % trim.)</th>
+                <th class="py-2 px-2 font-semibold">Paritarias (`eps_w` % trim.)</th>
+                <th class="py-2 px-2 font-semibold">Tasa BADLAR (`eps_i` % TNA)</th>
+                <th class="py-2 px-2 font-semibold">EMBI (`eps_embi` pb)</th>
+                <th class="py-2 px-2 font-semibold">Brecha CCL (`eps_b` %)</th>
+                <th class="py-2 px-2 font-semibold">TdI (`eps_tot` índ.)</th>
+                <th class="py-2 px-2 font-semibold">Regulados (`eps_reg` % i.a.)</th>
+                <th class="py-2 pl-2 font-semibold">Ancla `pi_meta` (%)</th>
+              </tr>
+            </thead>
+            <tbody id="shocks-tbody" class="divide-y divide-[var(--border)] font-mono tabular-nums text-right"></tbody>
+          </table>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] pt-1">
+          <strong>Nota técnica de consistencia:</strong> En ambos escenarios <strong>no se cargó ningún shock manual en <code>eps_res</code></strong>. El drenaje de reservas es 100% endógeno al bloque FAE SPNF sin cepo (<code>eta_fae_embi = 0.80</code> USD bn/trim por +100 pb de EMBI, <code>eta_fae_q = 0.11</code> asimétrico cuando hay atraso cambiario <code>q_gap &lt; 0</code>, y <code>eta_fae_r = 0.035</code> por tasa real). La inflación mensual surge de <code>disaggregate_quarterly_forecasts_to_monthly</code> y compone exactamente el acumulado anual.
+        </p>
+      </div>
+    </section>
+
+  </div>
+
+<script>
+const DATA = {
+  s4b: {
+    id: "s4b",
+    name: "Escenario 4B — Pesimista con Anclas",
+    shortName: "4B · Pesimista con Anclas",
+    subtitle: "Tensión electoral con suba de EMBI a 1.550 pb y brecha al 26%, pero con anclas nominales parcialmente contenidas (inflación ~29% anual, recesión moderada -1,4% y drenaje de RIN hasta -3,5 bn).",
+    cards: {
+      ipc_2026_acum: 31.0, ipc_2027_acum: 29.2, ipc_27_vs_26_pp: -1.8, ipc_m_avg_27: 2.16, ipc_m_max_27: 2.60,
+      pib_var_27: -1.38, pib_27q4_yoy: -3.38,
+      nt_var_27: -2.83, nt_27q4_yoy: -4.95,
+      ind_var_27: -2.63, ind_27q4_yoy: -3.49,
+      rin_26q4: 6.63, rin_27q4: -3.46, rin_diff_27: -10.09, res_flow_27: -32.14,
+      sal_var_27: -4.20, sal_q4_var: -7.62, sal_26q4_idx: 112.6, sal_27q4_idx: 104.0,
+      tcr_26q4: 102.7, tcr_27q4: 122.5, tcr_var_27: 10.39, tcr_q4_var: 19.28
+    },
+    narrative: [
+      {
+        title: "1. Gatillo financiero y fuga endógena (FAE)",
+        text: "El ruido electoral lleva el riesgo país de 870 a 1.550 pb y la brecha CCL al 26% en 2027Q3. Sin cepo, el atesoramiento privado (FAE) drena USD 32,1 bn de presión cambiaria en el año y empuja el stock de RIN netas a terreno negativo exactamente en 2027Q3 (-1,4 bn) cerrando el año en -3,5 bn."
+      },
+      {
+        title: "2. Corrección cambiaria con traspaso acotado",
+        text: "El dólar oficial acelera el deslizamiento (9% a 13,5% trimestral) y logra recomponer el TCR real casi +19% punta a punta (de 102,7 a 122,5). Como las anclas nominales no se rompen por completo, la inflación mensual sube de 1,9% a 2,6% y cierra 2027 en 29,2% acumulado (ritmo de 34,1% en Q4)."
+      },
+      {
+        title: "3. Recesión moderada y caída del mercado interno",
+        text: "La suba defensiva de tasas (BADLAR hasta 44% TNA) y la erosión salarial (-4,2% promedio anual; -7,6% en Q4) contraen el PIB -1,38% en 2027 (-3,38% i.a. en Q4), con golpe más marcado en No Transables (-2,83%) e Industria (-2,63%)."
+      },
+      {
+        title: "4. Clave para contar al aire",
+        text: "Es el escenario de 'estrés administrable': duele en actividad y reservas (cruzan a negativo antes de la elección), pero evita una espiral inflacionaria porque las expectativas nominales acompañan con rezago y la tasa real defiende parcialmente el peso."
+      }
+    ],
+    shocks: [
+      { q: "2026Q4", e: 4.87, w: 5.50, i: 28.0, embi: 870, b: 10.5, tot: 142, reg: 14.1, pi_meta: 26.5 },
+      { q: "2027Q1", e: 9.40, w: 4.20, i: 34.0, embi: 1100, b: 15.0, tot: 138, reg: 15.0, pi_meta: 28.5 },
+      { q: "2027Q2", e: 10.62, w: 4.50, i: 39.0, embi: 1300, b: 20.0, tot: 134, reg: 10.0, pi_meta: 31.0 },
+      { q: "2027Q3", e: 13.54, w: 4.80, i: 44.0, embi: 1550, b: 26.0, tot: 132, reg: 6.0, pi_meta: 34.0 },
+      { q: "2027Q4", e: 9.52, w: 4.60, i: 40.0, embi: 1350, b: 19.0, tot: 133, reg: 30.0, pi_meta: 33.0 }
+    ],
+    quarterly: [
+      { q: "2025Q4", fc: false, pib_idx: 156.64, pib_yoy: 2.2, nt_idx: 154.03, nt_yoy: 1.9, ind_idx: 122.62, ind_yoy: 0.7, rin: -0.64, qoq: -1.33, sal: 114.31, tcr: 116.69 },
+      { q: "2026Q1", fc: false, pib_idx: 154.63, pib_yoy: 2.4, nt_idx: 153.49, nt_yoy: 1.7, ind_idx: 108.25, ind_yoy: 1.2, rin: 2.80, qoq: 3.44, sal: 111.80, tcr: 108.75 },
+      { q: "2026Q2", fc: false, pib_idx: 149.45, pib_yoy: 2.0, nt_idx: 146.39, nt_yoy: 1.3, ind_idx: 116.28, ind_yoy: 0.8, rin: 4.87, qoq: 2.07, sal: 112.45, tcr: 102.34 },
+      { q: "2026Q3", fc: false, pib_idx: 153.41, pib_yoy: -1.6, nt_idx: 150.89, nt_yoy: -2.0, ind_idx: 119.43, ind_yoy: -2.5, rin: 7.78, qoq: 2.91, sal: 112.72, tcr: 102.96 },
+      { q: "2026Q4", fc: true,  pib_idx: 156.63, pib_yoy: 0.0, nt_idx: 150.78, nt_yoy: -2.1, ind_idx: 119.90, ind_yoy: -2.2, rin: 6.63, qoq: -1.15, sal: 112.58, tcr: 102.67 },
+      { q: "2027Q1", fc: true,  pib_idx: 155.15, pib_yoy: 0.3, nt_idx: 151.50, nt_yoy: -1.3, ind_idx: 106.44, ind_yoy: -1.7, rin: 4.50, qoq: -2.13, sal: 110.75, tcr: 106.52 },
+      { q: "2027Q2", fc: true,  pib_idx: 148.71, pib_yoy: -0.5, nt_idx: 143.70, nt_yoy: -1.8, ind_idx: 113.72, ind_yoy: -2.2, rin: 1.76, qoq: -2.74, sal: 108.94, tcr: 111.56 },
+      { q: "2027Q3", fc: true,  pib_idx: 150.47, pib_yoy: -1.9, nt_idx: 146.03, nt_yoy: -3.2, ind_idx: 115.78, ind_yoy: -3.1, rin: -1.40, qoq: -3.16, sal: 107.00, tcr: 119.48 },
+      { q: "2027Q4", fc: true,  pib_idx: 151.33, pib_yoy: -3.4, nt_idx: 143.31, nt_yoy: -5.0, ind_idx: 115.71, ind_yoy: -3.5, rin: -3.46, qoq: -2.06, sal: 104.00, tcr: 122.46 }
+    ],
+    monthly_ipc: [
+      { m: "26-01", v: 2.21, fc: false }, { m: "26-02", v: 2.40, fc: false }, { m: "26-03", v: 3.73, fc: false },
+      { m: "26-04", v: 2.78, fc: false }, { m: "26-05", v: 2.34, fc: false }, { m: "26-06", v: 1.89, fc: false },
+      { m: "26-07", v: 1.90, fc: false }, { m: "26-08", v: 1.90, fc: false }, { m: "26-09", v: 1.85, fc: false },
+      { m: "26-10", v: 1.84, fc: true  }, { m: "26-11", v: 1.86, fc: true  }, { m: "26-12", v: 1.88, fc: true  },
+      { m: "27-01", v: 1.90, fc: true  }, { m: "27-02", v: 1.94, fc: true  }, { m: "27-03", v: 1.97, fc: true  },
+      { m: "27-04", v: 2.00, fc: true  }, { m: "27-05", v: 2.03, fc: true  }, { m: "27-06", v: 2.08, fc: true  },
+      { m: "27-07", v: 2.12, fc: true  }, { m: "27-08", v: 2.18, fc: true  }, { m: "27-09", v: 2.26, fc: true  },
+      { m: "27-10", v: 2.36, fc: true  }, { m: "27-11", v: 2.47, fc: true  }, { m: "27-12", v: 2.60, fc: true  }
+    ]
+  },
+  s5: {
+    id: "s5",
+    name: "Escenario 5 — Pesimista Desanclado (Análogo 2018–19)",
+    shortName: "5 · Desanclado 2018–19",
+    subtitle: "Quiebre de expectativas nominales tipo 2018–2019: el salto cambiario se traslada rápido a precios (inflación 48,7% anual, casi 4% mensual al cierre), licúa el salario real (-11,9%) y profundiza la recesión (-2,35%).",
+    cards: {
+      ipc_2026_acum: 33.2, ipc_2027_acum: 48.7, ipc_27_vs_26_pp: 15.5, ipc_m_avg_27: 3.36, ipc_m_max_27: 3.94,
+      pib_var_27: -2.35, pib_27q4_yoy: -4.66,
+      nt_var_27: -4.38, nt_27q4_yoy: -7.43,
+      ind_var_27: -2.67, ind_27q4_yoy: -3.05,
+      rin_26q4: 6.49, rin_27q4: -3.20, rin_diff_27: -9.69, res_flow_27: -31.76,
+      sal_var_27: -11.87, sal_q4_var: -17.73, sal_26q4_idx: 110.1, sal_27q4_idx: 90.6,
+      tcr_26q4: 100.9, tcr_27q4: 120.9, tcr_var_27: 10.32, tcr_q4_var: 19.82
+    },
+    narrative: [
+      {
+        title: "1. Desanclaje nominal tipo 2018–2019",
+        text: "Ante el mismo estrés electoral (EMBI 1.550 pb, brecha 26%), las expectativas se desanclan hacia un régimen de ~50% anual. El dólar salta entre 12,5% y 18,5% trimestral para sostener el TCR en ~121, pero el pass-through acelera el IPC mensual de 2,84% en enero a 3,94% en diciembre (48,7% acumulado en 2027, +15,5 pp vs 2026)."
+      },
+      {
+        title: "2. Tijera salarial brutal (efecto Díaz-Alejandro)",
+        text: "Con paritarias corriendo de atrás (4,8%–5,5% trimestral frente a precios al 3,4%/mes), el salario real se desploma -11,9% promedio en 2027 y -17,7% punta a punta Q4 vs Q4 (índice cae de 110,1 a 90,6). Esa licuación golpea directo al consumo masivo."
+      },
+      {
+        title: "3. Recesión más profunda en Servicios / No Transables",
+        text: "El PIB cae -2,35% en 2027 (-4,66% i.a. en Q4), liderado por el desplome de No Transables (-4,38% anual; -7,43% en Q4). La industria cae -2,67% anual, parcialmente amortiguada en el margen por el TCR en 121."
+      },
+      {
+        title: "4. Clave para contar al aire",
+        text: "Muestra el costo real de perder el ancla de expectativas: con un drenaje de RIN casi idéntico al 4B (-31,8 bn de flujo, RIN cerrando en -3,2 bn), el desanclaje suma +19,5 pp extra de inflación, triplica la pérdida salarial (-11,9% vs -4,2%) y casi duplica la recesión."
+      }
+    ],
+    shocks: [
+      { q: "2026Q4", e: 5.50, w: 5.50, i: 28.0, embi: 870, b: 10.5, tot: 142, reg: 14.1, pi_meta: 38.4 },
+      { q: "2027Q1", e: 12.50, w: 4.80, i: 34.0, embi: 1100, b: 15.0, tot: 138, reg: 15.0, pi_meta: 42.9 },
+      { q: "2027Q2", e: 16.00, w: 5.20, i: 39.0, embi: 1300, b: 20.0, tot: 134, reg: 10.0, pi_meta: 46.1 },
+      { q: "2027Q3", e: 18.50, w: 5.50, i: 44.0, embi: 1550, b: 26.0, tot: 132, reg: 6.0, pi_meta: 48.4 },
+      { q: "2027Q4", e: 12.00, w: 5.20, i: 40.0, embi: 1350, b: 19.0, tot: 133, reg: 30.0, pi_meta: 50.0 }
+    ],
+    quarterly: [
+      { q: "2025Q4", fc: false, pib_idx: 156.64, pib_yoy: 2.2, nt_idx: 154.03, nt_yoy: 1.9, ind_idx: 122.62, ind_yoy: 0.7, rin: -0.64, qoq: -1.33, sal: 114.31, tcr: 116.69 },
+      { q: "2026Q1", fc: false, pib_idx: 154.63, pib_yoy: 2.4, nt_idx: 153.49, nt_yoy: 1.7, ind_idx: 108.25, ind_yoy: 1.2, rin: 2.80, qoq: 3.44, sal: 111.80, tcr: 108.75 },
+      { q: "2026Q2", fc: false, pib_idx: 149.45, pib_yoy: 2.0, nt_idx: 146.39, nt_yoy: 1.3, ind_idx: 116.28, ind_yoy: 0.8, rin: 4.87, qoq: 2.07, sal: 112.45, tcr: 102.34 },
+      { q: "2026Q3", fc: false, pib_idx: 153.41, pib_yoy: -1.6, nt_idx: 150.89, nt_yoy: -2.0, ind_idx: 119.43, ind_yoy: -2.5, rin: 7.78, qoq: 2.91, sal: 112.72, tcr: 102.96 },
+      { q: "2026Q4", fc: true,  pib_idx: 157.19, pib_yoy: 0.3, nt_idx: 151.49, nt_yoy: -1.7, ind_idx: 120.38, ind_yoy: -1.8, rin: 6.49, qoq: -1.29, sal: 110.14, tcr: 100.92 },
+      { q: "2027Q1", fc: true,  pib_idx: 155.04, pib_yoy: 0.3, nt_idx: 151.44, nt_yoy: -1.3, ind_idx: 106.59, ind_yoy: -1.5, rin: 4.08, qoq: -2.41, sal: 105.81, tcr: 104.92 },
+      { q: "2027Q2", fc: true,  pib_idx: 147.49, pib_yoy: -1.3, nt_idx: 142.06, nt_yoy: -3.0, ind_idx: 113.52, ind_yoy: -2.4, rin: 1.31, qoq: -2.76, sal: 101.22, tcr: 111.72 },
+      { q: "2027Q3", fc: true,  pib_idx: 147.85, pib_yoy: -3.6, nt_idx: 142.16, nt_yoy: -5.8, ind_idx: 115.14, ind_yoy: -3.6, rin: -1.61, qoq: -2.93, sal: 96.38, tcr: 120.26 },
+      { q: "2027Q4", fc: true,  pib_idx: 149.86, pib_yoy: -4.7, nt_idx: 140.23, nt_yoy: -7.4, ind_idx: 116.71, ind_yoy: -3.1, rin: -3.20, qoq: -1.59, sal: 90.61, tcr: 120.89 }
+    ],
+    monthly_ipc: [
+      { m: "26-01", v: 2.21, fc: false }, { m: "26-02", v: 2.40, fc: false }, { m: "26-03", v: 3.73, fc: false },
+      { m: "26-04", v: 2.78, fc: false }, { m: "26-05", v: 2.34, fc: false }, { m: "26-06", v: 1.89, fc: false },
+      { m: "26-07", v: 1.90, fc: false }, { m: "26-08", v: 1.90, fc: false }, { m: "26-09", v: 1.85, fc: false },
+      { m: "26-10", v: 2.22, fc: true  }, { m: "26-11", v: 2.48, fc: true  }, { m: "26-12", v: 2.70, fc: true  },
+      { m: "27-01", v: 2.84, fc: true  }, { m: "27-02", v: 2.94, fc: true  }, { m: "27-03", v: 3.04, fc: true  },
+      { m: "27-04", v: 3.13, fc: true  }, { m: "27-05", v: 3.22, fc: true  }, { m: "27-06", v: 3.30, fc: true  },
+      { m: "27-07", v: 3.38, fc: true  }, { m: "27-08", v: 3.47, fc: true  }, { m: "27-09", v: 3.58, fc: true  },
+      { m: "27-10", v: 3.69, fc: true  }, { m: "27-11", v: 3.81, fc: true  }, { m: "27-12", v: 3.94, fc: true  }
+    ]
+  }
+};
+
+let activeKey = "s4b";
+
+function getThemeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const g = (v, fb) => (cs.getPropertyValue(v) || "").trim() || fb;
+  return {
+    fg: g("--foreground", "#e5e7eb"),
+    muted: g("--muted-foreground", "#9ca3af"),
+    border: g("--border", "#374151"),
+    card: g("--card", "#111827"),
+    bg: g("--background", "#0b0f19"),
+    c1: g("--chart-1", "#3b82f6"),
+    c2: g("--chart-2", "#f59e0b"),
+    c3: g("--chart-3", "#ef4444"),
+    c4: g("--chart-4", "#10b981"),
+    c5: g("--chart-5", "#a855f7"),
+    err: g("--error", "#ef4444"),
+    ok: g("--success", "#10b981"),
+    warn: g("--warning", "#f59e0b")
+  };
+}
+
+function fmtSigned(n, dec = 1, suf = "%") {
+  const s = n > 0 ? "+" : "";
+  return `${s}${n.toFixed(dec)}${suf}`;
+}
+
+function renderKPIs(sc) {
+  const c = sc.cards;
+  const items = [
+    {
+      label: "Inflación 2027 (Acum.)",
+      val: `${c.ipc_2027_acum.toFixed(1)}%`,
+      sub: `vs 2026 (${c.ipc_2026_acum.toFixed(1)}%): ${fmtSigned(c.ipc_27_vs_26_pp, 1, " pp")}`,
+      extra: `Prom. ${c.ipc_m_avg_27.toFixed(2)}%/m · Pico ${c.ipc_m_max_27.toFixed(2)}%`,
+      tone: c.ipc_2027_acum > 40 ? "text-[var(--error)]" : "text-[var(--warning)]"
+    },
+    {
+      label: "PIB 2027 (Var. Anual)",
+      val: fmtSigned(c.pib_var_27, 2),
+      sub: `Cierre 27Q4: ${fmtSigned(c.pib_27q4_yoy, 2)} i.a.`,
+      extra: "Variación promedio 2027 vs 2026",
+      tone: "text-[var(--error)]"
+    },
+    {
+      label: "VAB No Transable 2027",
+      val: fmtSigned(c.nt_var_27, 2),
+      sub: `Cierre 27Q4: ${fmtSigned(c.nt_27q4_yoy, 2)} i.a.`,
+      extra: "Servicios, comercio y construcción",
+      tone: "text-[var(--error)]"
+    },
+    {
+      label: "VAB Industrial 2027",
+      val: fmtSigned(c.ind_var_27, 2),
+      sub: `Cierre 27Q4: ${fmtSigned(c.ind_27q4_yoy, 2)} i.a.`,
+      extra: "Industria manufacturera",
+      tone: "text-[var(--error)]"
+    },
+    {
+      label: "Stock RIN Netas (27Q4)",
+      val: `${c.rin_27q4.toFixed(2)} bn`,
+      sub: `vs 26Q4 (+${c.rin_26q4.toFixed(2)}): ${fmtSigned(c.rin_diff_27, 2, " bn")}`,
+      extra: `Presión FAE/MULC 27: ${c.res_flow_27.toFixed(1)} bn`,
+      tone: "text-[var(--error)]"
+    },
+    {
+      label: "Salario Real / TCR Real",
+      val: fmtSigned(c.sal_var_27, 1),
+      sub: `Sal. 27Q4: ${fmtSigned(c.sal_q4_var, 1)} | TCR: ${c.tcr_27q4.toFixed(1)}`,
+      extra: `TCR 27Q4 vs 26Q4: ${fmtSigned(c.tcr_q4_var, 1)}`,
+      tone: c.sal_var_27 < -8 ? "text-[var(--error)]" : "text-[var(--warning)]"
+    }
+  ];
+
+  document.getElementById("kpi-section").innerHTML = items.map(it => `
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col justify-between">
+      <div class="text-xs font-medium text-[var(--muted-foreground)]">${it.label}</div>
+      <div class="text-2xl font-bold font-mono tabular-nums mt-1 ${it.tone}">${it.val}</div>
+      <div class="text-xs font-mono tabular-nums text-[var(--foreground)] mt-1">${it.sub}</div>
+      <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${it.extra}</div>
+    </div>
+  `).join("");
+}
+
+function renderIPCChart(sc) {
+  const T = getThemeColors();
+  const W = 680, H = 315;
+  const ml = 42, mr = 18, mt = 48, mb = 44;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const pts = sc.monthly_ipc;
+  const maxV = Math.max(4.5, Math.ceil(Math.max(...pts.map(p => p.v)) + 0.6));
+  const y = v => mt + ph - (v / maxV) * ph;
+  const step = pw / pts.length;
+  const bw = step * 0.66;
+
+  const fcStartX = ml + 9 * step; // Oct 2026 = index 9
+
+  let grid = "";
+  for (let v = 0; v <= maxV; v += 1) {
+    const yy = y(v);
+    grid += `<line x1="${ml}" y1="${yy}" x2="${W - mr}" y2="${yy}" stroke="${T.border}" stroke-dasharray="3,3" stroke-opacity="0.6"/>`;
+    grid += `<text x="${ml - 6}" y="${yy + 4}" text-anchor="end" font-size="10" fill="${T.muted}">${v.toFixed(0)}%</text>`;
+  }
+
+  let bars = "";
+  pts.forEach((p, i) => {
+    const bx = ml + i * step + (step - bw) / 2;
+    const by = y(p.v);
+    const bh = mt + ph - by;
+    const fill = p.fc ? (sc.id === "s5" ? T.err : T.warn) : T.c1;
+    const op = p.fc ? "0.88" : "0.75";
+    bars += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2.5" fill="${fill}" fill-opacity="${op}"/>`;
+    // Etiquetas en todos los meses de 2027 (y pico 26-03)
+    if (p.m.startsWith("27-") || p.m === "26-03" || p.m === "26-12") {
+      bars += `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="600" fill="${T.fg}">${p.v.toFixed(1)}</text>`;
+    }
+    if (i % 2 === 0 || i === pts.length - 1) {
+      bars += `<text x="${(bx + bw / 2).toFixed(1)}" y="${H - mb + 14}" text-anchor="middle" font-size="9" fill="${T.muted}">${p.m}</text>`;
+    }
+  });
+
+  const c = sc.cards;
+  const badgeColor = sc.id === "s5" ? T.err : T.warn;
+  const svg = `
+  <svg id="svg-ipc" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="${T.card}" rx="8"/>
+    <!-- Forecast shade -->
+    <rect x="${fcStartX}" y="${mt}" width="${W - mr - fcStartX}" height="${ph}" fill="${badgeColor}" fill-opacity="0.06"/>
+    <line x1="${fcStartX}" y1="${mt}" x2="${fcStartX}" y2="${mt + ph}" stroke="${T.muted}" stroke-dasharray="4,3"/>
+    <text x="${fcStartX + 6}" y="${mt + 12}" font-size="9.5" fill="${T.muted}">Proyección →</text>
+    ${grid}
+    ${bars}
+    <!-- Top annual summary badges -->
+    <rect x="${ml}" y="8" width="165" height="28" rx="6" fill="${T.c1}" fill-opacity="0.14" stroke="${T.c1}" stroke-opacity="0.4"/>
+    <text x="${ml + 10}" y="26" font-size="11" font-weight="700" fill="${T.fg}">IPC 2026 (Ene–Dic): ${c.ipc_2026_acum.toFixed(1)}%</text>
+
+    <rect x="${ml + 176}" y="8" width="225" height="28" rx="6" fill="${badgeColor}" fill-opacity="0.16" stroke="${badgeColor}" stroke-opacity="0.5"/>
+    <text x="${ml + 186}" y="26" font-size="11" font-weight="700" fill="${T.fg}">IPC 2027 (Ene–Dic): ${c.ipc_2027_acum.toFixed(1)}% (${fmtSigned(c.ipc_27_vs_26_pp, 1, " pp")})</text>
+
+    <!-- Legend bottom -->
+    <rect x="${ml}" y="${H - 16}" width="10" height="10" rx="2" fill="${T.c1}" fill-opacity="0.75"/>
+    <text x="${ml + 14}" y="${H - 7}" font-size="10" fill="${T.muted}">Observado (INDEC)</text>
+    <rect x="${ml + 125}" y="${H - 16}" width="10" height="10" rx="2" fill="${badgeColor}" fill-opacity="0.88"/>
+    <text x="${ml + 139}" y="${H - 7}" font-size="10" fill="${T.muted}">Proyectado TANK-3S (mensual consistente)</text>
+  </svg>`;
+  document.getElementById("wrap-ipc").innerHTML = svg;
+}
+
+function renderActivityChart(sc) {
+  const T = getThemeColors();
+  const W = 680, H = 315;
+  const ml = 46, mr = 22, mt = 36, mb = 44;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const qs = sc.quarterly;
+
+  const allVals = qs.flatMap(d => [d.pib_idx, d.nt_idx, d.ind_idx]);
+  const minV = Math.floor((Math.min(...allVals) - 6) / 5) * 5;
+  const maxV = Math.ceil((Math.max(...allVals) + 8) / 5) * 5;
+  const y = v => mt + ph - ((v - minV) / (maxV - minV)) * ph;
+  const step = pw / qs.length;
+  const x = i => ml + i * step + step / 2;
+  const bw = step * 0.48;
+  const fcStartX = ml + 4 * step; // 2026Q4 = index 4
+
+  let grid = "";
+  const ticks = 5;
+  for (let t = 0; t <= ticks; t++) {
+    const v = minV + (t / ticks) * (maxV - minV);
+    const yy = y(v);
+    grid += `<line x1="${ml}" y1="${yy}" x2="${W - mr}" y2="${yy}" stroke="${T.border}" stroke-dasharray="3,3" stroke-opacity="0.6"/>`;
+    grid += `<text x="${ml - 6}" y="${yy + 4}" text-anchor="end" font-size="10" fill="${T.muted}">${v.toFixed(0)}</text>`;
+  }
+
+  let bars = "", ntPath = "", indPath = "", dots = "";
+  qs.forEach((d, i) => {
+    const cx = x(i);
+    // PIB bar
+    const by = y(d.pib_idx);
+    const bh = mt + ph - by;
+    bars += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${T.c1}" fill-opacity="${d.fc ? 0.34 : 0.22}" stroke="${T.c1}" stroke-opacity="0.6" stroke-width="1"/>`;
+    // PIB YoY label above bar
+    bars += `<text x="${cx.toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${T.c1}">${fmtSigned(d.pib_yoy, 1)}</text>`;
+
+    // Lines
+    const ynt = y(d.nt_idx), yind = y(d.ind_idx);
+    ntPath += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${ynt.toFixed(1)} `;
+    indPath += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yind.toFixed(1)} `;
+
+    // Dots + YoY reference labels
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${ynt.toFixed(1)}" r="3.8" fill="${T.c2}" stroke="${T.card}" stroke-width="1.2"/>`;
+    const ntOffY = (d.pib_idx - d.nt_idx < 5) ? 14 : -7;
+    dots += `<text x="${cx.toFixed(1)}" y="${(ynt + ntOffY).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="700" fill="${T.c2}">${fmtSigned(d.nt_yoy, 1)}</text>`;
+
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${yind.toFixed(1)}" r="3.8" fill="${T.c5}" stroke="${T.card}" stroke-width="1.2"/>`;
+    dots += `<text x="${cx.toFixed(1)}" y="${(yind + 14).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="700" fill="${T.c5}">${fmtSigned(d.ind_yoy, 1)}</text>`;
+
+    // X label
+    dots += `<text x="${cx.toFixed(1)}" y="${H - mb + 15}" text-anchor="middle" font-size="9.5" font-weight="${d.fc ? "600" : "400"}" fill="${d.fc ? T.fg : T.muted}">${d.q}</text>`;
+  });
+
+  const svg = `
+  <svg id="svg-act" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="${T.card}" rx="8"/>
+    <rect x="${fcStartX}" y="${mt}" width="${W - mr - fcStartX}" height="${ph}" fill="${T.c1}" fill-opacity="0.05"/>
+    <line x1="${fcStartX}" y1="${mt}" x2="${fcStartX}" y2="${mt + ph}" stroke="${T.muted}" stroke-dasharray="4,3"/>
+    <text x="${fcStartX + 6}" y="${mt + 12}" font-size="9.5" fill="${T.muted}">Proyección →</text>
+    ${grid}
+    ${bars}
+    <path d="${ntPath}" fill="none" stroke="${T.c2}" stroke-width="2.4"/>
+    <path d="${indPath}" fill="none" stroke="${T.c5}" stroke-width="2.4"/>
+    ${dots}
+    <!-- Legend -->
+    <rect x="${ml}" y="10" width="11" height="11" rx="2" fill="${T.c1}" fill-opacity="0.34" stroke="${T.c1}"/>
+    <text x="${ml + 15}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">PIB Total (barras, % i.a.)</text>
+    <line x1="${ml + 165}" y1="15" x2="${ml + 183}" y2="15" stroke="${T.c2}" stroke-width="2.5"/>
+    <text x="${ml + 188}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">VAB No Transable (% i.a.)</text>
+    <line x1="${ml + 345}" y1="15" x2="${ml + 363}" y2="15" stroke="${T.c5}" stroke-width="2.5"/>
+    <text x="${ml + 368}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">VAB Industrial (% i.a.)</text>
+  </svg>`;
+  document.getElementById("wrap-act").innerHTML = svg;
+}
+
+function renderRINChart(sc) {
+  const T = getThemeColors();
+  const W = 680, H = 315;
+  const ml = 46, mr = 46, mt = 36, mb = 44;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const qs = sc.quarterly;
+
+  // Shared symmetric-friendly scales for left (Stock RIN) and right (Delta QoQ)
+  const minL = -5.5, maxL = 10.0;
+  const minR = -4.5, maxR = 4.5;
+  const yL = v => mt + ph - ((v - minL) / (maxL - minL)) * ph;
+  const yR = v => mt + ph - ((v - minR) / (maxR - minR)) * ph;
+  const step = pw / qs.length;
+  const x = i => ml + i * step + step / 2;
+  const bw = step * 0.48;
+  const fcStartX = ml + 4 * step;
+
+  let grid = "";
+  [-4, -2, 0, 2, 4, 6, 8, 10].forEach(v => {
+    const yy = yL(v);
+    if (yy >= mt && yy <= mt + ph) {
+      grid += `<line x1="${ml}" y1="${yy}" x2="${W - mr}" y2="${yy}" stroke="${v === 0 ? T.fg : T.border}" stroke-opacity="${v === 0 ? 0.55 : 0.45}" stroke-dasharray="${v === 0 ? "" : "3,3"}"/>`;
+      grid += `<text x="${ml - 6}" y="${yy + 3.5}" text-anchor="end" font-size="9.5" fill="${T.muted}">${v}</text>`;
+    }
+  });
+  [-4, -2, 0, 2, 4].forEach(v => {
+    const yy = yR(v);
+    grid += `<text x="${W - mr + 6}" y="${yy + 3.5}" text-anchor="start" font-size="9.5" fill="${T.c2}">${v > 0 ? "+" : ""}${v}</text>`;
+  });
+
+  const y0 = yL(0);
+  let bars = "", qoqPath = "", dots = "";
+  qs.forEach((d, i) => {
+    const cx = x(i);
+    const yv = yL(d.rin);
+    const top = Math.min(y0, yv);
+    const bh = Math.max(Math.abs(yv - y0), 1.5);
+    const bFill = d.rin >= 0 ? T.ok : T.err;
+    bars += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${bFill}" fill-opacity="${d.fc ? 0.72 : 0.48}"/>`;
+    const lblY = d.rin >= 0 ? (top - 5) : (top + bh + 11);
+    bars += `<text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${bFill}">${d.rin >= 0 ? "+" : ""}${d.rin.toFixed(1)}</text>`;
+
+    const yq = yR(d.qoq);
+    qoqPath += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yq.toFixed(1)} `;
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${yq.toFixed(1)}" r="4" fill="${T.c2}" stroke="${T.card}" stroke-width="1.3"/>`;
+    const qOff = d.qoq >= 0 ? -8 : 13;
+    dots += `<text x="${cx.toFixed(1)}" y="${(yq + qOff).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="700" fill="${T.c2}">${d.qoq >= 0 ? "+" : ""}${d.qoq.toFixed(1)}</text>`;
+    dots += `<text x="${cx.toFixed(1)}" y="${H - mb + 15}" text-anchor="middle" font-size="9.5" font-weight="${d.fc ? "600" : "400"}" fill="${d.fc ? T.fg : T.muted}">${d.q}</text>`;
+  });
+
+  const svg = `
+  <svg id="svg-rin" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="${T.card}" rx="8"/>
+    <rect x="${fcStartX}" y="${mt}" width="${W - mr - fcStartX}" height="${ph}" fill="${T.err}" fill-opacity="0.05"/>
+    <line x1="${fcStartX}" y1="${mt}" x2="${fcStartX}" y2="${mt + ph}" stroke="${T.muted}" stroke-dasharray="4,3"/>
+    <text x="${fcStartX + 6}" y="${mt + 12}" font-size="9.5" fill="${T.muted}">Proyección →</text>
+    ${grid}
+    ${bars}
+    <path d="${qoqPath}" fill="none" stroke="${T.c2}" stroke-width="2.5"/>
+    ${dots}
+    <!-- Legend -->
+    <rect x="${ml}" y="10" width="11" height="11" rx="2" fill="${T.ok}" fill-opacity="0.72"/>
+    <rect x="${ml + 13}" y="10" width="11" height="11" rx="2" fill="${T.err}" fill-opacity="0.72"/>
+    <text x="${ml + 29}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">Stock RIN Netas (USD bn, eje izq.)</text>
+    <line x1="${ml + 250}" y1="15" x2="${ml + 268}" y2="15" stroke="${T.c2}" stroke-width="2.5"/>
+    <text x="${ml + 273}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">Δ Trimestral vs. T-1 (USD bn, eje der.)</text>
+  </svg>`;
+  document.getElementById("wrap-rin").innerHTML = svg;
+}
+
+function renderWTCRChart(sc) {
+  const T = getThemeColors();
+  const W = 680, H = 315;
+  const ml = 46, mr = 22, mt = 36, mb = 44;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const qs = sc.quarterly;
+
+  const allV = qs.flatMap(d => [d.sal, d.tcr]);
+  const minV = Math.floor((Math.min(...allV) - 5) / 5) * 5;
+  const maxV = Math.ceil((Math.max(...allV) + 5) / 5) * 5;
+  const y = v => mt + ph - ((v - minV) / (maxV - minV)) * ph;
+  const step = pw / qs.length;
+  const x = i => ml + i * step + step / 2;
+  const fcStartX = ml + 4 * step;
+
+  let grid = "";
+  const ticks = 5;
+  for (let t = 0; t <= ticks; t++) {
+    const v = minV + (t / ticks) * (maxV - minV);
+    const yy = y(v);
+    grid += `<line x1="${ml}" y1="${yy}" x2="${W - mr}" y2="${yy}" stroke="${T.border}" stroke-dasharray="3,3" stroke-opacity="0.6"/>`;
+    grid += `<text x="${ml - 6}" y="${yy + 3.5}" text-anchor="end" font-size="10" fill="${T.muted}">${v.toFixed(0)}</text>`;
+  }
+
+  let salPath = "", tcrPath = "", dots = "";
+  qs.forEach((d, i) => {
+    const cx = x(i);
+    const ys = y(d.sal), yt = y(d.tcr);
+    salPath += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${ys.toFixed(1)} `;
+    tcrPath += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yt.toFixed(1)} `;
+
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${ys.toFixed(1)}" r="4" fill="${T.c4}" stroke="${T.card}" stroke-width="1.3"/>`;
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${yt.toFixed(1)}" r="4" fill="${T.c3}" stroke="${T.card}" stroke-width="1.3"/>`;
+
+    const salAbove = d.sal >= d.tcr;
+    dots += `<text x="${cx.toFixed(1)}" y="${(ys + (salAbove ? -8 : 14)).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${T.c4}">${d.sal.toFixed(1)}</text>`;
+    dots += `<text x="${cx.toFixed(1)}" y="${(yt + (salAbove ? 14 : -8)).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${T.c3}">${d.tcr.toFixed(1)}</text>`;
+    dots += `<text x="${cx.toFixed(1)}" y="${H - mb + 15}" text-anchor="middle" font-size="9.5" font-weight="${d.fc ? "600" : "400"}" fill="${d.fc ? T.fg : T.muted}">${d.q}</text>`;
+  });
+
+  const svg = `
+  <svg id="svg-wtcr" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="${T.card}" rx="8"/>
+    <rect x="${fcStartX}" y="${mt}" width="${W - mr - fcStartX}" height="${ph}" fill="${T.c3}" fill-opacity="0.05"/>
+    <line x1="${fcStartX}" y1="${mt}" x2="${fcStartX}" y2="${mt + ph}" stroke="${T.muted}" stroke-dasharray="4,3"/>
+    <text x="${fcStartX + 6}" y="${mt + 12}" font-size="9.5" fill="${T.muted}">Proyección →</text>
+    ${grid}
+    <path d="${salPath}" fill="none" stroke="${T.c4}" stroke-width="2.6"/>
+    <path d="${tcrPath}" fill="none" stroke="${T.c3}" stroke-width="2.6"/>
+    ${dots}
+    <!-- Legend -->
+    <line x1="${ml}" y1="15" x2="${ml + 20}" y2="15" stroke="${T.c4}" stroke-width="2.8"/>
+    <text x="${ml + 26}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">Salario Real (Base 2004 = 100)</text>
+    <line x1="${ml + 225}" y1="15" x2="${ml + 245}" y2="15" stroke="${T.c3}" stroke-width="2.8"/>
+    <text x="${ml + 251}" y="19" font-size="10.5" font-weight="600" fill="${T.fg}">Tipo de Cambio Real ITCRM (Base dic-15 = 100)</text>
+  </svg>`;
+  document.getElementById("wrap-wtcr").innerHTML = svg;
+}
+
+function renderNotesAndShocks(sc) {
+  document.getElementById("notes-title").textContent = `Dinámica Macro y Supuestos — ${sc.name}`;
+  document.getElementById("narrative-box").innerHTML = sc.narrative.map(n => `
+    <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5">
+      <div class="font-bold text-[var(--foreground)] mb-1">${n.title}</div>
+      <div class="text-[var(--muted-foreground)]">${n.text}</div>
+    </div>
+  `).join("");
+
+  document.getElementById("shocks-tbody").innerHTML = sc.shocks.map(s => `
+    <tr>
+      <td class="py-1.5 pr-3 text-left font-semibold text-[var(--foreground)]">${s.q}</td>
+      <td class="py-1.5 px-2">+${s.e.toFixed(2)}%</td>
+      <td class="py-1.5 px-2">+${s.w.toFixed(2)}%</td>
+      <td class="py-1.5 px-2">${s.i.toFixed(1)}%</td>
+      <td class="py-1.5 px-2">${s.embi}</td>
+      <td class="py-1.5 px-2">${s.b.toFixed(1)}%</td>
+      <td class="py-1.5 px-2">${s.tot}</td>
+      <td class="py-1.5 px-2">${s.reg.toFixed(1)}%</td>
+      <td class="py-1.5 pl-2 font-semibold">${s.pi_meta.toFixed(1)}%</td>
+    </tr>
+  `).join("");
+}
+
+function renderCompareTable() {
+  const a = DATA.s4b.cards, b = DATA.s5.cards;
+  const rows = [
+    ["Inflación 2027 (Acum. Ene–Dic)", `${a.ipc_2027_acum.toFixed(1)}%`, `${b.ipc_2027_acum.toFixed(1)}%`, fmtSigned(b.ipc_2027_acum - a.ipc_2027_acum, 1, " pp")],
+    ["Inflación Mensual Promedio 2027", `${a.ipc_m_avg_27.toFixed(2)}%`, `${b.ipc_m_avg_27.toFixed(2)}%`, fmtSigned(b.ipc_m_avg_27 - a.ipc_m_avg_27, 2, " pp")],
+    ["PIB 2027 (Var. Anual vs 2026)", fmtSigned(a.pib_var_27, 2), fmtSigned(b.pib_var_27, 2), fmtSigned(b.pib_var_27 - a.pib_var_27, 2, " pp")],
+    ["VAB No Transable 2027 (Var. Anual)", fmtSigned(a.nt_var_27, 2), fmtSigned(b.nt_var_27, 2), fmtSigned(b.nt_var_27 - a.nt_var_27, 2, " pp")],
+    ["VAB Industrial 2027 (Var. Anual)", fmtSigned(a.ind_var_27, 2), fmtSigned(b.ind_var_27, 2), fmtSigned(b.ind_var_27 - a.ind_var_27, 2, " pp")],
+    ["Stock RIN Netas cierre 2027Q4", `${a.rin_27q4.toFixed(2)} USD bn`, `${b.rin_27q4.toFixed(2)} USD bn`, fmtSigned(b.rin_27q4 - a.rin_27q4, 2, " bn")],
+    ["Presión FAE/MULC Acum. 2027", `${a.res_flow_27.toFixed(1)} USD bn`, `${b.res_flow_27.toFixed(1)} USD bn`, fmtSigned(b.res_flow_27 - a.res_flow_27, 1, " bn")],
+    ["Salario Real 2027 (Var. Anual)", fmtSigned(a.sal_var_27, 2), fmtSigned(b.sal_var_27, 2), fmtSigned(b.sal_var_27 - a.sal_var_27, 2, " pp")],
+    ["Salario Real (27Q4 vs 26Q4)", fmtSigned(a.sal_q4_var, 2), fmtSigned(b.sal_q4_var, 2), fmtSigned(b.sal_q4_var - a.sal_q4_var, 2, " pp")],
+    ["TCR Real ITCRM cierre 2027Q4", `${a.tcr_27q4.toFixed(1)}`, `${b.tcr_27q4.toFixed(1)}`, fmtSigned(b.tcr_27q4 - a.tcr_27q4, 1, " pts")]
+  ];
+  document.getElementById("compare-tbody").innerHTML = rows.map(r => `
+    <tr>
+      <td class="py-2 pr-3 font-sans font-medium text-[var(--foreground)]">${r[0]}</td>
+      <td class="py-2 px-3 text-right">${r[1]}</td>
+      <td class="py-2 px-3 text-right font-semibold">${r[2]}</td>
+      <td class="py-2 pl-3 text-right text-[var(--muted-foreground)]">${r[3]}</td>
+    </tr>
+  `).join("");
+}
+
+function downloadChartPNG(svgId, baseName) {
+  const svgEl = document.getElementById(svgId);
+  if (!svgEl) return;
+  const xml = new XMLSerializer().serializeToString(svgEl);
+  const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => {
+    const scale = 2.5;
+    const canvas = document.createElement("canvas");
+    canvas.width = 680 * scale;
+    canvas.height = 315 * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0);
+    URL.revokeObjectURL(url);
+    const a = document.createElement("a");
+    a.download = `${baseName}_${activeKey}_2027.png`;
+    a.href = canvas.toDataURL("image/png");
+    a.click();
+  };
+  img.src = url;
+}
+
+function renderAll(mode) {
+  const isCmp = mode === "cmp";
+  document.getElementById("compare-section").classList.toggle("hidden", !isCmp);
+  const sc = DATA[isCmp ? "s5" : mode];
+  activeKey = isCmp ? "s5" : mode;
+  document.getElementById("header-subtitle").textContent = isCmp
+    ? "Comparativa directa entre Escenario 4B (anclas contenidas) y Escenario 5 (desanclaje 2018–19); debajo se muestran los gráficos del Escenario 5."
+    : sc.subtitle;
+
+  ["btn-s4b", "btn-s5", "btn-cmp"].forEach(id => {
+    const el = document.getElementById(id);
+    const on = (id === "btn-s4b" && mode === "s4b") || (id === "btn-s5" && mode === "s5") || (id === "btn-cmp" && mode === "cmp");
+    el.classList.toggle("active", on);
+  });
+
+  renderKPIs(sc);
+  renderIPCChart(sc);
+  renderActivityChart(sc);
+  renderRINChart(sc);
+  renderWTCRChart(sc);
+  renderNotesAndShocks(sc);
+  if (isCmp) renderCompareTable();
+}
+
+document.getElementById("btn-s4b").addEventListener("click", () => renderAll("s4b"));
+document.getElementById("btn-s5").addEventListener("click", () => renderAll("s5"));
+document.getElementById("btn-cmp").addEventListener("click", () => renderAll("cmp"));
+window.addEventListener("themechange", () => renderAll(document.getElementById("btn-cmp").classList.contains("active") ? "cmp" : activeKey));
+
+renderAll("s4b");
+</script>
+</body>
+</html>
