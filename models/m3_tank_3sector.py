@@ -191,7 +191,7 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         H[0, 7] = hump_share * r_is_coef
         G[0, 2] = 0.01 * (1.0 - lam)
         G[0, 4] = -aq_drag
-        H[0, 4] = 0.32 * aq_drag
+        H[0, 4] = 0.70 * aq_drag  # efecto hoja de balance concentrado en el salto cambiario (Δq_t), no castigo perpetuo por TCR alto
         G[0, 9] = -(1.0 + 0.45 * lam) * float(np.clip(p["alpha_fisc"], 0.12, 0.40))
         G[0, 17] = 0.025  # arrastre moderado de tarifas reguladas sobre ingreso disponible real
         M[0, 0] = -1.0  # eps_y (demanda servicios / no transable puro)

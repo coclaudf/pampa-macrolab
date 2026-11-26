@@ -1,7 +1,7 @@
 {
   "version": "3.4",
   "tab": "Laboratorio OOS",
-  "description": "Validacion historica 2018Q1-2019Q4 (crisis cambiaria + sequia 2018 + electoral 2019). Solo shocks observables; NO modifica parametros del Sandbox. Activar 'Regimen Sin Cepo / FAE SPNF (TANK_3S)' en la barra lateral y ventana historica desde 2016Q1.",
+  "description": "Validacion historica 2018Q1-2019Q4 (crisis cambiaria + sequia 2018 + ajuste fiscal FMI + electoral 2019). Solo shocks observables; NO modifica parametros del Sandbox. Activar Regimen Sin Cepo / FAE SPNF (TANK_3S) en la barra lateral.",
   "environment": {
     "cutoff_quarter": "2017Q4",
     "memory_start": "2016Q1",
@@ -14,7 +14,8 @@
       "eps_tot",
       "eps_agro",
       "eps_w",
-      "eps_b"
+      "eps_b",
+      "eps_fisc"
     ]
   },
   "custom_shocks": {
@@ -25,7 +26,8 @@
       "eps_tot": 133.21,
       "eps_agro": 1.53,
       "eps_w": 5.26,
-      "eps_b": 0.0
+      "eps_b": 0.0,
+      "eps_fisc": -3.43
     },
     "1": {
       "eps_e": 19.17,
@@ -34,7 +36,8 @@
       "eps_tot": 137.35,
       "eps_agro": -25.71,
       "eps_w": 6.49,
-      "eps_b": 0.0
+      "eps_b": 0.0,
+      "eps_fisc": -2.94
     },
     "2": {
       "eps_e": 36.77,
@@ -43,7 +46,8 @@
       "eps_tot": 129.77,
       "eps_agro": -0.36,
       "eps_w": 5.69,
-      "eps_b": -0.33
+      "eps_b": -0.33,
+      "eps_fisc": -2.49
     },
     "3": {
       "eps_e": 15.7,
@@ -52,7 +56,8 @@
       "eps_tot": 126.7,
       "eps_agro": 1.24,
       "eps_w": 9.1,
-      "eps_b": 0.33
+      "eps_b": 0.33,
+      "eps_fisc": -2.3
     },
     "4": {
       "eps_e": 5.13,
@@ -61,7 +66,8 @@
       "eps_tot": 129.08,
       "eps_agro": 4.99,
       "eps_w": 9.63,
-      "eps_b": 0.0
+      "eps_b": 0.0,
+      "eps_fisc": -1.86
     },
     "5": {
       "eps_e": 12.61,
@@ -70,7 +76,8 @@
       "eps_tot": 129.39,
       "eps_agro": 36.26,
       "eps_w": 10.07,
-      "eps_b": 0.33
+      "eps_b": 0.33,
+      "eps_fisc": -1.15
     },
     "6": {
       "eps_e": 15.02,
@@ -79,7 +86,8 @@
       "eps_tot": 130.96,
       "eps_agro": 6.77,
       "eps_w": 8.77,
-      "eps_b": 0.0
+      "eps_b": 0.0,
+      "eps_fisc": -0.84
     },
     "7": {
       "eps_e": 17.38,
@@ -88,7 +96,8 @@
       "eps_tot": 133.57,
       "eps_agro": 0.25,
       "eps_w": 9.88,
-      "eps_b": 22.67
+      "eps_b": 22.67,
+      "eps_fisc": -0.44
     }
   }
 }
