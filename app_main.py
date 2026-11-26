@@ -1131,6 +1131,22 @@ with st.sidebar:
     if "params" in st.session_state:
         st.session_state["params"]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
 
+    fae_open_on = st.checkbox(
+        "Régimen Sin Cepo / FAE SPNF (`TANK_3S`)",
+        value=bool(st.session_state.get("global_fae_open_regime", False)),
+        key="global_fae_open_regime",
+        help=(
+            "Desactivado (default): régimen con cepo (2020–2025Q1), preserva calibración histórica. "
+            "Activado: incorpora en Ec. 5 de TANK_3S el atesoramiento / salidas de capitales SPNF "
+            "(calibrado con BCRA bal040 en 2016–2019 y 2025–2026) sensible a EMBI, atraso del TCR y tasa real. "
+            "Recomendado para escenarios 2025Q2–2027."
+        ),
+    )
+    if "TANK_3S" in st.session_state.get("school_params", {}):
+        st.session_state["school_params"]["TANK_3S"]["fae_open_regime"] = 1.0 if fae_open_on else 0.0
+    if "params" in st.session_state:
+        st.session_state["params"]["fae_open_regime"] = 1.0 if fae_open_on else 0.0
+
     st.divider()
     st.markdown("### ⚡ Regímenes de Parámetros")
     preset_sel = st.selectbox(

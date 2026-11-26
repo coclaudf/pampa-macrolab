@@ -249,18 +249,30 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         M[4, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
-        # Ec 5: Sector Externo, Balanza Comercial y Cierre BoP con Curva J
+        # Ec 5: Sector Externo, Balanza Comercial y Cierre BoP con Curva J + FAE SPNF
+        # En régimen sin cepo (fae_open_regime = 1.0), incorpora atesoramiento / salidas
+        # de capitales del SPNF (calibrado con BCRA bal040 en 2016-2019 y 2025-2026):
+        #   - Mayor sensibilidad a riesgo país (+embi -> drenaje FAE en G[5,8])
+        #   - Canal de atraso cambiario rezagado (-q_gap_{t-1} -> drenaje FAE en H[5,4], preservando Curva J en t=0)
+        #   - Canal de arbitraje / carry de tasa real (+r_real -> frena atesoramiento en G[5,7])
+        # Con fae_open_regime = 0.0 (default) preserva 100% compatibilidad con backtest con cepo (2020-2025Q1).
         # ----------------------------------------------------------------------
+        kappa_fae = float(np.clip(p.get("fae_open_regime", 0.0), 0.0, 1.0))
+        eta_fae_embi = float(np.clip(p.get("eta_fae_embi", 0.50), 0.0, 1.20))
+        eta_fae_q = float(np.clip(p.get("eta_fae_q", 0.11), 0.0, 0.30))
+        eta_fae_r = float(np.clip(p.get("eta_fae_r", 0.035), 0.0, 0.15))
+
         G[5, 5] = 1.0
         H[5, 5] = -0.32
         G[5, 0] = s_m_bop * omega_serv
         G[5, 13] = s_m_bop * omega_ind * 1.15  # industria más intensiva en insumos importados
         G[5, 11] = s_m_bop * omega_prim - 0.12
         G[5, 4] = chi_j
-        H[5, 4] = -(chi_j + theta_x)
+        H[5, 4] = -(chi_j + theta_x + kappa_fae * eta_fae_q)
         G[5, 1] = 0.04
+        G[5, 7] = -kappa_fae * eta_fae_r
         G[5, 10] = -0.18
-        G[5, 8] = 0.12
+        G[5, 8] = 0.12 + kappa_fae * eta_fae_embi
         G[5, 9] = 0.42
         M[5, 5] = -1.0  # eps_res
 

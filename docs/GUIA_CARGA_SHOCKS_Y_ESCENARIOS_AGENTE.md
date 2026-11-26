@@ -174,3 +174,7 @@ Si el Agente además de darte la tabla quiere entregarte un archivo `.json` para
 }
 ```
 *(Cualquier canal listado en `"conditional_channels"` entra con la casilla `¿Condicional?` ✅ TILDADA; cualquier canal que NO esté en esa lista —como `"eps_cost"`, `"eps_tot"`, `"eps_agro"` o `"eps_ind"` cuando se usan como impulsos puros— entra con la casilla ❌ DESTILDADA).*
+
+### Nota Operativa para Escenarios `2026Q4–2027Q4` sin Cepo (`fae_open_regime = 1.0`)
+- En `TANK_3S`, para cualquier escenario post-cepo (`2025Q2–2027`), activar **`Régimen Sin Cepo / FAE SPNF`** (`"fae_open_regime": 1.0` en `school_params["TANK_3S"]`, con defaults calibrados `eta_fae_embi = 0.50`, `eta_fae_q = 0.11`, `eta_fae_r = 0.035`).
+- Con este régimen activo, **NO inyectar salidas de atesoramiento a mano en `eps_res`**: el drenaje de divisas ante saltos de `eps_embi` o atraso cambiario ocurre **endógenamente** en la Ec. 5 y se propaga al stock `rin_stock_bn` (Ec. 19). Utilizar `eps_res` exclusivamente para eventos financieros discretos y exógenos (ej. desembolsos FMI/organismos, colocaciones de deuda o pagos puntuales de capital).

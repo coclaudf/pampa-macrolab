@@ -1819,6 +1819,56 @@ class TestPampaMacroLabV3(unittest.TestCase):
                 yoy_rec = (float(idx_by_q.loc[q_chk, col_idx]) / float(idx_by_q.loc[q_prev, col_idx]) - 1.0) * 100.0
                 self.assertAlmostEqual(yoy_rec, float(df_q.loc[q_chk, col_yoy]), delta=0.05)
 
+    def test_tank_3s_fae_open_regime_stability_and_signs(self):
+        from models.m3_tank_3sector import TANK3SectorArgentinaModel
+        from core.catalog import DEFAULT_PARAMS, STEADY_STATE_DEFAULTS
+        from core.diagnostics import check_stability, run_stress_tests
+
+        model = TANK3SectorArgentinaModel()
+        p_closed = dict(DEFAULT_PARAMS)
+        p_closed["fae_open_regime"] = 0.0
+        p_open = dict(DEFAULT_PARAMS)
+        p_open["fae_open_regime"] = 1.0
+
+        # 1. Backward compatibility: default == fae_open_regime=0.0
+        F0, G0, H0, M0, _ = model.build_structural_matrices(DEFAULT_PARAMS)
+        Fc, Gc, Hc, Mc, _ = model.build_structural_matrices(p_closed)
+        self.assertTrue(np.allclose(G0, Gc))
+        self.assertTrue(np.allclose(H0, Hc))
+
+        # 2. Structural matrix signs in Eq. 5 (res_var) with fae_open_regime=1.0
+        _, Go, Ho, _, _ = model.build_structural_matrices(p_open)
+        self.assertGreater(Go[5, 8], Gc[5, 8])  # +embi -> mayor drenaje res_var
+        self.assertLess(Ho[5, 4], Hc[5, 4])     # +q_gap_{t-1} -> mayor alivio (atraso -> drenaje)
+        self.assertLess(Go[5, 7], Gc[5, 7])     # +r_real -> freno FAE / carry
+        self.assertAlmostEqual(Go[5, 4], Gc[5, 4], places=10)  # preserva Curva J en t=0
+
+        # 3. Stability and 3/3 canonical stress tests pass under open FX regime
+        stab = check_stability(model, p_open)
+        self.assertTrue(stab["stable"])
+        self.assertLess(stab["spectral_radius"], 0.85)
+        stress = run_stress_tests(model, p_open, STEADY_STATE_DEFAULTS)
+        self.assertTrue(stress["all_passed"])
+
+        # 4. IRF sign check: +100 pb EMBI shock drains more res_var when FAE regime is active
+        sol_c = model.solve(p_closed, compute_moments=False)
+        sol_o = model.solve(p_open, compute_moments=False)
+        idx_res = model.state_names.index("res_var")
+        idx_embi_shock = model.shock_names.index("eps_embi")
+        self.assertLess(float(sol_o["Q"][idx_res, idx_embi_shock]), float(sol_c["Q"][idx_res, idx_embi_shock]))
+
+    def test_fae_spnf_reference_datasets_integrity(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for fname, min_rows in (("fae_spnf_trimestral.csv", 90), ("fae_spnf_mensual.csv", 280)):
+            path = os.path.join(root, "data", fname)
+            self.assertTrue(os.path.exists(path), f"Falta archivo de referencia {path}")
+            df = pd.read_csv(path, sep=";")
+            self.assertGreaterEqual(len(df), min_rows)
+            for col in ("fae_spnf_bn", "fae_billetes_bn", "fae_divisas_bn"):
+                self.assertEqual(int(df[col].isna().sum()), 0)
+            diff = (df["fae_spnf_bn"] - (df["fae_billetes_bn"] + df["fae_divisas_bn"])).abs().max()
+            self.assertLessEqual(float(diff), 1e-5)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

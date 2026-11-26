@@ -108,3 +108,16 @@ El dataset maestro `data/dataset_maestro_ar.csv` contiene **20 series numéricas
    .venv/bin/python -c "from data.monthly_bridge import sync_master_from_monthly; df, info = sync_master_from_monthly(); print(df.shape, info['audit']['remaining_nans'])"
    ```
 4. **Verificar que `remaining_nans` sea `{}`** (cero NaNs en la ventana `2020Q1–último trimestre completo`).
+
+---
+
+## 5. Series de Referencia FAE SPNF (`data/fae_spnf_trimestral.csv` y `data/fae_spnf_mensual.csv`)
+
+A partir de noviembre 2026 el repositorio versiona las series oficiales del Balance Cambiario del BCRA (*Anexo Estadístico del Mercado de Cambios*) de Formación de Activos Externos del Sector Privado No Financiero (SPNF), separadas con `;` y expresadas en **USD miles de millones (`USD bn`)**, signo BCRA (**negativo = compra neta / salida de divisas**):
+
+| Archivo | Frecuencia y Cobertura | Columnas | Identidad / Notas |
+|---|---|---|---|
+| `data/fae_spnf_mensual.csv` | Mensual (`2003-01-01` a `2026-09-01`, 285 obs) | `fecha`, `trimestre`, `fae_spnf_bn`, `fae_billetes_bn`, `fae_divisas_bn`, `canje_ext_bn`, `fae_personas_humanas_bn` | `fae_spnf_bn = bal040 / 1000 = mlc087 / 1000`. Identidad exacta: `fae_spnf_bn == fae_billetes_bn + fae_divisas_bn` ($\max |\Delta| \le 10^{-6}$). |
+| `data/fae_spnf_trimestral.csv` | Trimestral (`2003Q1` a `2026Q3`, 95 obs, `n_meses = 3`) | `trimestre`, `fae_spnf_bn`, `fae_billetes_bn`, `fae_divisas_bn`, `canje_ext_bn`, `fae_personas_humanas_bn`, `n_meses` | Suma exacta de los 3 meses del trimestre. `fae_personas_humanas_bn` (sin Sector Público) tiene cobertura continua sin huecos desde `2007Q1` (`2007-01-01`) hasta `2026Q3`. |
+
+> **Nota metodológica (¿por qué NO se agrega como columna observable de `dataset_maestro_ar.csv` / Filtro de Kalman `2020–2026`?):** Durante el cepo (`2020Q1–2025Q1`), `fae_spnf_bn` estuvo comprimida cerca de cero (media `-0.11 bn/trim`) porque la presión cambiaria se descargaba en `brecha_ccl`. Desde abril 2025 (`2025Q2–2026Q3`, media `-9.03 bn/trim`), vuelve al régimen abierto tipo `2016–2019` (media `-6.52 bn/trim`). Incluir la serie cruda en un Kalman lineal `2020–2026` mezclaría dos regímenes con elasticidades 10x–20x distintas. Por ello, las series se mantienen en `data/` como **base de calibración externa y monitoreo**, mientras que en `TANK_3S` el canal opera mediante el switch `fae_open_regime` en la Ec. 5 (`res_var`).

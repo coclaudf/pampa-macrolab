@@ -155,3 +155,20 @@ Supongamos que en el escenario base (`cutoff = 2025Q3`, sin shocks), el modelo p
 1. Seleccioná **`Inicio Ventana Muestral = 2024Q3`** (o `2024Q4`) y **`Fin Ventana Muestral = 2026Q3`** para aislar el régimen macroeconómico vigente y evitar que el outlier de dic-2023 / `2024Q1` (`428.5%` i.a.) infle las varianzas.
 2. Destildá los parámetros de volatilidad (`sig_*`) y estimá un subconjunto estructural acotado (por ej. `theta_calvo`, `omega_index`, `kappa_q`, `alpha_r`, `alpha_y_lag`, `lambda_htm`, `rho_w`, `theta_w_q`, `theta_tot_prim`).
 3. Usá **`📥 Exportar Moda MAP (.json)`** para descargar el archivo sin pisar tu sesión actual, probalo en el Sandbox (Pestaña 3) verificando `3/3` stress-tests y `rho < 0.85`, y validalo en el Laboratorio OOS (Pestaña 4).
+
+---
+
+## 6. Régimen Sin Cepo / Canal FAE SPNF en `TANK_3S` (Escenarios `2025Q2–2027`)
+
+En la barra lateral izquierda, debajo de *Tendencia Endógena / Histéresis (`g_pot`)*, encontrás el interruptor **`Régimen Sin Cepo / FAE SPNF (TANK_3S)`** (`fae_open_regime`):
+
+* **❌ Destildado (`0.0`, default):** Recomendado para **backtesting histórico con cepo (`2020Q1–2025Q1`)**. Mantiene intacta la calibración histórica de la Ec. 5 (`res_var`).
+* **✅ Tildado (`1.0`):** Recomendado para **proyecciones y escenarios `2025Q2–2027` sin cepo** (especialmente escenarios de atraso cambiario o estrés electoral). Activa el drenaje endógeno de reservas por atesoramiento del SPNF en la Ec. 5 de `TANK_3S`, calibrado con BCRA `bal040` (`data/fae_spnf_trimestral.csv`) sobre `2016–2019` y `2025–2026`.
+
+### Ajuste fino en el Sandbox (Pestaña 3 → `TANK_3S` → Bloque 3)
+Cuando el interruptor está activo, podés ajustar las tres elasticidades del canal FAE desde el Bloque 3 (*Industria, Primario y Reservas*):
+* `eta_fae_embi` (default **`0.50`** USD bn/trim por `+100 pb` de EMBI): drenaje por riesgo país / incertidumbre electoral.
+* `eta_fae_q` (default **`0.11`** USD bn/trim por `+1%` de TCR rezagado): drenaje por atraso cambiario (`-10%` en TCR suma `-1.1` USD bn/trim adicionales de salida, preservando la Curva J en $t=0$).
+* `eta_fae_r` (default **`0.035`** USD bn/trim por `+1 pp` de tasa real): alivio financiero por *carry trade* / defensa monetaria.
+
+> **Buenas prácticas:** Con `fae_open_regime = 1.0`, **no cargues fugas arbitrarias en `eps_res`** en escenarios de estrés 2027; cargá únicamente el shock de origen (`eps_embi`, `eps_e`, `eps_tot`) y dejá que `TANK_3S` calcule endógenamente el drenaje de `reservas_netas_var` y `rin_stock_bn`. Reservá `eps_res` solo para flujos exógenos discretos (desembolsos FMI/organismos, pagos de capital o emisiones soberanas).

@@ -52,6 +52,10 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("rho_embi", "Persistencia del Riesgo País (EMBI)", "3. Mercado Cambiario y Riesgo País", 0.72, 0.20, 0.95, 0.02, "Beta", 0.72, 0.10, False, "Autocorrelación trimestral de la prima soberana."),
     ParamSpec("eta_fisc_embi", "Sensibilidad Riesgo País al Déficit", "3. Mercado Cambiario y Riesgo País", 0.45, 0.05, 1.20, 0.05, "Gamma", 0.45, 0.15, True, "Aumento endógeno del EMBI ante deterioro fiscal."),
     ParamSpec("eta_ext_embi", "Alivio Riesgo País por Términos Interc.", "3. Mercado Cambiario y Riesgo País", 0.22, 0.02, 0.70, 0.02, "Gamma", 0.22, 0.08, False, "Compresión del EMBI por mejora externa."),
+    ParamSpec("fae_open_regime", "Régimen Sin Cepo / Canal FAE SPNF (TANK-3S)", "3. Mercado Cambiario y Riesgo País", 0.0, 0.0, 1.0, 1.0, "Beta", 0.0, 0.25, False, "0 = régimen con cepo (2020-2025Q1, default); 1 = régimen sin cepo (2025Q2-2027) con atesoramiento/FAE endógeno en Ec. 5 de TANK-3S."),
+    ParamSpec("eta_fae_embi", "Sensibilidad FAE al EMBI (USD bn / 100 pb)", "3. Mercado Cambiario y Riesgo País", 0.50, 0.0, 1.20, 0.05, "Gamma", 0.50, 0.15, False, "Drenaje adicional de reservas por atesoramiento SPNF ante +100 pb de EMBI en régimen sin cepo (calibrado BCRA bal040 2016-19 + 2025-26)."),
+    ParamSpec("eta_fae_q", "Sensibilidad FAE a Atraso TCR (USD bn / % TCR)", "3. Mercado Cambiario y Riesgo País", 0.11, 0.0, 0.30, 0.01, "Gamma", 0.11, 0.04, False, "Drenaje adicional rezagado de reservas por atesoramiento SPNF ante atraso cambiario real en régimen sin cepo (TANK-3S)."),
+    ParamSpec("eta_fae_r", "Freno FAE / Carry por Tasa Real (USD bn / pp)", "3. Mercado Cambiario y Riesgo País", 0.035, 0.0, 0.15, 0.005, "Gamma", 0.035, 0.015, False, "Alivio de cuenta financiera (carry / menor atesoramiento) ante +1 pp de tasa real ex-ante en régimen sin cepo (TANK-3S)."),
 
     # Bloque 4: Reglas de Política (BCRA y Tesoro) y Restricción Cuasifiscal
     ParamSpec("rho_i", "Suavizamiento de Tasa (Smoothing)", "4. Reglas de Política (BCRA y Tesoro)", 0.60, 0.05, 0.90, 0.05, "Beta", 0.60, 0.12, True, "Inercia de la tasa nominal del BCRA."),
@@ -278,7 +282,7 @@ SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
     "TANK_3S": {
         "1. Phillips T/NT y Pass-Through": ["theta_calvo", "omega_index", "omega_cpi_t", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
         "2. Servicios No Transables (63% VAB) y Salarios": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "alpha_r", "alpha_fisc", "hump_lag_share", "phi_y_ia"],
-        "3. Industria (15%), Primario (22%) y Reservas": ["omega_ind", "eta_ind_q", "omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q"],
+        "3. Industria (15%), Primario (22%) y Reservas": ["omega_ind", "eta_ind_q", "omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q", "eta_fae_embi", "eta_fae_q", "eta_fae_r"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
     "HANK_LITE": {

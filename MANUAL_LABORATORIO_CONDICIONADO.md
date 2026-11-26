@@ -81,6 +81,8 @@ En Argentina, casi todos los datos de coyuntura salen mensuales (IPC, RIPTE, TCN
 - **Para simular cambios de régimen futuros (2027–2028):**
   Activá el sendero de metas cuando quieras evaluar un programa con nueva ancla nominal y compará contra el baseline sin anclas.
 
+- **Régimen Sin Cepo / FAE SPNF (`TANK_3S`) + Cambio de Régimen Adaptativo:** Para escenarios electorales o de estrés financiero `2025Q2–2027` (tipo `2018–2019`), activá en la barra lateral **`Régimen Sin Cepo / FAE SPNF (TANK_3S)`** (`fae_open_regime = 1.0`) para que la fuga de divisas ante subas del EMBI y atraso cambiario sea **endógena** (calibrada con BCRA `bal040` en `data/fae_spnf_trimestral.csv`), y combiná con **Anclas Adaptativas (`adaptive_anchors`)** únicamente cuando quieras modelar además un quiebre/desanclaje de expectativas nominales. Así evitás duplicar shocks manuales en `eps_res`.
+
 ---
 
 ## 5. Checklist rápido para leer el Excel Completo del Laboratorio (`.xlsx`)
