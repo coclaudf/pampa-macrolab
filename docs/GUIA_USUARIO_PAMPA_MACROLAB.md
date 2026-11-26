@@ -170,8 +170,9 @@ Cuando el interruptor está activo, podés ajustar las tres elasticidades del ca
 * `eta_fae_embi` (default **`0.80`** USD bn/trim por `+100 pb` de EMBI): drenaje por riesgo país / incertidumbre electoral.
 * `eta_fae_q` (default **`0.11`** USD bn/trim por `-1%` de atraso TCR, **asimétrico**): drena reservas solo cuando hay atraso cambiario (`q_gap < 0`, ej. `-10%` en TCR suma `-1.1` USD bn/trim adicionales de salida), pero no fabrica entradas falsas de capitales cuando el TCR hace *overshooting* en una corrida (`q_gap > 0`).
 * `eta_fae_r` (default **`0.035`** USD bn/trim por `+1 pp` de tasa real): alivio financiero por *carry trade* / defensa monetaria.
+* **Canal Cambiario Endógeno Sin Cepo (Ec. 4 UIP):** cuando `fae_open_regime = 1.0`, se activan también `eta_q_embi` (default **`0.40`**), `eta_q_r` (default **`0.02`**) y `eta_q_rin` (default **`0.02`**), permitiendo proyectar el **TCR y el TCN Oficial en pesos (`tcn_ars`) de forma 100% endógena** ante saltos de EMBI, tasa real y caída de RIN si dejás `eps_e` vacío — sin perder nunca la posibilidad de fijar el dólar de forma exógena cargando `eps_e`.
 
-> **Buenas prácticas:** Con `fae_open_regime = 1.0`, **no cargues fugas arbitrarias en `eps_res`** en escenarios de estrés 2027; cargá únicamente el shock de origen (`eps_embi`, `eps_e`, `eps_tot`) y dejá que `TANK_3S` calcule endógenamente el drenaje de `reservas_netas_var` y `rin_stock_bn`. Reservá `eps_res` solo para flujos exógenos discretos (desembolsos FMI/organismos, pagos de capital o emisiones soberanas).
+> **Buenas prácticas:** Con `fae_open_regime = 1.0`, **no cargues fugas arbitrarias en `eps_res`** en escenarios de estrés 2027; cargá únicamente el shock de origen (`eps_embi`, `eps_tot`, y opcionalmente `eps_e` si querés imponer el dólar a priori) y dejá que `TANK_3S` calcule endógenamente el drenaje de `reservas_netas_var`, `rin_stock_bn` y el **TCN Oficial Derivado (`tcn_ars`)**. Reservá `eps_res` solo para flujos exógenos discretos (desembolsos FMI/organismos, pagos de capital o emisiones soberanas).
 
 ---
 

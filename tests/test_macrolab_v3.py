@@ -1940,6 +1940,43 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertGreater(float(fc_cep["brecha_ccl"].max()), float(fc_flt["brecha_ccl"].max()))
         self.assertLess(float(fc_cep["tcr"].iloc[-1]), float(fc_flt["tcr"].iloc[-1]))
 
+    def test_open_fx_endogenous_uip_and_tcn_ars(self):
+        from models.m3_tank_3sector import TANK3SectorArgentinaModel
+        from core.catalog import DEFAULT_PARAMS, STEADY_STATE_DEFAULTS
+        from core.backtest import BacktestEngine
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        df_m = pd.read_csv(os.path.join(root, "data", "dataset_maestro_ar.csv"))
+        model = TANK3SectorArgentinaModel()
+        eng = BacktestEngine(df_m, steady_state=STEADY_STATE_DEFAULTS)
+
+        # 1. Backward compatibility when fae_open_regime=0.0 (eta_q_* ignored)
+        p_cepo_0 = {**DEFAULT_PARAMS, "fae_open_regime": 0.0, "eta_q_embi": 0.0, "eta_q_r": 0.0, "eta_q_rin": 0.0}
+        p_cepo_def = {**DEFAULT_PARAMS, "fae_open_regime": 0.0}
+        embi_shocks = {0: {"eps_embi": 3.0}, 1: {"eps_embi": 4.0}, 2: {"eps_embi": 5.0}, 3: {"eps_embi": 4.0}}
+        r0 = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_cepo_0, school_params={model.code: p_cepo_0}, custom_shocks=embi_shocks)
+        r1 = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_cepo_def, school_params={model.code: p_cepo_def}, custom_shocks=embi_shocks)
+        self.assertTrue(np.allclose(r0.dict_extended_paths[model.code].to_numpy(), r1.dict_extended_paths[model.code].to_numpy()))
+
+        # 2. Open-FX regime amplifies endogenous TCR and derived TCN_ARS under EMBI shock
+        p_open_old = {**DEFAULT_PARAMS, "fae_open_regime": 1.0, "eta_q_embi": 0.0, "eta_q_r": 0.0, "eta_q_rin": 0.0}
+        p_open_new = {**DEFAULT_PARAMS, "fae_open_regime": 1.0}
+        r_old = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open_old, school_params={model.code: p_open_old}, custom_shocks=embi_shocks)
+        r_new = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open_new, school_params={model.code: p_open_new}, custom_shocks=embi_shocks)
+
+        fc_old = r_old.dict_extended_paths[model.code]
+        fc_new = r_new.dict_extended_paths[model.code]
+        self.assertIn("tcn_ars", fc_new.columns)
+        self.assertTrue((fc_new["tcn_ars"] > 1000.0).all())
+        self.assertGreater(float(fc_new["tcr"].iloc[-1]), float(fc_old["tcr"].iloc[-1]) + 2.0)
+        self.assertGreater(float(fc_new["tcn_ars"].iloc[-1]), float(fc_old["tcn_ars"].iloc[-1]) + 30.0)
+
+        # 3. Rate hike (eps_i > 0) genuinely curbs endogenous FX depreciation in open-FX regime
+        shocks_with_hike = {k: {**v, "eps_i": 8.0} for k, v in embi_shocks.items()}
+        r_hike = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open_new, school_params={model.code: p_open_new}, custom_shocks=shocks_with_hike)
+        fc_hike = r_hike.dict_extended_paths[model.code]
+        self.assertLess(float(fc_hike["tcr"].iloc[-1]), float(fc_new["tcr"].iloc[-1]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

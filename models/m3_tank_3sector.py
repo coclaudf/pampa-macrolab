@@ -235,17 +235,28 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         G[3, 17] = -omega_reg
 
         # ----------------------------------------------------------------------
-        # Ec 4: UIP Oficial Administrada (con feedback de liquidez de Stock RIN)
+        # Ec 4: UIP Oficial Administrada (con feedback de liquidez de Stock RIN
+        # y canal cambiario endógeno ampliado en régimen sin cepo: fae_open_regime = 1.0)
+        # Evidencia empírica Argentina 2016Q1-2019Q3 + 2025Q2-2026Q3 (R² = 0.55):
+        #   - Sin cepo, +100 pb de EMBI deprecian ~+2,3% el TCR (vs ~0 con cepo).
+        #   - La tasa real y la caída de RIN ganan tracción directa sobre el TCR.
+        # Con fae_open_regime = 0.0 (default) preserva 100% compatibilidad con backtest con cepo.
         # ----------------------------------------------------------------------
+        kappa_fae = float(np.clip(p.get("fae_open_regime", 0.0), 0.0, 1.0))
+        eta_q_embi = float(np.clip(p.get("eta_q_embi", 0.40), 0.0, 1.00))
+        eta_q_r = float(np.clip(p.get("eta_q_r", 0.02), 0.0, 0.25))
+        eta_q_rin = float(np.clip(p.get("eta_q_rin", 0.02), 0.0, 0.20))
+
         gq_eff = float(np.clip(0.38 * p["gamma_q_lead"], 0.19, 0.25))
         grd = float(np.clip(p["gamma_r_diff"], 0.12, 0.45))
+        rho_q_eff = 0.842 - 0.082 * kappa_fae  # sin cepo revierte más rápido tras overshooting (evid. 2016-19/2025-26)
         G[4, 4] = 1.0
-        F[4, 4] = -0.842 * gq_eff
-        H[4, 4] = -0.842 * (1.0 - gq_eff)
-        G[4, 7] = 0.08 * grd
-        G[4, 8] = -0.32 * grd
+        F[4, 4] = -rho_q_eff * gq_eff
+        H[4, 4] = -rho_q_eff * (1.0 - gq_eff)
+        G[4, 7] = 0.08 * grd + kappa_fae * eta_q_r
+        G[4, 8] = -(0.32 * grd + kappa_fae * eta_q_embi)
         G[4, 2] = -0.004
-        G[4, 19] = 0.010  # mayor stock de RIN aprecia/estabiliza TCR real; caída de RIN presiona devaluación
+        G[4, 19] = 0.010 + kappa_fae * eta_q_rin  # mayor stock de RIN aprecia/estabiliza TCR real; caída de RIN presiona devaluación
         M[4, 4] = -1.0  # eps_q
 
         # ----------------------------------------------------------------------
@@ -261,7 +272,6 @@ class TANK3SectorArgentinaModel(BaseDSGEModel):
         #     de capitales durante overshooting devaluatorio (q_gap > 0).
         # Con fae_open_regime = 0.0 (default) preserva 100% compatibilidad con backtest con cepo (2020-2025Q1).
         # ----------------------------------------------------------------------
-        kappa_fae = float(np.clip(p.get("fae_open_regime", 0.0), 0.0, 1.0))
         eta_fae_embi = float(np.clip(p.get("eta_fae_embi", 0.80), 0.0, 1.20))
         eta_fae_r = float(np.clip(p.get("eta_fae_r", 0.035), 0.0, 0.15))
         bop_trade_scale = 1.0 - 0.50 * kappa_fae

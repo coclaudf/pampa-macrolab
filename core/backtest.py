@@ -91,6 +91,62 @@ FX_BAND_PRESETS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Anclas históricas de TCN Oficial (ARS/USD, cierre de trimestre) para derivación nominal consistente
+TCN_QUARTER_ANCHORS: Dict[str, float] = {
+    "2017Q4": 18.6,
+    "2018Q1": 20.1,
+    "2018Q2": 28.9,
+    "2018Q3": 41.2,
+    "2018Q4": 37.7,
+    "2019Q1": 43.3,
+    "2019Q2": 42.5,
+    "2019Q3": 57.6,
+    "2019Q4": 59.9,
+    "2023Q4": 808.5,
+    "2024Q4": 1032.0,
+    "2025Q1": 1074.0,
+    "2025Q2": 1190.0,
+    "2025Q3": 1350.0,
+    "2025Q4": 1410.0,
+    "2026Q1": 1445.0,
+    "2026Q2": 1480.0,
+    "2026Q3": 1514.0,
+}
+
+
+def derive_nominal_fx_path(
+    df_ext: pd.DataFrame,
+    tcr_cut: float,
+    tcn_cut: float = 1514.0,
+    pi_ext_q: float = 0.006,
+) -> pd.Series:
+    r"""
+    Deriva la trayectoria de Tipo de Cambio Nominal Oficial (ARS/USD) consistente con la identidad
+    del Tipo de Cambio Real (TCR) y la inflación doméstica proyectada:
+
+        TCN_t = TCN_{t-1} * (TCR_t / TCR_{t-1}) * (1 + pi_q_t) / (1 + pi_ext_q)
+
+    Funciona de manera idéntica tanto cuando el dólar es 100% endógeno (sin eps_e) como cuando
+    el usuario impone una trayectoria condicional vía eps_e / eps_q.
+    """
+    tcn_vals = np.full(len(df_ext), np.nan, dtype=float)
+    if len(df_ext) == 0 or "tcr" not in df_ext.columns or "ipc_total" not in df_ext.columns:
+        return pd.Series(tcn_vals, index=df_ext.index, name="tcn_ars")
+
+    tcn_prev = max(float(tcn_cut), 1.0)
+    tcr_prev = max(float(tcr_cut), 1.0)
+    for i in range(len(df_ext)):
+        tcr_i = max(float(df_ext["tcr"].iloc[i]), 1.0)
+        ipc_ann = float(df_ext["ipc_total"].iloc[i])
+        pi_q = float(max(1.0 + ipc_ann / 100.0, 0.2)) ** 0.25 - 1.0
+        tcn_i = tcn_prev * (tcr_i / tcr_prev) * (1.0 + pi_q) / (1.0 + pi_ext_q)
+        tcn_vals[i] = tcn_i
+        tcn_prev = tcn_i
+        tcr_prev = tcr_i
+
+    return pd.Series(tcn_vals, index=df_ext.index, name="tcn_ars")
+
+
 
 class PseudoOOSResult(tuple):
     r"""
@@ -1522,11 +1578,26 @@ class BacktestEngine:
                 if "pi_servicios_eq" in dynamic_ss:
                     dynamic_ss["pi_servicios_eq"] = float(np.clip(float(ss_step.get("pi_servicios_eq", target_pi)) + d_s, 5.0, 300.0))
 
-        self.last_oos_extended[model.code] = pd.DataFrame(
+        df_ext_out = pd.DataFrame(
             ext_oos,
             index=oos_quarters,
             columns=list(NUMERIC_OBS_COLUMNS),
         )
+        _tcr_cut_ref = (
+            float(self.df_full.loc[c_idx, "tcr"])
+            if ("tcr" in self.df_full.columns and pd.notna(self.df_full.loc[c_idx, "tcr"]))
+            else float(ss_cutoff.get("tcr_eq", 105.0))
+        )
+        if _bp and "tcn_cut" in _bp and _bp["tcn_cut"] is not None:
+            _tcn_cut_ref = float(_bp["tcn_cut"])
+        else:
+            _tcn_cut_ref = float(TCN_QUARTER_ANCHORS.get(clean_cut, 1514.0))
+        df_ext_out["tcn_ars"] = derive_nominal_fx_path(df_ext_out, tcr_cut=_tcr_cut_ref, tcn_cut=_tcn_cut_ref)
+        for _ev_i, _ev_row in enumerate(_band_events):
+            if _ev_i < len(df_ext_out):
+                _ev_row["tcn_eff"] = round(float(df_ext_out["tcn_ars"].iloc[_ev_i]), 0)
+
+        self.last_oos_extended[model.code] = df_ext_out
         self.last_band_events[model.code] = _band_events
         df_sim_oos = pd.DataFrame(
             sim_oos,

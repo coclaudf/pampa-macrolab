@@ -4150,6 +4150,20 @@ with tabs[3]:
         ext_paths_oos = getattr(oos_res, "dict_extended_paths", {}) or {}
         df_obs_ext = getattr(oos_res, "df_observed_extended", None)
 
+        if active_codes and active_codes[0] in ext_paths_oos and "tcn_ars" in ext_paths_oos[active_codes[0]].columns:
+            _df_tcn_p = ext_paths_oos[active_codes[0]]
+            _tcn_end = float(_df_tcn_p["tcn_ars"].iloc[-1])
+            _tcn_q_end = str(_df_tcn_p.index[-1])
+            _tcn_q0 = float(_df_tcn_p["tcn_ars"].iloc[0])
+            _tcn_dic_var = ((_tcn_end / _tcn_q0) - 1.0) * 100.0 if _tcn_q0 > 0 else 0.0
+            _tcn_strip = " · ".join(
+                f"**{q}**: ${float(_df_tcn_p.loc[q, 'tcn_ars']):,.0f}" for q in _df_tcn_p.index
+            )
+            st.info(
+                f"💵 **TCN Oficial Derivado ({active_codes[0]}, ARS/USD):** {_tcn_strip} "
+                f"*(cierre {_tcn_q_end}: **${_tcn_end:,.0f}**, var. vs {_df_tcn_p.index[0]}: **{_tcn_dic_var:+.1f}%**)*"
+            )
+
         # Simulación baseline sin shocks (para comparar si hay shocks activos)
         sim_paths_base = None
         ext_paths_base = {}
@@ -4256,9 +4270,10 @@ with tabs[3]:
         _prim_code_xl = active_models[0].code
         if _prim_code_xl in ext_paths_oos and df_obs_ext is not None:
             _common_qs = [q for q in ext_paths_oos[_prim_code_xl].index if q in df_obs_ext.index]
-            if _common_qs:
+            _common_cols = [c for c in df_obs_ext.columns if c in ext_paths_oos[_prim_code_xl].columns]
+            if _common_qs and _common_cols:
                 _df_err_ext = (
-                    ext_paths_oos[_prim_code_xl].loc[_common_qs] - df_obs_ext.loc[_common_qs]
+                    ext_paths_oos[_prim_code_xl].loc[_common_qs, _common_cols] - df_obs_ext.loc[_common_qs, _common_cols]
                 ).round(3)
 
         # Tabla mensualizada OOS (si vis_freq != "Trimestral")
@@ -4279,7 +4294,7 @@ with tabs[3]:
                             _r_m[f"{_ic}_mm%"] = round(((1.0 + max(_ann_v, -95.0) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0, 2)
                         else:
                             _r_m[f"{_ic}_ia%"] = round(_ann_v, 2)
-                    for _lev_c in ("tcr", "brecha_ccl", "tasa_bcra", "embi", "pib_total", "salario_real", "rin_stock_bn", "deuda_pib"):
+                    for _lev_c in ("tcn_ars", "tcr", "brecha_ccl", "tasa_bcra", "embi", "pib_total", "salario_real", "rin_stock_bn", "deuda_pib"):
                         if _lev_c in _ext_m_src.columns:
                             _r_m[_lev_c] = round(float(_ext_m_src.loc[_q_str, _lev_c]), 2)
                     _m_rows.append(_r_m)
