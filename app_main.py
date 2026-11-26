@@ -488,6 +488,29 @@ def render_active_calibration_panel(
                         _mem_in = _env_in.get("memory_start") or memory_start or st.session_state.get("oos_sel_mem_start_val", "2024Q1")
                         _hor_in = int(_env_in.get("horizon") or horizon or st.session_state.get("oos_sel_horizon_val", 4))
                         _hor_in = max(1, min(_hor_in, 16))
+
+                        # 2b. Si el JSON requiere trimestres anteriores al inicio actual de df_hist (ej. 2016Q1 / 2017Q4),
+                        # expandir automáticamente la ventana histórica desde Base_de_datos.csv para que el selectbox
+                        # y la tabla de shocks reconozcan esas fechas sin descartarlas al hacer rerun.
+                        _df_h_cur = st.session_state.get("df_hist")
+                        _cur_first_q = (
+                            str(_df_h_cur["trimestre"].iloc[0])
+                            if (_df_h_cur is not None and not _df_h_cur.empty and "trimestre" in _df_h_cur.columns)
+                            else st.session_state.get("history_start_quarter", "2020Q1")
+                        )
+                        _min_req_q = min(str(_mem_in).split()[0], str(_cut_in).split()[0])
+                        if _min_req_q < _cur_first_q and os.path.exists(DATA_MONTHLY_PATH):
+                            _new_depth = "2005Q1" if _min_req_q < "2016Q1" else "2016Q1"
+                            try:
+                                st.session_state["history_start_quarter"] = _new_depth
+                                st.session_state["df_hist"] = load_extended_quarterly_from_monthly(
+                                    start_quarter=_new_depth, monthly_path=DATA_MONTHLY_PATH
+                                )
+                                _refresh_monthly_session_state()
+                                st.session_state["_df_hist_dirty"] = True
+                            except Exception:
+                                pass
+
                         if _cut_in:
                             st.session_state["oos_sel_cutoff_val"] = str(_cut_in)
                         if _mem_in:
