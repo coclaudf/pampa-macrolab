@@ -1,0 +1,94 @@
+{
+  "version": "3.4",
+  "tab": "Laboratorio OOS",
+  "description": "Validacion historica 2018Q1-2019Q4 (crisis cambiaria + sequia 2018 + electoral 2019). Solo shocks observables; NO modifica parametros del Sandbox. Activar 'Regimen Sin Cepo / FAE SPNF (TANK_3S)' en la barra lateral y ventana historica desde 2016Q1.",
+  "environment": {
+    "cutoff_quarter": "2017Q4",
+    "memory_start": "2016Q1",
+    "horizon": 8,
+    "active_scenario": "piloto_automatico",
+    "conditional_channels": [
+      "eps_e",
+      "eps_embi",
+      "eps_i",
+      "eps_tot",
+      "eps_agro",
+      "eps_w",
+      "eps_b"
+    ]
+  },
+  "custom_shocks": {
+    "0": {
+      "eps_e": 12.28,
+      "eps_embi": 391.6,
+      "eps_i": 22.85,
+      "eps_tot": 133.21,
+      "eps_agro": 1.53,
+      "eps_w": 5.26,
+      "eps_b": 0.0
+    },
+    "1": {
+      "eps_e": 19.17,
+      "eps_embi": 470.05,
+      "eps_i": 27.22,
+      "eps_tot": 137.35,
+      "eps_agro": -25.71,
+      "eps_w": 6.49,
+      "eps_b": 0.0
+    },
+    "2": {
+      "eps_e": 36.77,
+      "eps_embi": 639.11,
+      "eps_i": 37.18,
+      "eps_tot": 129.77,
+      "eps_agro": -0.36,
+      "eps_w": 5.69,
+      "eps_b": -0.33
+    },
+    "3": {
+      "eps_e": 15.7,
+      "eps_embi": 694.35,
+      "eps_i": 50.16,
+      "eps_tot": 126.7,
+      "eps_agro": 1.24,
+      "eps_w": 9.1,
+      "eps_b": 0.33
+    },
+    "4": {
+      "eps_e": 5.13,
+      "eps_embi": 710.13,
+      "eps_i": 41.69,
+      "eps_tot": 129.08,
+      "eps_agro": 4.99,
+      "eps_w": 9.63,
+      "eps_b": 0.0
+    },
+    "5": {
+      "eps_e": 12.61,
+      "eps_embi": 883.57,
+      "eps_i": 50.73,
+      "eps_tot": 129.39,
+      "eps_agro": 36.26,
+      "eps_w": 10.07,
+      "eps_b": 0.33
+    },
+    "6": {
+      "eps_e": 15.02,
+      "eps_embi": 1498.68,
+      "eps_i": 54.67,
+      "eps_tot": 130.96,
+      "eps_agro": 6.77,
+      "eps_w": 8.77,
+      "eps_b": 0.0
+    },
+    "7": {
+      "eps_e": 17.38,
+      "eps_embi": 2163.88,
+      "eps_i": 47.69,
+      "eps_tot": 133.57,
+      "eps_agro": 0.25,
+      "eps_w": 9.88,
+      "eps_b": 22.67
+    }
+  }
+}
