@@ -499,6 +499,7 @@ def render_active_calibration_panel(
                             else st.session_state.get("history_start_quarter", "2020Q1")
                         )
                         _min_req_q = min(str(_mem_in).split()[0], str(_cut_in).split()[0])
+                        _expanded_depth_in = None
                         if _min_req_q < _cur_first_q and os.path.exists(DATA_MONTHLY_PATH):
                             _new_depth = "2005Q1" if _min_req_q < "2016Q1" else "2016Q1"
                             try:
@@ -508,6 +509,7 @@ def render_active_calibration_panel(
                                 )
                                 _refresh_monthly_session_state()
                                 st.session_state["_df_hist_dirty"] = True
+                                _expanded_depth_in = _new_depth
                             except Exception:
                                 pass
 
@@ -569,6 +571,8 @@ def render_active_calibration_panel(
                             "cf_sh_tot_in": 0.0,
                             "cf_sh_b_in": 0.0,
                         }
+                        if _expanded_depth_in is not None:
+                            _pending_w_updates["tab9_hist_depth_sel"] = _expanded_depth_in
                         if _anc_int:
                             _def_ss_in = st.session_state.get("steady_state", STEADY_STATE_DEFAULTS)
                             _anc_specs_in = [
