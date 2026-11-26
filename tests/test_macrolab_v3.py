@@ -1890,6 +1890,56 @@ class TestPampaMacroLabV3(unittest.TestCase):
             diff = (df["fae_spnf_bn"] - (df["fae_billetes_bn"] + df["fae_divisas_bn"])).abs().max()
             self.assertLessEqual(float(diff), 1e-5)
 
+    def test_fx_band_policy_reaction_ladder(self):
+        from models.m3_tank_3sector import TANK3SectorArgentinaModel
+        from core.catalog import DEFAULT_PARAMS, STEADY_STATE_DEFAULTS
+        from core.backtest import BacktestEngine, DEFAULT_FX_BAND_POLICY
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        df_m = pd.read_csv(os.path.join(root, "data", "dataset_maestro_ar.csv"))
+        model = TANK3SectorArgentinaModel()
+        p_open = {**DEFAULT_PARAMS, "fae_open_regime": 1.0}
+        eng = BacktestEngine(df_m, steady_state=STEADY_STATE_DEFAULTS)
+
+        stress_shocks = {
+            0: {"eps_embi": 4.0, "eps_q": 10.0},
+            1: {"eps_embi": 6.0, "eps_q": 12.0},
+            2: {"eps_embi": 8.0, "eps_q": 14.0},
+            3: {"eps_embi": 6.0, "eps_q": 8.0},
+        }
+
+        # 1. Backward compatibility: enabled=False == None
+        r_none = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open, school_params={model.code: p_open}, custom_shocks=stress_shocks, fx_band_policy=None)
+        r_off = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open, school_params={model.code: p_open}, custom_shocks=stress_shocks, fx_band_policy={"enabled": False})
+        self.assertTrue(np.allclose(r_none.dict_extended_paths[model.code].to_numpy(), r_off.dict_extended_paths[model.code].to_numpy()))
+
+        # 2. Active band ladder: Float vs Cepo endgame
+        pol_float = {
+            **DEFAULT_FX_BAND_POLICY,
+            "enabled": True,
+            "tcn_cut": 1514.0,
+            "band_upper_ars": 1620.0,
+            "defense_order": ["rate", "fx_interv"],
+            "rin_floor_bn": 1.0,
+            "endgame": "float",
+        }
+        pol_cepo = {**pol_float, "endgame": "cepo"}
+
+        r_flt = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open, school_params={model.code: p_open}, custom_shocks=stress_shocks, fx_band_policy=pol_float)
+        r_cep = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open, school_params={model.code: p_open}, custom_shocks=stress_shocks, fx_band_policy=pol_cepo)
+
+        ev_flt = r_flt.dict_band_events[model.code]
+        ev_cep = r_cep.dict_band_events[model.code]
+        self.assertEqual(len(ev_flt), 4)
+        self.assertEqual(len(ev_cep), 4)
+        # Rate defense actually triggers under stress
+        self.assertGreater(sum(e["rate_added_pp"] for e in ev_flt), 0.0)
+        # Endgame Cepo yields higher brecha_ccl and lower official TCR than Float
+        fc_flt = r_flt.dict_extended_paths[model.code]
+        fc_cep = r_cep.dict_extended_paths[model.code]
+        self.assertGreater(float(fc_cep["brecha_ccl"].max()), float(fc_flt["brecha_ccl"].max()))
+        self.assertLess(float(fc_cep["tcr"].iloc[-1]), float(fc_flt["tcr"].iloc[-1]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

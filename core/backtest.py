@@ -32,13 +32,73 @@ from .scenarios import map_semantic_shocks_to_model
 CONDITIONING_INSTRUMENTS: Tuple[str, ...] = ("tot", "fisc_primario", "embi", "ipc_regulados")
 
 
+DEFAULT_FX_BAND_POLICY: Dict[str, Any] = {
+    "enabled": False,
+    "tcn_cut": 1514.0,
+    "band_upper_ars": 1680.0,
+    "band_lower_ars": 1000.0,
+    "upper_rule": "ipc_lag",          # "ipc_lag" (ajusta por inflación pasada π_{t-1}) | "fixed_crawl"
+    "upper_crawl_m_pct": 1.0,
+    "lower_crawl_m_pct": -1.0,
+    "alert_margin_pct": 3.0,          # % debajo del techo donde inicia defensa preventiva con tasa
+    "defense_order": ["rate", "fx_interv"],
+    "enable_rate_defense": True,
+    "rate_cap_tna": 55.0,
+    "rate_aggressiveness": 1.6,       # pp de tasa por cada +1% de TCR sobre zona de alerta
+    "enable_fx_interv": True,
+    "gamma_interv_bn": 0.65,          # USD bn vendidos por cada +1% de TCR reprimido en techo
+    "brecha_spillover": 0.45,         # pp de brecha CCL por cada +1% de TCR reprimido en techo
+    "rin_floor_bn": -5.0,             # Piso de stock RIN netas donde se agota poder de fuego
+    "endgame": "float",               # "float" (Soltar TC / overshooting) | "cepo" (Reimponer cepo)
+}
+
+FX_BAND_PRESETS: Dict[str, Dict[str, Any]] = {
+    "Defensa Gradual (1° Tasa → 2° Venta RIN → Soltar TC)": {
+        "defense_order": ["rate", "fx_interv"],
+        "enable_rate_defense": True,
+        "rate_cap_tna": 55.0,
+        "enable_fx_interv": True,
+        "gamma_interv_bn": 0.65,
+        "rin_floor_bn": -5.0,
+        "endgame": "float",
+    },
+    "Defensa Gradual con Cepo Final (1° Tasa → 2° Venta RIN → Cepo)": {
+        "defense_order": ["rate", "fx_interv"],
+        "enable_rate_defense": True,
+        "rate_cap_tna": 55.0,
+        "enable_fx_interv": True,
+        "gamma_interv_bn": 0.65,
+        "rin_floor_bn": -5.0,
+        "endgame": "cepo",
+    },
+    "Defensa Férrea del Ancla (1° Venta RIN → 2° Tasa → Cepo)": {
+        "defense_order": ["fx_interv", "rate"],
+        "enable_rate_defense": True,
+        "rate_cap_tna": 65.0,
+        "enable_fx_interv": True,
+        "gamma_interv_bn": 0.75,
+        "rin_floor_bn": -8.0,
+        "endgame": "cepo",
+    },
+    "Flotación Ortodoxa Rápida (1° Tasa → Sin Venta RIN → Soltar TC)": {
+        "defense_order": ["rate", "fx_interv"],
+        "enable_rate_defense": True,
+        "rate_cap_tna": 50.0,
+        "enable_fx_interv": False,
+        "gamma_interv_bn": 0.65,
+        "rin_floor_bn": -5.0,
+        "endgame": "float",
+    },
+}
+
+
 class PseudoOOSResult(tuple):
     r"""
     Resultado estructurado de Pseudo Out-of-Sample Forecasting que permite:
     1. Desempaquetado como 3-tupla:
        df_observed_window, dict_simulated_paths, df_metrics_oos = res
     2. Acceso por nombre de atributo:
-       res.df_observed_window, res.dict_simulated_paths, res.df_metrics_oos
+       res.df_observed_window, res.dict_simulated_paths, res.df_metrics_oos, res.dict_band_events
     3. Acceso por clave de diccionario:
        res["df_observed_window"], res["dict_simulated_paths"], res["df_metrics_oos"]
     """
@@ -50,6 +110,7 @@ class PseudoOOSResult(tuple):
         df_metrics_oos: Any = None,
         dict_extended_paths: Optional[Dict[str, pd.DataFrame]] = None,
         df_observed_extended: Optional[pd.DataFrame] = None,
+        dict_band_events: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     ):
         if (
             dict_simulated_paths is None
@@ -62,12 +123,20 @@ class PseudoOOSResult(tuple):
             obj = super().__new__(cls, (df_observed_window, dict_simulated_paths, df_metrics_oos))
         obj.dict_extended_paths = dict_extended_paths or {}
         obj.df_observed_extended = df_observed_extended
+        obj.dict_band_events = dict_band_events or {}
         return obj
 
     def __reduce__(self):
         return (
             PseudoOOSResult,
-            (self[0], self[1], self[2], self.dict_extended_paths, self.df_observed_extended),
+            (
+                self[0],
+                self[1],
+                self[2],
+                self.dict_extended_paths,
+                self.df_observed_extended,
+                self.dict_band_events,
+            ),
         )
 
     @property
@@ -94,6 +163,8 @@ class PseudoOOSResult(tuple):
                 return self.dict_extended_paths
             if item == "df_observed_extended":
                 return self.df_observed_extended
+            if item == "dict_band_events":
+                return self.dict_band_events
             raise KeyError(f"Clave desconocida en PseudoOOSResult: {item}")
         return super().__getitem__(item)
 
@@ -572,6 +643,7 @@ class BacktestEngine:
         self.adaptive_anchors: List[Dict[str, float]] = self._build_adaptive_anchors()
         self.hist_steady_state: Dict[str, float] = self.adaptive_anchors[-1].copy()
         self.last_oos_extended: Dict[str, pd.DataFrame] = {}
+        self.last_band_events: Dict[str, List[Dict[str, Any]]] = {}
 
     def _build_adaptive_anchors(
         self,
@@ -1057,6 +1129,7 @@ class BacktestEngine:
         target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
         adaptive_anchors: bool = False,
         credibility_weight: float = 1.0,
+        fx_band_policy: Optional[Dict[str, Any]] = None,
     ) -> Tuple[pd.DataFrame, bool]:
         r"""
         Ejecuta la proyección pseudo fuera de muestra (Pseudo Real-Time Out-of-Sample)
@@ -1182,23 +1255,48 @@ class BacktestEngine:
         _idx_q_state = model.state_names.index("q_gap") if "q_gap" in model.state_names else -1
         _idx_res_shock = model.shock_names.index("eps_res") if "eps_res" in model.shock_names else -1
 
+        # ------------------------------------------------------------------
+        # Motor opcional: Bandas Cambiarias + Escalera de Reacción de Política
+        # (100% inactivo cuando fx_band_policy es None o enabled=False)
+        # ------------------------------------------------------------------
+        _bp = {**DEFAULT_FX_BAND_POLICY, **(fx_band_policy or {})}
+        _bp_on = bool(_bp.get("enabled", False))
+        _band_events: List[Dict[str, Any]] = []
+        _band_broken = False
+        _cepo_active = False
+        _P_curr, _Q_curr = P, Q
+        _P_cepo, _Q_cepo = None, None
+        _tcr_max_curr = np.nan
+        _band_upper_ars = float(_bp.get("band_upper_ars", 1680.0))
+        _band_lower_ars = float(_bp.get("band_lower_ars", 1000.0))
+        _pi_prev_ann = float(self.df_full.loc[c_idx, "ipc_total"]) if ("ipc_total" in self.df_full.columns and pd.notna(self.df_full.loc[c_idx, "ipc_total"])) else float(ss_cutoff.get("pi_meta", 20.0))
+
+        _idx_tcr_ext = NUMERIC_OBS_COLUMNS.index("tcr") if "tcr" in NUMERIC_OBS_COLUMNS else -1
+        _idx_i_ext = NUMERIC_OBS_COLUMNS.index("tasa_bcra") if "tasa_bcra" in NUMERIC_OBS_COLUMNS else -1
+        _idx_rin_ext = NUMERIC_OBS_COLUMNS.index("rin_stock_bn") if "rin_stock_bn" in NUMERIC_OBS_COLUMNS else -1
+        _idx_br_ext = NUMERIC_OBS_COLUMNS.index("brecha_ccl") if "brecha_ccl" in NUMERIC_OBS_COLUMNS else -1
+        _idx_pi_ext = NUMERIC_OBS_COLUMNS.index("ipc_total") if "ipc_total" in NUMERIC_OBS_COLUMNS else -1
+        _idx_q_shock = model.shock_names.index("eps_q") if "eps_q" in model.shock_names else -1
+        _idx_i_shock = model.shock_names.index("eps_i") if "eps_i" in model.shock_names else -1
+        _idx_b_shock = model.shock_names.index("eps_b") if "eps_b" in model.shock_names else -1
+
+        if _bp_on:
+            _tcr_cut_val = float(self.df_full.loc[c_idx, "tcr"]) if ("tcr" in self.df_full.columns and pd.notna(self.df_full.loc[c_idx, "tcr"])) else float(ss_cutoff.get("tcr_eq", 105.0))
+            _tcn_cut_val = max(float(_bp.get("tcn_cut", 1514.0)), 1.0)
+            _tcr_max_curr = _tcr_cut_val * (_band_upper_ars / _tcn_cut_val)
+
         for step in range(H_oos):
             eps_step = np.zeros(model.n_shocks)
             if custom_shocks and step in custom_shocks:
                 eps_step = map_semantic_shocks_to_model(custom_shocks[step], model.shock_names)
 
-            # Canal FAE asimétrico por atraso cambiario (TANK_3S, régimen sin cepo):
-            # Solo drena reservas cuando q_gap_{t-1} < 0 (TCR apreciado por debajo del equilibrio).
-            # Si q_gap_{t-1} >= 0 (overshooting cambiario en corrida), no inventa entradas falsas de capitales.
-            if _fae_kappa > 0.0 and _fae_eta_q > 0.0 and _idx_q_state >= 0 and _idx_res_shock >= 0:
+            # Canal FAE asimétrico por atraso cambiario (TANK_3S, régimen sin cepo; se apaga si se reimpone cepo):
+            if _fae_kappa > 0.0 and not _cepo_active and _fae_eta_q > 0.0 and _idx_q_state >= 0 and _idx_res_shock >= 0:
                 _q_prev = float(z_curr[_idx_q_state])
                 if _q_prev < 0.0:
                     eps_step[_idx_res_shock] += _fae_kappa * _fae_eta_q * _q_prev
 
-            z_curr = P @ z_curr + Q @ eps_step
-
-            # Si el usuario define un sendero de anclas de régimen para el paso 'step', usarlo;
-            # de lo contrario, mantener dynamic_ss como base
+            # Anclas del paso (necesarias antes de evaluar observables sombra en el motor de bandas)
             if target_steady_states and step in target_steady_states:
                 ss_step = {**dynamic_ss, **target_steady_states[step]}
                 if adaptive_anchors:
@@ -1209,11 +1307,174 @@ class BacktestEngine:
                 ss_step = dict(dynamic_ss)
 
             Z_key_step, D_key_step = model.key_output_matrix(p_m, ss_step)
-            step_out = D_key_step + Z_key_step @ z_curr
-            sim_oos[step, :] = step_out
-
             Z_ext_step, D_ext_step, _ = model.extended_observable_matrix(p_m, ss_step)
-            ext_oos[step, :] = D_ext_step + Z_ext_step @ z_curr
+
+            if _bp_on and _idx_tcr_ext >= 0:
+                # 1) Calcular estado y observables sombra (incluyendo presión endógena y eventual shock eps_e/eps_q)
+                z_sh = _P_curr @ z_curr + _Q_curr @ eps_step
+                y_sh = D_ext_step + Z_ext_step @ z_sh
+                tcr_sh = float(y_sh[_idx_tcr_ext])
+                tcr_shadow_init = tcr_sh
+                pi_sh_ann = float(y_sh[_idx_pi_ext]) if _idx_pi_ext >= 0 else _pi_prev_ann
+                pi_sh_q = float(max(1.0 + pi_sh_ann / 100.0, 0.2)) ** 0.25 - 1.0
+
+                # 2) Evolución explícita de la banda superior (ARS -> TCR)
+                if str(_bp.get("upper_rule", "ipc_lag")) == "fixed_crawl":
+                    band_g_q = (1.0 + float(_bp.get("upper_crawl_m_pct", 1.0)) / 100.0) ** 3 - 1.0
+                else:
+                    band_g_q = float(max(1.0 + _pi_prev_ann / 100.0, 0.2)) ** 0.25 - 1.0
+                _band_upper_ars *= (1.0 + band_g_q)
+                _band_lower_ars *= (1.0 + float(_bp.get("lower_crawl_m_pct", -1.0)) / 100.0) ** 3
+                _tcr_max_curr = _tcr_max_curr * ((1.0 + band_g_q) * 1.006) / max(1.0 + pi_sh_q, 0.2)
+                tcr_alert = _tcr_max_curr * (1.0 - float(_bp.get("alert_margin_pct", 3.0)) / 100.0)
+
+                # Ganancias contemporáneas exactas (Z_ext @ Q) para calibrar cada defensa
+                g_q_tcr = float(Z_ext_step[_idx_tcr_ext, :] @ _Q_curr[:, _idx_q_shock]) if _idx_q_shock >= 0 else 1.0
+                g_i_tna = float(Z_ext_step[_idx_i_ext, :] @ _Q_curr[:, _idx_i_shock]) if (_idx_i_ext >= 0 and _idx_i_shock >= 0) else 1.0
+                g_b_br = float(Z_ext_step[_idx_br_ext, :] @ _Q_curr[:, _idx_b_shock]) if (_idx_br_ext >= 0 and _idx_b_shock >= 0) else 1.0
+                g_q_tcr = g_q_tcr if abs(g_q_tcr) > 1e-4 else 1.0
+                g_i_tna = g_i_tna if abs(g_i_tna) > 1e-4 else 1.0
+                g_b_br = g_b_br if abs(g_b_br) > 1e-4 else 1.0
+
+                actions: List[str] = []
+                rate_added = 0.0
+                rin_sold = 0.0
+                brecha_added = 0.0
+                trigger_endgame = False
+
+                if _cepo_active:
+                    # Régimen de cepo ya activo: oficial topeado en techo, presión excedente -> brecha CCL
+                    if tcr_sh > _tcr_max_curr and _idx_q_shock >= 0:
+                        exc_pct = (tcr_sh / _tcr_max_curr - 1.0) * 100.0
+                        eps_step[_idx_q_shock] -= (tcr_sh - _tcr_max_curr) / g_q_tcr
+                        if _idx_b_shock >= 0:
+                            d_br = 1.60 * exc_pct
+                            eps_step[_idx_b_shock] += d_br / g_b_br
+                            brecha_added += d_br
+                        z_sh = _P_curr @ z_curr + _Q_curr @ eps_step
+                        y_sh = D_ext_step + Z_ext_step @ z_sh
+                        tcr_sh = float(y_sh[_idx_tcr_ext])
+                        actions.append(f"Cepo activo: TCR topeado en {_tcr_max_curr:.1f} → Brecha +{brecha_added:.1f} pp")
+                    else:
+                        actions.append("Cepo activo (dentro de techo)")
+                elif not _band_broken:
+                    order_list = list(_bp.get("defense_order") or ["rate", "fx_interv"])
+                    rate_cap = float(_bp.get("rate_cap_tna", 55.0))
+                    rate_agg = float(_bp.get("rate_aggressiveness", 1.6))
+                    gamma_iv = float(_bp.get("gamma_interv_bn", 0.65))
+                    br_spill = float(_bp.get("brecha_spillover", 0.45))
+                    rin_floor = float(_bp.get("rin_floor_bn", -5.0))
+
+                    for def_step in order_list:
+                        if def_step == "rate" and bool(_bp.get("enable_rate_defense", True)):
+                            if tcr_sh > tcr_alert and _idx_i_ext >= 0 and _idx_i_shock >= 0:
+                                i_cur = float(y_sh[_idx_i_ext])
+                                if i_cur < rate_cap:
+                                    exc_al_pct = (tcr_sh / tcr_alert - 1.0) * 100.0
+                                    di = min(rate_agg * exc_al_pct, rate_cap - i_cur)
+                                    if di > 0.05:
+                                        eps_step[_idx_i_shock] += di / g_i_tna
+                                        rate_added += di
+                                        z_sh = _P_curr @ z_curr + _Q_curr @ eps_step
+                                        y_sh = D_ext_step + Z_ext_step @ z_sh
+                                        tcr_sh = float(y_sh[_idx_tcr_ext])
+                                        actions.append(f"Tasa +{di:.1f} pp (hasta {float(y_sh[_idx_i_ext]):.1f}% TNA)")
+                        elif def_step == "fx_interv" and bool(_bp.get("enable_fx_interv", True)):
+                            if tcr_sh > _tcr_max_curr and _idx_q_shock >= 0:
+                                rin_cur = float(y_sh[_idx_rin_ext]) if _idx_rin_ext >= 0 else 10.0
+                                if rin_cur > rin_floor:
+                                    exc_roof_pct = (tcr_sh / _tcr_max_curr - 1.0) * 100.0
+                                    d_res = -gamma_iv * exc_roof_pct
+                                    d_br = br_spill * exc_roof_pct
+                                    eps_step[_idx_q_shock] -= (tcr_sh - _tcr_max_curr) / g_q_tcr
+                                    if _idx_res_shock >= 0:
+                                        eps_step[_idx_res_shock] += d_res
+                                    if _idx_b_shock >= 0:
+                                        eps_step[_idx_b_shock] += d_br / g_b_br
+                                    rin_sold += abs(d_res)
+                                    brecha_added += d_br
+                                    z_sh = _P_curr @ z_curr + _Q_curr @ eps_step
+                                    y_sh = D_ext_step + Z_ext_step @ z_sh
+                                    tcr_sh = float(y_sh[_idx_tcr_ext])
+                                    rin_after = float(y_sh[_idx_rin_ext]) if _idx_rin_ext >= 0 else rin_cur
+                                    actions.append(f"Venta RIN -{abs(d_res):.2f} bn en techo {_tcr_max_curr:.1f} (Brecha +{d_br:.1f} pp)")
+                                    if rin_after <= rin_floor:
+                                        trigger_endgame = True
+                                else:
+                                    trigger_endgame = True
+
+                    # Si tras los escalones defensivos aún perfora el techo sin defensa FX habilitada o sin munición:
+                    if not trigger_endgame and tcr_sh > _tcr_max_curr and not bool(_bp.get("enable_fx_interv", True)):
+                        if str(_bp.get("endgame", "float")) == "cepo":
+                            trigger_endgame = True
+                        else:
+                            _band_broken = True
+                            actions.append("Flotación libre sobre techo (sin intervención FX)")
+
+                    if trigger_endgame:
+                        endgame_mode = str(_bp.get("endgame", "float"))
+                        if endgame_mode == "cepo":
+                            _cepo_active = True
+                            # Resolver matrices en modo cepo (fae_open_regime = 0.0) para pasos siguientes
+                            if model.code == "TANK_3S" and _P_cepo is None:
+                                _p_cepo = {**p_m, "fae_open_regime": 0.0}
+                                _sol_cepo = model.solve(_p_cepo, compute_moments=False)
+                                if _sol_cepo.get("solved", False):
+                                    _P_cepo, _Q_cepo = _sol_cepo["P"], _sol_cepo["Q"]
+                            if tcr_sh > _tcr_max_curr and _idx_q_shock >= 0:
+                                exc_pct = (tcr_sh / _tcr_max_curr - 1.0) * 100.0
+                                eps_step[_idx_q_shock] -= (tcr_sh - _tcr_max_curr) / g_q_tcr
+                                if _idx_b_shock >= 0:
+                                    d_br = 1.60 * exc_pct
+                                    eps_step[_idx_b_shock] += d_br / g_b_br
+                                    brecha_added += d_br
+                                z_sh = _P_curr @ z_curr + _Q_curr @ eps_step
+                                y_sh = D_ext_step + Z_ext_step @ z_sh
+                                tcr_sh = float(y_sh[_idx_tcr_ext])
+                            actions.append(f"🔒 REIMPOSICIÓN CEPO (RIN ≤ {rin_floor:.1f} bn): FAE apagado, presión → Brecha")
+                        else:
+                            _band_broken = True
+                            # Si en este mismo paso se había reprimido el TCR justo antes de quebrar, soltarlo
+                            if rin_sold > 0.0 and tcr_shadow_init > _tcr_max_curr and _idx_q_shock >= 0:
+                                exc_rem = tcr_shadow_init - _tcr_max_curr
+                                eps_step[_idx_q_shock] += 0.50 * exc_rem / g_q_tcr
+                                z_sh = _P_curr @ z_curr + _Q_curr @ eps_step
+                                y_sh = D_ext_step + Z_ext_step @ z_sh
+                                tcr_sh = float(y_sh[_idx_tcr_ext])
+                            actions.append(f"🔴 QUIEBRE BANDA (RIN ≤ {rin_floor:.1f} bn): Soltar TC / Overshooting")
+                else:
+                    actions.append("Flotación libre (banda abandonada)")
+
+                z_curr = _P_curr @ z_curr + _Q_curr @ eps_step
+                step_out = D_key_step + Z_key_step @ z_curr
+                ext_step_vals = D_ext_step + Z_ext_step @ z_curr
+
+                _band_events.append({
+                    "trimestre": oos_quarters[step],
+                    "band_upper_ars": round(_band_upper_ars, 0),
+                    "tcr_max": round(_tcr_max_curr, 1),
+                    "tcr_shadow": round(tcr_shadow_init, 1),
+                    "tcr_eff": round(float(ext_step_vals[_idx_tcr_ext]), 1),
+                    "rate_added_pp": round(rate_added, 2),
+                    "rin_sold_bn": round(rin_sold, 2),
+                    "brecha_added_pp": round(brecha_added, 2),
+                    "rin_stock_bn": round(float(ext_step_vals[_idx_rin_ext]), 2) if _idx_rin_ext >= 0 else np.nan,
+                    "regime": "Cepo" if _cepo_active else ("Flotación" if _band_broken else "Banda"),
+                    "accion": " · ".join(actions) if actions else "Dentro de banda (sin intervención)",
+                })
+
+                # Si se activó cepo en este paso, cambiar matrices a régimen cerrado para los pasos siguientes
+                if _cepo_active and _P_cepo is not None:
+                    _P_curr, _Q_curr = _P_cepo, _Q_cepo
+
+                _pi_prev_ann = float(ext_step_vals[_idx_pi_ext]) if _idx_pi_ext >= 0 else _pi_prev_ann
+                sim_oos[step, :] = step_out
+                ext_oos[step, :] = ext_step_vals
+            else:
+                z_curr = _P_curr @ z_curr + _Q_curr @ eps_step
+                step_out = D_key_step + Z_key_step @ z_curr
+                sim_oos[step, :] = step_out
+                ext_oos[step, :] = D_ext_step + Z_ext_step @ z_curr
 
             # Aprendizaje adaptativo de expectativas (Credibilidad FMI + Gatillo de Cambio de Régimen 2016-2019):
             # Si la credibilidad es imperfecta (credibility_weight < 1.0):
@@ -1266,6 +1527,7 @@ class BacktestEngine:
             index=oos_quarters,
             columns=list(NUMERIC_OBS_COLUMNS),
         )
+        self.last_band_events[model.code] = _band_events
         df_sim_oos = pd.DataFrame(
             sim_oos,
             index=oos_quarters,
@@ -1285,6 +1547,7 @@ class BacktestEngine:
         target_steady_states: Optional[Dict[int, Dict[str, float]]] = None,
         adaptive_anchors: bool = False,
         credibility_weight: float = 1.0,
+        fx_band_policy: Optional[Dict[str, Any]] = None,
     ) -> PseudoOOSResult:
         r"""
         Ejecuta el torneo interactivo de Pseudo Out-of-Sample Forecasting sobre todas las escuelas
@@ -1324,6 +1587,7 @@ class BacktestEngine:
 
         dict_simulated_paths: Dict[str, pd.DataFrame] = {}
         dict_extended_paths: Dict[str, pd.DataFrame] = {}
+        dict_band_events: Dict[str, List[Dict[str, Any]]] = {}
         ranking_rows: List[Dict[str, Any]] = []
         H_eval = len(oos_eval_quarters)
 
@@ -1341,12 +1605,17 @@ class BacktestEngine:
                 target_steady_states=target_steady_states,
                 adaptive_anchors=adaptive_anchors,
                 credibility_weight=credibility_weight,
+                fx_band_policy=fx_band_policy,
             )
             dict_simulated_paths[model.code] = sim_oos
             if model.code in self.last_oos_extended:
                 dict_extended_paths[model.code] = self.last_oos_extended[model.code].copy()
                 if model.short_name != model.code:
                     dict_extended_paths[model.short_name] = self.last_oos_extended[model.code].copy()
+            if model.code in self.last_band_events:
+                dict_band_events[model.code] = list(self.last_band_events[model.code])
+                if model.short_name != model.code:
+                    dict_band_events[model.short_name] = list(self.last_band_events[model.code])
             if model.short_name != model.code:
                 dict_simulated_paths[model.short_name] = sim_oos
 
@@ -1438,6 +1707,7 @@ class BacktestEngine:
             df_metrics_oos,
             dict_extended_paths=dict_extended_paths,
             df_observed_extended=df_observed_extended,
+            dict_band_events=dict_band_events,
         )
 
     def diagnose_theil_error(

@@ -172,3 +172,16 @@ Cuando el interruptor está activo, podés ajustar las tres elasticidades del ca
 * `eta_fae_r` (default **`0.035`** USD bn/trim por `+1 pp` de tasa real): alivio financiero por *carry trade* / defensa monetaria.
 
 > **Buenas prácticas:** Con `fae_open_regime = 1.0`, **no cargues fugas arbitrarias en `eps_res`** en escenarios de estrés 2027; cargá únicamente el shock de origen (`eps_embi`, `eps_e`, `eps_tot`) y dejá que `TANK_3S` calcule endógenamente el drenaje de `reservas_netas_var` y `rin_stock_bn`. Reservá `eps_res` solo para flujos exógenos discretos (desembolsos FMI/organismos, pagos de capital o emisiones soberanas).
+
+---
+
+## 7. Bandas Cambiarias y Escalera de Reacción de Política (Pestaña 4, Opcional)
+
+En el Laboratorio OOS (Pestaña 4), el expander **`🛡️ Bandas Cambiarias y Escalera de Reacción de Política (Opcional)`** (apagado por defecto para no alterar backtests históricos) permite simular la reacción secuencial del BCRA cuando la presión cambiaria (sea **100% endógena** por EMBI/TdI o impulsada por un shock `eps_e` de intento de corrida) se acerca o supera el techo de la banda:
+
+1. **Techo explícito en ARS → conversión exacta a TCR:** ingresás el TCN oficial y el techo de banda en pesos al trimestre de corte (ej. `\$1.514` y `\$1.680` en `2026Q3`), y elegís si el techo ajusta **indexado a inflación pasada ($\pi_{t-1}$)** o por **crawling fijo (% mensual)**.
+2. **Orden de reacción reordenable y switches individuales:** elegís entre **`1° Suba de Tasa → 2° Venta de RIN`** o **`1° Venta de RIN → 2° Suba de Tasa`**, con switches ON/OFF y topes configurables (`rate_cap_tna`, `gamma_interv_bn`, `rin_floor_bn`).
+3. **Desenlace al perforar `rin_floor_bn`:**
+   * **`🔴 Soltar TC (Flotación / Overshooting)`:** se abandona el techo y el TCR libera la presión acumulada.
+   * **`🔒 Reimponer Cepo`:** mantiene el oficial en el techo, apaga dinámicamente `fae_open_regime` (`1 → 0`) en los trimestres siguientes y descarga la presión reprimida en `brecha_ccl`.
+4. **Bitácora Trimestral de Reacciones:** al ejecutar la corrida, la app despliega una tabla paso a paso detallando el techo nominal/real, el TCR sombra vs. efectivo, la tasa agregada, las reservas vendidas y el cambio de régimen.

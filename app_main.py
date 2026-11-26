@@ -21,6 +21,7 @@ from plotly.subplots import make_subplots
 from scipy.stats import gaussian_kde
 import streamlit as st
 
+from core.backtest import DEFAULT_FX_BAND_POLICY, FX_BAND_PRESETS
 from core import (
     BacktestEngine,
     BaseDSGEModel,
@@ -1316,6 +1317,7 @@ def get_cached_pseudo_oos(
     steady_state: Dict[str, float],
     adaptive_anchors: bool = False,
     credibility_weight: float = 1.0,
+    fx_band_policy: Optional[Dict[str, Any]] = None,
 ):
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
     engine = BacktestEngine(df_hist, steady_state=steady_state)
@@ -1330,6 +1332,7 @@ def get_cached_pseudo_oos(
         target_steady_states=target_steady_states,
         adaptive_anchors=adaptive_anchors,
         credibility_weight=credibility_weight,
+        fx_band_policy=fx_band_policy,
     )
 
 
@@ -1347,6 +1350,7 @@ def get_cached_pseudo_oos_extended(
     steady_state: Dict[str, float],
     adaptive_anchors: bool = False,
     credibility_weight: float = 1.0,
+    fx_band_policy: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, Dict[str, pd.DataFrame]]:
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
     engine = BacktestEngine(df_hist, steady_state=steady_state)
@@ -1361,6 +1365,7 @@ def get_cached_pseudo_oos_extended(
         target_steady_states=target_steady_states,
         adaptive_anchors=adaptive_anchors,
         credibility_weight=credibility_weight,
+        fx_band_policy=fx_band_policy,
     )
     return res, dict(engine.last_oos_extended)
 
@@ -3784,6 +3789,101 @@ with tabs[3]:
                 )
             )
 
+        # ----------------------------------------------------------------------
+        # Panel Opcional: Bandas Cambiarias y Escalera de Reacción de Política
+        # ----------------------------------------------------------------------
+        _tcn_cut_default = 1514.0
+        _df_m_bp = st.session_state.get("df_monthly")
+        if _df_m_bp is not None and not _df_m_bp.empty and "tc_oficial" in _df_m_bp.columns:
+            _df_m_bp_q = _df_m_bp.copy()
+            if "trimestre" not in _df_m_bp_q.columns:
+                _df_m_bp_q["trimestre"] = pd.to_datetime(_df_m_bp_q["fecha"].astype(str) + "-01", errors="coerce").dt.to_period("Q").astype(str)
+            _sub_tc = _df_m_bp_q[_df_m_bp_q["trimestre"].astype(str) == str(clean_cut)]["tc_oficial"].dropna()
+            if not _sub_tc.empty:
+                _tcn_cut_default = round(float(_sub_tc.iloc[-1]), 2)
+
+        fx_band_policy: Optional[Dict[str, Any]] = None
+        with st.expander("🛡️ Bandas Cambiarias y Escalera de Reacción de Política (Opcional)", expanded=False):
+            bp_enabled = st.checkbox(
+                "Activar Bandas Cambiarias y Reglas de Defensa ante Estrés",
+                value=False,
+                key="cf_fx_band_enabled",
+                help=(
+                    "Desactivado (default): comportamiento clásico sin cambios. "
+                    "Activado: evalúa en cada trimestre el TCR sombra (tanto endógeno como con shocks eps_e) contra el techo explícito "
+                    "de la banda en ARS y dispara en el orden elegido Tasa / Venta de RIN hasta el desenlace final (Soltar TC o Cepo)."
+                ),
+            )
+            if bp_enabled:
+                _bp_preset_opts = ["-- Personalizado --"] + list(FX_BAND_PRESETS.keys())
+                _bp_preset_sel = st.selectbox(
+                    "Preset de Escalera de Reacción:",
+                    options=_bp_preset_opts,
+                    index=1,
+                    key="cf_fx_band_preset",
+                )
+                _bp_pvals = FX_BAND_PRESETS.get(_bp_preset_sel, DEFAULT_FX_BAND_POLICY)
+
+                _bc1, _bc2, _bc3 = st.columns(3)
+                _bp_tcn_cut = float(_bc1.number_input("TCN Oficial al corte (ARS):", min_value=1.0, value=float(_tcn_cut_default), step=10.0, key="cf_bp_tcn_cut"))
+                _bp_upper_ars = float(_bc2.number_input("Techo Banda Superior al corte (ARS):", min_value=1.0, value=round(_tcn_cut_default * 1.11, 0), step=10.0, key="cf_bp_upper_ars"))
+                _bp_rule = _bc3.selectbox(
+                    "Regla de ajuste del techo:",
+                    options=["ipc_lag", "fixed_crawl"],
+                    format_func=lambda r: "Indexada a Inflación pasada (π_{t-1})" if r == "ipc_lag" else "Crawling fijo (% mensual)",
+                    key="cf_bp_upper_rule",
+                )
+
+                _bc4, _bc5, _bc6 = st.columns(3)
+                _bp_order_lbl = _bc4.selectbox(
+                    "Orden de Reacción del Gobierno:",
+                    options=["rate_first", "fx_first"],
+                    index=0 if _bp_pvals.get("defense_order", ["rate", "fx_interv"])[0] == "rate" else 1,
+                    format_func=lambda o: "1° Suba de Tasa → 2° Venta de RIN" if o == "rate_first" else "1° Venta de RIN → 2° Suba de Tasa",
+                    key="cf_bp_order",
+                )
+                _bp_endgame = _bc5.radio(
+                    "Desenlace si se agotan defensas:",
+                    options=["float", "cepo"],
+                    index=0 if _bp_pvals.get("endgame", "float") == "float" else 1,
+                    format_func=lambda e: "🔴 Soltar TC (Flotación / Overshooting)" if e == "float" else "🔒 Reimponer Cepo (Apaga FAE → Brecha)",
+                    key="cf_bp_endgame",
+                )
+                _bp_crawl_m = float(_bc6.number_input("Crawling techo (% mens., si fijo):", min_value=0.0, max_value=15.0, value=1.0, step=0.25, key="cf_bp_crawl_m"))
+
+                _bd1, _bd2, _bd3, _bd4 = st.columns(4)
+                _bp_en_rate = _bd1.checkbox("Activar Defensa Tasa", value=bool(_bp_pvals.get("enable_rate_defense", True)), key="cf_bp_en_rate")
+                _bp_rate_cap = float(_bd2.slider("Tope Tasa (% TNA):", 25.0, 90.0, float(_bp_pvals.get("rate_cap_tna", 55.0)), 1.0, key="cf_bp_rate_cap"))
+                _bp_en_fx = _bd3.checkbox("Activar Venta RIN", value=bool(_bp_pvals.get("enable_fx_interv", True)), key="cf_bp_en_fx")
+                _bp_rin_floor = float(_bd4.slider("Piso RIN (USD bn):", -15.0, 5.0, float(_bp_pvals.get("rin_floor_bn", -5.0)), 0.5, key="cf_bp_rin_floor"))
+
+                _be1, _be2 = st.columns(2)
+                _bp_gamma_iv = float(_be1.slider("Intensidad Venta RIN (USD bn por +1% TCR defendido):", 0.20, 1.50, float(_bp_pvals.get("gamma_interv_bn", 0.65)), 0.05, key="cf_bp_gamma_iv"))
+                _bp_alert_m = float(_be2.slider("Zona de alerta previa al techo (%):", 0.0, 8.0, 3.0, 0.5, key="cf_bp_alert_m"))
+
+                fx_band_policy = {
+                    **DEFAULT_FX_BAND_POLICY,
+                    "enabled": True,
+                    "tcn_cut": _bp_tcn_cut,
+                    "band_upper_ars": _bp_upper_ars,
+                    "upper_rule": _bp_rule,
+                    "upper_crawl_m_pct": _bp_crawl_m,
+                    "alert_margin_pct": _bp_alert_m,
+                    "defense_order": ["rate", "fx_interv"] if _bp_order_lbl == "rate_first" else ["fx_interv", "rate"],
+                    "enable_rate_defense": _bp_en_rate,
+                    "rate_cap_tna": _bp_rate_cap,
+                    "enable_fx_interv": _bp_en_fx,
+                    "gamma_interv_bn": _bp_gamma_iv,
+                    "rin_floor_bn": _bp_rin_floor,
+                    "endgame": _bp_endgame,
+                }
+                _tcr_cut_preview = float(st.session_state["df_hist"].loc[st.session_state["df_hist"]["trimestre"].astype(str) == str(clean_cut), "tcr"].iloc[0]) if not st.session_state["df_hist"].empty else 103.0
+                _tcr_max_preview = _tcr_cut_preview * (_bp_upper_ars / max(_bp_tcn_cut, 1.0))
+                st.caption(
+                    f"📐 Techo real inicial implícito al corte `{clean_cut}`: **`TCR = {_tcr_max_preview:.1f}`** "
+                    f"(margen `+{(_bp_upper_ars / max(_bp_tcn_cut, 1.0) - 1.0) * 100.0:.1f}%` desde `${_bp_tcn_cut:,.0f}` hasta `${_bp_upper_ars:,.0f}`)."
+                )
+
         _run_ctx_key = (
             str(clean_cut),
             int(sel_horizon),
@@ -3792,6 +3892,7 @@ with tabs[3]:
             str(seq_ref_code),
             tuple(sorted(cond_channels_set)),
             round(float(oos_pi_ext_q), 4),
+            json.dumps(fx_band_policy, sort_keys=True) if fx_band_policy else "no_band",
         )
         _c_btn_oos, _c_info_oos = st.columns([1.4, 2.6])
         run_oos_clicked = _c_btn_oos.button(
@@ -4019,6 +4120,7 @@ with tabs[3]:
                 steady_state=st.session_state["steady_state"],
                 adaptive_anchors=bool(enable_adaptive_anchors) if use_prospective_anchor else False,
                 credibility_weight=float(credibility_val) if use_prospective_anchor else 1.0,
+                fx_band_policy=fx_band_policy,
             )
             st.session_state["oos_lab_cached_run"] = {
                 "ctx": _run_ctx_key,
@@ -4035,6 +4137,12 @@ with tabs[3]:
         if _active_bundle.get("audit_df") is not None:
             with st.expander("📋 Auditoría de Expectativas y Sorpresas Netas (Ajuste Secuencial)", expanded=True):
                 st.dataframe(_active_bundle["audit_df"], use_container_width=True, hide_index=True)
+
+        _band_ev_map = getattr(oos_res, "dict_band_events", {}) or {}
+        _band_ev_primary = _band_ev_map.get(active_codes[0], []) if active_codes else []
+        if _band_ev_primary:
+            with st.expander(f"🛡️ Bitácora Trimestral de Bandas Cambiarias y Reacciones ({active_codes[0]})", expanded=True):
+                st.dataframe(pd.DataFrame(_band_ev_primary), use_container_width=True, hide_index=True)
 
         df_obs_win = oos_res.df_observed_window
         sim_paths_oos = oos_res.dict_simulated_paths
