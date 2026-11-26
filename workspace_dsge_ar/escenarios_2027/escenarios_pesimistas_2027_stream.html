@@ -29,10 +29,13 @@
             4B · Pesimista con Anclas
           </button>
           <button id="btn-s5" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer">
-            5 · Desanclado 2018–19
+            5 · Desanclado (TC Exógeno)
+          </button>
+          <button id="btn-s5e" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer">
+            5B · Desanclado (TC Endógeno)
           </button>
           <button id="btn-cmp" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer">
-            ⚖️ Comparativa 4B vs 5
+            ⚖️ Comparativa (3 Escenarios)
           </button>
         </div>
       </div>
@@ -117,17 +120,18 @@
     <!-- Comparison Panel -->
     <section id="compare-section" class="hidden rounded-xl p-5 border space-y-4">
       <div>
-        <h2 class="text-base font-bold">⚖️ Tabla Comparativa Directa — Escenario 4B vs. Escenario 5 (2027)</h2>
-        <p class="text-xs opacity-70">Mismos shocks externos/electorales de origen; la diferencia central es el anclaje vs. desanclaje nominal tipo 2018–2019</p>
+        <h2 class="text-base font-bold">⚖️ Tabla Comparativa Directa — 4B vs. 5 (TC Exógeno) vs. 5B (TC Endógeno)</h2>
+        <p class="text-xs opacity-70">Mismos shocks externos/electorales de origen; 5 fija el dólar con eps_e y 5B lo determina 100% endógenamente vía UIP sin cepo (eta_q_embi=0,40)</p>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-xs border-collapse">
           <thead>
             <tr id="cmp-head-row" class="border-b opacity-75 text-left">
               <th class="py-2 pr-3 font-semibold">Indicador Clave</th>
-              <th class="py-2 px-3 font-semibold text-right">4B · Pesimista con Anclas</th>
-              <th class="py-2 px-3 font-semibold text-right">5 · Desanclado 2018–19</th>
-              <th class="py-2 pl-3 font-semibold text-right">Brecha (5 vs 4B)</th>
+              <th class="py-2 px-3 font-semibold text-right">4B · Con Anclas</th>
+              <th class="py-2 px-3 font-semibold text-right">5 · Desanclado (TC Exóg.)</th>
+              <th class="py-2 px-3 font-semibold text-right">5B · Desanclado (TC Endóg.)</th>
+              <th class="py-2 pl-3 font-semibold text-right">Dif. (5B vs 5)</th>
             </tr>
           </thead>
           <tbody id="compare-tbody" class="font-mono tabular-nums"></tbody>
@@ -337,6 +341,55 @@ const DATA = {
       { m: "27-07", v: 3.38, fc: true  }, { m: "27-08", v: 3.47, fc: true  }, { m: "27-09", v: 3.58, fc: true  },
       { m: "27-10", v: 3.69, fc: true  }, { m: "27-11", v: 3.81, fc: true  }, { m: "27-12", v: 3.94, fc: true  }
     ]
+  },
+  s5e: {
+    id: "s5e",
+    name: "Escenario 5B — Pesimista Desanclado (TC 100% Endógeno)",
+    subtitle: "Mismos shocks electorales/externos que Escenario 5, pero SIN imponer el dólar (eps_e = 0): el dólar oficial deriva endógenamente a $2.776 (+64,4% dic–dic), IPC 47,9%, salario real -12,0% y PIB -1,10%.",
+    cards: {
+      ipc_2026_acum: 32.8, ipc_2027_acum: 47.9, ipc_27_vs_26_pp: 15.1, ipc_m_avg_27: 3.32, ipc_m_max_27: 4.12,
+      tcn_dic26: 1689, tcn_dic27: 2776, tcn_var_dic_dic: 64.4,
+      pib_var_27: -1.10, pib_27q4_yoy: -2.57,
+      nt_var_27: -2.82, nt_27q4_yoy: -4.68,
+      ind_var_27: -1.15, ind_27q4_yoy: -0.81,
+      rin_26q4: 6.50, rin_27q4: -2.91, rin_diff_27: -9.40, res_flow_27: -30.31,
+      sal_var_27: -12.03, sal_q4_var: -17.30, sal_26q4_idx: 109.8, sal_27q4_idx: 90.8,
+      tcr_26q4: 106.7, tcr_27q4: 121.4, tcr_var_27: 10.70, tcr_q4_var: 13.79
+    },
+    narrative: [
+      { title: "1. Dólar 100% endógeno a $2.776 (+64,4% dic–dic)", text: "Sin cargar ningún shock cambiario manual (eps_e = 0), el canal UIP sin cepo (eta_q_embi = 0,40, eta_q_r = 0,02, eta_q_rin = 0,02, calibrado sobre 2016–19 y 2025–26) lleva el dólar oficial de $1.689 (dic-26) a $2.776 (dic-27) y el TCR a 121,4 — prácticamente igual que el Escenario 5 manual ($2.766)." },
+      { title: "2. Ajuste cambiario más temprano = menor golpe de hoja de balance", text: "A diferencia del Escenario 5 (que concentraba la devaluación en 2027Q3), el TC endógeno empieza a deslizarse desde 2026Q4 ($1.689 vs $1.597). Eso suaviza la contracción del PIB a -1,10% anual (-2,57% i.a. en Q4) y deja a la industria en -1,15% anual." },
+      { title: "3. Misma tijera inflacionaria y salarial que 2018–19", text: "La inflación acumulada de 2027 cierra en 47,9% (+15,1 pp vs 2026), con un promedio de 3,32%/mes y pico de 4,12% en dic-27. El salario real cae -12,0% anual (-17,3% Q4/Q4), confirmando que el costo distributivo viene del desanclaje nominal." },
+      { title: "4. Clave para contar al aire (validez metodológica)", text: "Muestra que el modelo NO necesita que le impongas el dólar a mano: cargando sólo el estrés de riesgo país (EMBI 1.550 pb), brecha (26%), tasa (44%) y desanclaje de expectativas, el propio modelo converge a un dólar en torno a $2.775 (rango de sensibilidad $2.550–$3.000) y RIN en -2,9 bn." }
+    ],
+    shocks: [
+      { q: "2026Q4", e: 11.56, tcn: 1689, w: 5.50, i: 28.0, embi: 870, b: 10.5, tot: 142, reg: 14.1, pi_meta: 38.4 },
+      { q: "2027Q1", e: 12.70, tcn: 1903, w: 4.80, i: 34.0, embi: 1100, b: 15.0, tot: 138, reg: 15.0, pi_meta: 42.9 },
+      { q: "2027Q2", e: 13.27, tcn: 2156, w: 5.20, i: 39.0, embi: 1300, b: 20.0, tot: 134, reg: 10.0, pi_meta: 46.1 },
+      { q: "2027Q3", e: 13.89, tcn: 2456, w: 5.50, i: 44.0, embi: 1550, b: 26.0, tot: 132, reg: 6.0, pi_meta: 48.4 },
+      { q: "2027Q4", e: 13.04, tcn: 2776, w: 5.20, i: 40.0, embi: 1350, b: 19.0, tot: 133, reg: 30.0, pi_meta: 50.0 }
+    ],
+    quarterly: [
+      { q: "2025Q4", fc: false, pib_idx: 156.64, pib_yoy: 2.2, nt_idx: 154.03, nt_yoy: 1.9, ind_idx: 122.62, ind_yoy: 0.7, rin: -0.64, qoq: -1.33, sal: 114.31, tcr: 116.69 },
+      { q: "2026Q1", fc: false, pib_idx: 154.63, pib_yoy: 2.4, nt_idx: 153.49, nt_yoy: 1.7, ind_idx: 108.25, ind_yoy: 1.2, rin: 2.80, qoq: 3.44, sal: 111.80, tcr: 108.75 },
+      { q: "2026Q2", fc: false, pib_idx: 149.45, pib_yoy: 2.0, nt_idx: 146.39, nt_yoy: 1.3, ind_idx: 116.28, ind_yoy: 0.8, rin: 4.87, qoq: 2.07, sal: 112.45, tcr: 102.34 },
+      { q: "2026Q3", fc: false, pib_idx: 153.41, pib_yoy: -1.6, nt_idx: 150.89, nt_yoy: -2.0, ind_idx: 119.43, ind_yoy: -2.5, rin: 7.78, qoq: 2.91, sal: 112.72, tcr: 102.96 },
+      { q: "2026Q4", fc: true,  pib_idx: 156.24, pib_yoy: -0.3, nt_idx: 150.67, nt_yoy: -2.2, ind_idx: 119.85, ind_yoy: -2.3, rin: 6.50, qoq: -1.28, sal: 109.77, tcr: 106.66 },
+      { q: "2027Q1", fc: true,  pib_idx: 155.04, pib_yoy: 0.3, nt_idx: 151.48, nt_yoy: -1.3, ind_idx: 106.91, ind_yoy: -1.2, rin: 4.36, qoq: -2.14, sal: 105.22, tcr: 110.61 },
+      { q: "2027Q2", fc: true,  pib_idx: 148.92, pib_yoy: -0.4, nt_idx: 143.69, nt_yoy: -1.8, ind_idx: 115.00, ind_yoy: -1.1, rin: 1.77, qoq: -2.59, sal: 100.70, tcr: 114.68 },
+      { q: "2027Q3", fc: true,  pib_idx: 150.77, pib_yoy: -1.7, nt_idx: 145.70, nt_yoy: -3.4, ind_idx: 117.70, ind_yoy: -1.5, rin: -1.13, qoq: -2.90, sal: 96.29, tcr: 119.09 },
+      { q: "2027Q4", fc: true,  pib_idx: 152.23, pib_yoy: -2.6, nt_idx: 143.62, nt_yoy: -4.7, ind_idx: 118.88, ind_yoy: -0.8, rin: -2.91, qoq: -1.78, sal: 90.78, tcr: 121.37 }
+    ],
+    monthly_ipc: [
+      { m: "26-01", v: 2.21, fc: false }, { m: "26-02", v: 2.40, fc: false }, { m: "26-03", v: 3.73, fc: false },
+      { m: "26-04", v: 2.78, fc: false }, { m: "26-05", v: 2.34, fc: false }, { m: "26-06", v: 1.89, fc: false },
+      { m: "26-07", v: 1.90, fc: false }, { m: "26-08", v: 1.90, fc: false }, { m: "26-09", v: 1.85, fc: false },
+      { m: "26-10", v: 2.17, fc: true  }, { m: "26-11", v: 2.43, fc: true  }, { m: "26-12", v: 3.13, fc: true  },
+      { m: "27-01", v: 2.76, fc: true  }, { m: "27-02", v: 2.84, fc: true  }, { m: "27-03", v: 3.46, fc: true  },
+      { m: "27-04", v: 3.61, fc: true  }, { m: "27-05", v: 2.89, fc: true  }, { m: "27-06", v: 3.10, fc: true  },
+      { m: "27-07", v: 3.17, fc: true  }, { m: "27-08", v: 3.37, fc: true  }, { m: "27-09", v: 3.46, fc: true  },
+      { m: "27-10", v: 3.66, fc: true  }, { m: "27-11", v: 3.39, fc: true  }, { m: "27-12", v: 4.12, fc: true  }
+    ]
   }
 };
 
@@ -428,9 +481,9 @@ function applyThemeStyles() {
   });
 
   // Scenario buttons
-  ["btn-s4b", "btn-s5", "btn-cmp"].forEach(id => {
+  ["btn-s4b", "btn-s5", "btn-s5e", "btn-cmp"].forEach(id => {
     const el = document.getElementById(id);
-    const on = (id === "btn-s4b" && activeMode === "s4b") || (id === "btn-s5" && activeMode === "s5") || (id === "btn-cmp" && activeMode === "cmp");
+    const on = (id === "btn-s4b" && activeMode === "s4b") || (id === "btn-s5" && activeMode === "s5") || (id === "btn-s5e" && activeMode === "s5e") || (id === "btn-cmp" && activeMode === "cmp");
     el.style.backgroundColor = on ? T.btnActiveBg : T.btnBg;
     el.style.color = on ? T.btnActiveFg : T.fg;
     el.style.borderColor = on ? T.btnActiveBg : T.border;
@@ -718,24 +771,25 @@ function renderNotesAndShocks(sc) {
 
 function renderCompareTable() {
   const T = getP();
-  const a = DATA.s4b.cards, b = DATA.s5.cards;
+  const a = DATA.s4b.cards, b = DATA.s5.cards, c = DATA.s5e.cards;
   const rows = [
-    ["Inflación 2027 (Acum. Ene–Dic)", `${a.ipc_2027_acum.toFixed(1)}%`, `${b.ipc_2027_acum.toFixed(1)}%`, fmtSigned(b.ipc_2027_acum - a.ipc_2027_acum, 1, " pp")],
-    ["Dólar Oficial cierre Dic-2027", fmtARS(a.tcn_dic27), fmtARS(b.tcn_dic27), `+${fmtARS(b.tcn_dic27 - a.tcn_dic27)}`],
-    ["Dólar Oficial Var. Dic–Dic 2027", `+${a.tcn_var_dic_dic.toFixed(1)}%`, `+${b.tcn_var_dic_dic.toFixed(1)}%`, fmtSigned(b.tcn_var_dic_dic - a.tcn_var_dic_dic, 1, " pp")],
-    ["PIB 2027 (Var. Anual vs 2026)", fmtSigned(a.pib_var_27, 2), fmtSigned(b.pib_var_27, 2), fmtSigned(b.pib_var_27 - a.pib_var_27, 2, " pp")],
-    ["VAB No Transable 2027 (Var. Anual)", fmtSigned(a.nt_var_27, 2), fmtSigned(b.nt_var_27, 2), fmtSigned(b.nt_var_27 - a.nt_var_27, 2, " pp")],
-    ["VAB Industrial 2027 (Var. Anual)", fmtSigned(a.ind_var_27, 2), fmtSigned(b.ind_var_27, 2), fmtSigned(b.ind_var_27 - a.ind_var_27, 2, " pp")],
-    ["Stock RIN Netas cierre 2027Q4", `${a.rin_27q4.toFixed(2)} USD bn`, `${b.rin_27q4.toFixed(2)} USD bn`, fmtSigned(b.rin_27q4 - a.rin_27q4, 2, " bn")],
-    ["Salario Real 2027 (Var. Anual)", fmtSigned(a.sal_var_27, 2), fmtSigned(b.sal_var_27, 2), fmtSigned(b.sal_var_27 - a.sal_var_27, 2, " pp")],
-    ["TCR Real ITCRM cierre 2027Q4", `${a.tcr_27q4.toFixed(1)}`, `${b.tcr_27q4.toFixed(1)}`, fmtSigned(b.tcr_27q4 - a.tcr_27q4, 1, " pts")]
+    ["Inflación 2027 (Acum. Ene–Dic)", `${a.ipc_2027_acum.toFixed(1)}%`, `${b.ipc_2027_acum.toFixed(1)}%`, `${c.ipc_2027_acum.toFixed(1)}%`, fmtSigned(c.ipc_2027_acum - b.ipc_2027_acum, 1, " pp")],
+    ["Dólar Oficial cierre Dic-2027", fmtARS(a.tcn_dic27), fmtARS(b.tcn_dic27), fmtARS(c.tcn_dic27), `${c.tcn_dic27 >= b.tcn_dic27 ? "+" : "-"}${fmtARS(Math.abs(c.tcn_dic27 - b.tcn_dic27))}`],
+    ["Dólar Oficial Var. Dic–Dic 2027", `+${a.tcn_var_dic_dic.toFixed(1)}%`, `+${b.tcn_var_dic_dic.toFixed(1)}%`, `+${c.tcn_var_dic_dic.toFixed(1)}%`, fmtSigned(c.tcn_var_dic_dic - b.tcn_var_dic_dic, 1, " pp")],
+    ["PIB 2027 (Var. Anual vs 2026)", fmtSigned(a.pib_var_27, 2), fmtSigned(b.pib_var_27, 2), fmtSigned(c.pib_var_27, 2), fmtSigned(c.pib_var_27 - b.pib_var_27, 2, " pp")],
+    ["VAB No Transable 2027 (Var. Anual)", fmtSigned(a.nt_var_27, 2), fmtSigned(b.nt_var_27, 2), fmtSigned(c.nt_var_27, 2), fmtSigned(c.nt_var_27 - b.nt_var_27, 2, " pp")],
+    ["VAB Industrial 2027 (Var. Anual)", fmtSigned(a.ind_var_27, 2), fmtSigned(b.ind_var_27, 2), fmtSigned(c.ind_var_27, 2), fmtSigned(c.ind_var_27 - b.ind_var_27, 2, " pp")],
+    ["Stock RIN Netas cierre 2027Q4", `${a.rin_27q4.toFixed(2)} USD bn`, `${b.rin_27q4.toFixed(2)} USD bn`, `${c.rin_27q4.toFixed(2)} USD bn`, fmtSigned(c.rin_27q4 - b.rin_27q4, 2, " bn")],
+    ["Salario Real 2027 (Var. Anual)", fmtSigned(a.sal_var_27, 2), fmtSigned(b.sal_var_27, 2), fmtSigned(c.sal_var_27, 2), fmtSigned(c.sal_var_27 - b.sal_var_27, 2, " pp")],
+    ["TCR Real ITCRM cierre 2027Q4", `${a.tcr_27q4.toFixed(1)}`, `${b.tcr_27q4.toFixed(1)}`, `${c.tcr_27q4.toFixed(1)}`, fmtSigned(c.tcr_27q4 - b.tcr_27q4, 1, " pts")]
   ];
   document.getElementById("compare-tbody").innerHTML = rows.map(r => `
     <tr style="border-bottom: 1px solid ${T.border};">
       <td class="py-2 pr-3 font-sans font-medium">${r[0]}</td>
       <td class="py-2 px-3 text-right">${r[1]}</td>
-      <td class="py-2 px-3 text-right font-semibold">${r[2]}</td>
-      <td class="py-2 pl-3 text-right opacity-75">${r[3]}</td>
+      <td class="py-2 px-3 text-right">${r[2]}</td>
+      <td class="py-2 px-3 text-right font-semibold">${r[3]}</td>
+      <td class="py-2 pl-3 text-right opacity-75">${r[4]}</td>
     </tr>
   `).join("");
 }
@@ -909,11 +963,11 @@ function renderAll(mode) {
   activeMode = mode;
   const isCmp = mode === "cmp";
   document.getElementById("compare-section").classList.toggle("hidden", !isCmp);
-  activeKey = isCmp ? "s5" : mode;
+  activeKey = isCmp ? "s5e" : mode;
   const sc = DATA[activeKey];
 
   document.getElementById("header-subtitle").textContent = isCmp
-    ? "Comparativa directa entre Escenario 4B (anclas contenidas) y Escenario 5 (desanclaje 2018–19); los gráficos muestran el Escenario 5."
+    ? "Comparativa directa entre 4B (anclas), 5 (desanclado TC exógeno) y 5B (desanclado TC 100% endógeno); los gráficos muestran el 5B."
     : sc.subtitle;
 
   applyThemeStyles();
@@ -928,9 +982,10 @@ function renderAll(mode) {
 
 document.getElementById("btn-s4b").addEventListener("click", () => renderAll("s4b"));
 document.getElementById("btn-s5").addEventListener("click", () => renderAll("s5"));
+document.getElementById("btn-s5e").addEventListener("click", () => renderAll("s5e"));
 document.getElementById("btn-cmp").addEventListener("click", () => renderAll("cmp"));
 
-renderAll("s4b");
+renderAll("s5e");
 </script>
 </body>
 </html>
