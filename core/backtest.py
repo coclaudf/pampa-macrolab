@@ -1177,11 +1177,23 @@ class BacktestEngine:
         adaptive_delta: Dict[str, float] = {"pi_meta": 0.0, "pi_bienes_eq": 0.0, "pi_servicios_eq": 0.0}
         _idx_embi_ext = NUMERIC_OBS_COLUMNS.index("embi") if "embi" in NUMERIC_OBS_COLUMNS else -1
         _idx_dep_ext = NUMERIC_OBS_COLUMNS.index("dep_tc") if "dep_tc" in NUMERIC_OBS_COLUMNS else -1
+        _fae_kappa = float(np.clip(p_m.get("fae_open_regime", 0.0), 0.0, 1.0)) if model.code == "TANK_3S" else 0.0
+        _fae_eta_q = float(np.clip(p_m.get("eta_fae_q", 0.11), 0.0, 0.30))
+        _idx_q_state = model.state_names.index("q_gap") if "q_gap" in model.state_names else -1
+        _idx_res_shock = model.shock_names.index("eps_res") if "eps_res" in model.shock_names else -1
 
         for step in range(H_oos):
             eps_step = np.zeros(model.n_shocks)
             if custom_shocks and step in custom_shocks:
                 eps_step = map_semantic_shocks_to_model(custom_shocks[step], model.shock_names)
+
+            # Canal FAE asimétrico por atraso cambiario (TANK_3S, régimen sin cepo):
+            # Solo drena reservas cuando q_gap_{t-1} < 0 (TCR apreciado por debajo del equilibrio).
+            # Si q_gap_{t-1} >= 0 (overshooting cambiario en corrida), no inventa entradas falsas de capitales.
+            if _fae_kappa > 0.0 and _fae_eta_q > 0.0 and _idx_q_state >= 0 and _idx_res_shock >= 0:
+                _q_prev = float(z_curr[_idx_q_state])
+                if _q_prev < 0.0:
+                    eps_step[_idx_res_shock] += _fae_kappa * _fae_eta_q * _q_prev
 
             z_curr = P @ z_curr + Q @ eps_step
 

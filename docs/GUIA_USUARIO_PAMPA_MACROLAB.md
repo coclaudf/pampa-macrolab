@@ -167,8 +167,8 @@ En la barra lateral izquierda, debajo de *Tendencia Endógena / Histéresis (`g_
 
 ### Ajuste fino en el Sandbox (Pestaña 3 → `TANK_3S` → Bloque 3)
 Cuando el interruptor está activo, podés ajustar las tres elasticidades del canal FAE desde el Bloque 3 (*Industria, Primario y Reservas*):
-* `eta_fae_embi` (default **`0.50`** USD bn/trim por `+100 pb` de EMBI): drenaje por riesgo país / incertidumbre electoral.
-* `eta_fae_q` (default **`0.11`** USD bn/trim por `+1%` de TCR rezagado): drenaje por atraso cambiario (`-10%` en TCR suma `-1.1` USD bn/trim adicionales de salida, preservando la Curva J en $t=0$).
+* `eta_fae_embi` (default **`0.80`** USD bn/trim por `+100 pb` de EMBI): drenaje por riesgo país / incertidumbre electoral.
+* `eta_fae_q` (default **`0.11`** USD bn/trim por `-1%` de atraso TCR, **asimétrico**): drena reservas solo cuando hay atraso cambiario (`q_gap < 0`, ej. `-10%` en TCR suma `-1.1` USD bn/trim adicionales de salida), pero no fabrica entradas falsas de capitales cuando el TCR hace *overshooting* en una corrida (`q_gap > 0`).
 * `eta_fae_r` (default **`0.035`** USD bn/trim por `+1 pp` de tasa real): alivio financiero por *carry trade* / defensa monetaria.
 
 > **Buenas prácticas:** Con `fae_open_regime = 1.0`, **no cargues fugas arbitrarias en `eps_res`** en escenarios de estrés 2027; cargá únicamente el shock de origen (`eps_embi`, `eps_e`, `eps_tot`) y dejá que `TANK_3S` calcule endógenamente el drenaje de `reservas_netas_var` y `rin_stock_bn`. Reservá `eps_res` solo para flujos exógenos discretos (desembolsos FMI/organismos, pagos de capital o emisiones soberanas).

@@ -1838,10 +1838,10 @@ class TestPampaMacroLabV3(unittest.TestCase):
 
         # 2. Structural matrix signs in Eq. 5 (res_var) with fae_open_regime=1.0
         _, Go, Ho, _, _ = model.build_structural_matrices(p_open)
-        self.assertGreater(Go[5, 8], Gc[5, 8])  # +embi -> mayor drenaje res_var
-        self.assertLess(Ho[5, 4], Hc[5, 4])     # +q_gap_{t-1} -> mayor alivio (atraso -> drenaje)
-        self.assertLess(Go[5, 7], Gc[5, 7])     # +r_real -> freno FAE / carry
-        self.assertAlmostEqual(Go[5, 4], Gc[5, 4], places=10)  # preserva Curva J en t=0
+        self.assertGreater(Go[5, 8], Gc[5, 8])            # +embi -> mayor drenaje res_var
+        self.assertLess(Go[5, 7], Gc[5, 7])               # +r_real -> freno FAE / carry
+        self.assertAlmostEqual(Go[5, 4], 0.5 * Gc[5, 4], places=10)  # reescalado comercial 0.50x
+        self.assertAlmostEqual(Ho[5, 4], 0.5 * Hc[5, 4], places=10)  # sin distorsion simetrica en overshooting
 
         # 3. Stability and 3/3 canonical stress tests pass under open FX regime
         stab = check_stability(model, p_open)
@@ -1856,6 +1856,27 @@ class TestPampaMacroLabV3(unittest.TestCase):
         idx_res = model.state_names.index("res_var")
         idx_embi_shock = model.shock_names.index("eps_embi")
         self.assertLess(float(sol_o["Q"][idx_res, idx_embi_shock]), float(sol_c["Q"][idx_res, idx_embi_shock]))
+
+        # 5. Asymmetric FX overvaluation check in BacktestEngine:
+        #    (a) With FX overvaluation shock (eps_q = -10 -> q_gap < 0), eta_fae_q drains reserves.
+        #    (b) With FX overshooting shock (eps_q = +15 -> q_gap > 0), eta_fae_q does NOT create fake inflows.
+        df_m = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "dataset_maestro_ar.csv"))
+        eng = BacktestEngine(df_m, steady_state=STEADY_STATE_DEFAULTS)
+        p_open_noq = dict(p_open)
+        p_open_noq["eta_fae_q"] = 0.0
+        r_ov_q = eng.run_pseudo_out_of_sample([model], memory_start="2024Q2", cutoff_quarter="2025Q3", horizon=4, base_params=p_open, school_params={model.code: p_open}, custom_shocks={0: {"eps_q": -10.0}})
+        r_ov_0 = eng.run_pseudo_out_of_sample([model], memory_start="2024Q2", cutoff_quarter="2025Q3", horizon=4, base_params=p_open_noq, school_params={model.code: p_open_noq}, custom_shocks={0: {"eps_q": -10.0}})
+        self.assertLess(
+            float(r_ov_q.dict_extended_paths[model.code]["reservas_netas_var"].sum()),
+            float(r_ov_0.dict_extended_paths[model.code]["reservas_netas_var"].sum()),
+        )
+        r_de_q = eng.run_pseudo_out_of_sample([model], memory_start="2024Q2", cutoff_quarter="2025Q3", horizon=4, base_params=p_open, school_params={model.code: p_open}, custom_shocks={0: {"eps_q": 15.0}})
+        r_de_0 = eng.run_pseudo_out_of_sample([model], memory_start="2024Q2", cutoff_quarter="2025Q3", horizon=4, base_params=p_open_noq, school_params={model.code: p_open_noq}, custom_shocks={0: {"eps_q": 15.0}})
+        self.assertAlmostEqual(
+            float(r_de_q.dict_extended_paths[model.code]["reservas_netas_var"].sum()),
+            float(r_de_0.dict_extended_paths[model.code]["reservas_netas_var"].sum()),
+            places=6,
+        )
 
     def test_fae_spnf_reference_datasets_integrity(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
