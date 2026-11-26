@@ -1,0 +1,26 @@
+{
+  "version": "3.4",
+  "tab": "Laboratorio OOS",
+  "description": "Escenario 2 (Base / Consenso Electoral Ordenado 2027): dólar oficial acompañando inflación (TCR ~104-106), leve tensión electoral en Q2-Q3 (EMBI 500 -> 620 -> 520 pb, brecha 6% -> 10% -> 7%), tasas defensivas moderadas y crecimiento moderado. Solo shocks/anclas; NO modifica parámetros del Sandbox. Activar FAE ON en la barra lateral.",
+  "environment": {
+    "cutoff_quarter": "2026Q3",
+    "memory_start": "2024Q1",
+    "horizon": 5,
+    "active_scenario": "piloto_automatico",
+    "conditional_channels": ["eps_reg", "eps_e", "eps_w", "eps_i", "eps_tot", "eps_embi", "eps_b", "eps_agro"]
+  },
+  "custom_shocks": {
+    "0": { "eps_reg": 20.0, "eps_e": 4.8, "eps_w": 5.2, "eps_i": 24.0, "eps_tot": 143.0, "eps_embi": 500.0, "eps_b": 6.0, "eps_agro": 3.5 },
+    "1": { "eps_reg": 22.0, "eps_e": 5.2, "eps_w": 5.4, "eps_i": 25.5, "eps_tot": 142.0, "eps_embi": 540.0, "eps_b": 7.5, "eps_agro": 3.6 },
+    "2": { "eps_reg": 20.0, "eps_e": 5.6, "eps_w": 5.5, "eps_i": 27.0, "eps_tot": 141.0, "eps_embi": 590.0, "eps_b": 9.0, "eps_agro": 3.6 },
+    "3": { "eps_reg": 18.0, "eps_e": 6.0, "eps_w": 5.6, "eps_i": 28.5, "eps_tot": 140.0, "eps_embi": 620.0, "eps_b": 10.0, "eps_agro": 3.5 },
+    "4": { "eps_reg": 19.0, "eps_e": 4.8, "eps_w": 5.1, "eps_i": 24.5, "eps_tot": 142.0, "eps_embi": 520.0, "eps_b": 7.0, "eps_agro": 3.6 }
+  },
+  "target_steady_states": {
+    "0": { "pi_meta": 23.0, "pi_bienes_eq": 21.0, "pi_servicios_eq": 27.0, "tcr_eq": 104.0, "brecha_eq": 6.0 },
+    "1": { "pi_meta": 22.5, "pi_bienes_eq": 20.5, "pi_servicios_eq": 26.5, "tcr_eq": 105.0, "brecha_eq": 7.5 },
+    "2": { "pi_meta": 22.0, "pi_bienes_eq": 20.5, "pi_servicios_eq": 26.0, "tcr_eq": 106.0, "brecha_eq": 9.0 },
+    "3": { "pi_meta": 22.5, "pi_bienes_eq": 21.0, "pi_servicios_eq": 26.5, "tcr_eq": 107.0, "brecha_eq": 10.0 },
+    "4": { "pi_meta": 21.0, "pi_bienes_eq": 19.5, "pi_servicios_eq": 25.0, "tcr_eq": 105.0, "brecha_eq": 7.0 }
+  }
+}

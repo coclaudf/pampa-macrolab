@@ -9,11 +9,11 @@
     "conditional_channels": ["eps_reg", "eps_e", "eps_w", "eps_i", "eps_tot", "eps_embi", "eps_b"]
   },
   "custom_shocks": {
-    "0": { "eps_reg": 14.1, "eps_e": 4.87,  "eps_w": 5.50, "eps_i": 28.0, "eps_tot": 142.0, "eps_embi": 870.0,  "eps_b": 10.5 },
-    "1": { "eps_reg": 15.0, "eps_e": 9.40,  "eps_w": 4.20, "eps_i": 34.0, "eps_tot": 138.0, "eps_embi": 1100.0, "eps_b": 15.0 },
-    "2": { "eps_reg": 10.0, "eps_e": 10.62, "eps_w": 4.50, "eps_i": 39.0, "eps_tot": 134.0, "eps_embi": 1300.0, "eps_b": 20.0 },
-    "3": { "eps_reg": 6.0,  "eps_e": 13.54, "eps_w": 4.80, "eps_i": 44.0, "eps_tot": 132.0, "eps_embi": 1550.0, "eps_b": 26.0 },
-    "4": { "eps_reg": 30.0, "eps_e": 9.52,  "eps_w": 4.60, "eps_i": 40.0, "eps_tot": 133.0, "eps_embi": 1350.0, "eps_b": 19.0 }
+    "0": { "eps_reg": 14.1, "eps_e": 5.50,  "eps_w": 5.50, "eps_i": 28.0, "eps_tot": 142.0, "eps_embi": 870.0,  "eps_b": 10.5 },
+    "1": { "eps_reg": 15.0, "eps_e": 12.50, "eps_w": 4.80, "eps_i": 34.0, "eps_tot": 138.0, "eps_embi": 1100.0, "eps_b": 15.0 },
+    "2": { "eps_reg": 10.0, "eps_e": 16.00, "eps_w": 5.20, "eps_i": 39.0, "eps_tot": 134.0, "eps_embi": 1300.0, "eps_b": 20.0 },
+    "3": { "eps_reg": 6.0,  "eps_e": 18.50, "eps_w": 5.50, "eps_i": 44.0, "eps_tot": 132.0, "eps_embi": 1550.0, "eps_b": 26.0 },
+    "4": { "eps_reg": 30.0, "eps_e": 12.00, "eps_w": 5.20, "eps_i": 40.0, "eps_tot": 133.0, "eps_embi": 1350.0, "eps_b": 19.0 }
   },
   "target_steady_states": {
     "0": { "pi_meta": 38.4, "pi_bienes_eq": 37.1, "pi_servicios_eq": 41.7 },
