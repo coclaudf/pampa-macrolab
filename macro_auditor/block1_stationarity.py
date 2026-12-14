@@ -37,27 +37,79 @@ def _suggest_verdict(
     dfgls_crit5: float,
 ) -> str:
     """
-    Regla combinada estándar:
+    Regla combinada estándar (y soporte cuando el usuario corre un solo test):
       - ADF p < 0.05 (y/o DF-GLS < crit 5%) + KPSS p >= 0.05 -> I(0)
       - ADF p >= 0.05 (y DF-GLS >= crit 5%) + KPSS p < 0.05  -> I(1)
-      - Resto de combinaciones contradictorias               -> Ambigua
+      - Si solo corrió ADF, solo KPSS o solo DF-GLS          -> I(0)/I(1) según ese test
+      - Combinaciones contradictorias                        -> Ambigua
     """
-    if np.isnan(adf_pval) or np.isnan(kpss_pval):
+    has_adf = not np.isnan(adf_pval)
+    has_kpss = not np.isnan(kpss_pval)
+    has_dfgls = (not np.isnan(dfgls_stat)) and (not np.isnan(dfgls_crit5))
+
+    if not (has_adf or has_kpss or has_dfgls):
         return "Ambigua"
 
-    adf_i0 = adf_pval < 0.05
-    kpss_i0 = kpss_pval >= 0.05
-    dfgls_i0 = (not np.isnan(dfgls_stat) and not np.isnan(dfgls_crit5) and dfgls_stat < dfgls_crit5)
+    adf_i0 = adf_pval < 0.05 if has_adf else None
+    kpss_i0 = kpss_pval >= 0.05 if has_kpss else None
+    dfgls_i0 = (dfgls_stat < dfgls_crit5) if has_dfgls else None
 
-    if adf_i0 and kpss_i0:
+    # Caso 1: están ADF y KPSS (estándar completo)
+    if has_adf and has_kpss:
+        if adf_i0 and kpss_i0:
+            return "I(0)"
+        if (not adf_i0) and (not kpss_i0) and (not bool(dfgls_i0)):
+            return "I(1)"
+        if bool(dfgls_i0) and kpss_i0:
+            return "I(0)"
+        return "Ambigua"
+
+    # Caso 2: corrió solo algunos tests individuales
+    votes = [v for v in (adf_i0, kpss_i0, dfgls_i0) if v is not None]
+    if all(votes):
         return "I(0)"
-    if (not adf_i0) and (not kpss_i0) and (not dfgls_i0):
+    if not any(votes):
         return "I(1)"
-    if dfgls_i0 and kpss_i0:
-        return "I(0)"
-    if (not adf_i0) and (not kpss_i0) and dfgls_i0:
-        return "Ambigua"
     return "Ambigua"
+
+
+def merge_stationarity_tables(prev_df: pd.DataFrame, new_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Fusiona resultados incrementales de Tabla 1 (ej. si primero se corrió ADF y luego KPSS
+    sobre la misma serie/transformación/especificación), preservando columnas ya calculadas
+    y recalculando Veredicto_sugerido con todos los tests disponibles.
+    """
+    if prev_df is None or prev_df.empty:
+        return new_df.copy()
+    if new_df is None or new_df.empty:
+        return prev_df.copy()
+
+    key_cols = ["Serie", "Transformación", "Especificación"]
+    stat_cols = [c for c in TABLE1_COLUMNS if c not in key_cols and c != "Veredicto_sugerido"]
+
+    merged = prev_df.copy()
+    for _, nrow in new_df.iterrows():
+        mask = (
+            (merged["Serie"] == nrow["Serie"])
+            & (merged["Transformación"] == nrow["Transformación"])
+            & (merged["Especificación"] == nrow["Especificación"])
+        )
+        if mask.any():
+            idx = merged.index[mask][0]
+            for sc in stat_cols:
+                val = nrow[sc]
+                if pd.notna(val) and str(val) not in ("N/A", ""):
+                    merged.at[idx, sc] = val
+            merged.at[idx, "Veredicto_sugerido"] = _suggest_verdict(
+                float(merged.at[idx, "ADF_pval"]) if pd.notna(merged.at[idx, "ADF_pval"]) else np.nan,
+                float(merged.at[idx, "KPSS_pval"]) if pd.notna(merged.at[idx, "KPSS_pval"]) else np.nan,
+                float(merged.at[idx, "DFGLS_stat"]) if pd.notna(merged.at[idx, "DFGLS_stat"]) else np.nan,
+                float(merged.at[idx, "DFGLS_crit_5pct"]) if pd.notna(merged.at[idx, "DFGLS_crit_5pct"]) else np.nan,
+            )
+        else:
+            merged = pd.concat([merged, pd.DataFrame([nrow], columns=TABLE1_COLUMNS)], ignore_index=True)
+
+    return merged[TABLE1_COLUMNS]
 
 
 def run_stationarity_single(

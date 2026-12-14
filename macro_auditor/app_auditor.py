@@ -23,7 +23,7 @@ _REPO_ROOT = _THIS_DIR.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from macro_auditor.block1_stationarity import run_stationarity_battery
+from macro_auditor.block1_stationarity import merge_stationarity_tables, run_stationarity_battery
 from macro_auditor.block2_cointegration import build_table3, run_cointegration_pair
 from macro_auditor.block3_residuals import ResidualAuditResult, run_arima_audit, run_var_audit
 from macro_auditor.block4_garch import GarchFitResult, build_table2, run_garch_conditional
@@ -234,7 +234,7 @@ with st.sidebar:
     st.header("3. Estilo Visual")
     chart_theme = st.radio("Tema de gráficos PNG:", ["dark", "light"], format_func=lambda x: "🌑 Oscuro" if x == "dark" else "☀️ Claro", horizontal=True)
 
-    if st.button("🗑️ Limpiar resultados acumulados", use_container_width=True):
+    if st.button("🗑️ Limpiar resultados acumulados", width="stretch"):
         st.session_state["aud_table1"] = pd.DataFrame(columns=TABLE1_COLUMNS)
         st.session_state["aud_table2"] = pd.DataFrame(columns=TABLE2_COLUMNS)
         st.session_state["aud_table3"] = pd.DataFrame(columns=TABLE3_COLUMNS)
@@ -355,48 +355,59 @@ with tab_b1:
         chk_ct = st.checkbox("Constante + Tendencia ('ct')", value=True)
         specs_b1 = tuple([s for s, flag in (("c", chk_c), ("ct", chk_ct)) if flag]) or ("c",)
 
-    if st.button("▶️ Ejecutar Bloque 1 sobre series seleccionadas", type="primary", use_container_width=True):
-        frames_t1 = []
-        charts_out = dict(st.session_state["aud_charts_png"])
-        for sname, prep in prepared_map.items():
-            df_t1 = run_stationarity_battery(
-                prep,
-                include_transformed=chk_on_tr,
-                include_differenced=chk_on_diff,
-                include_hp_cycle=chk_on_hp,
-                include_hamilton_cycle=chk_on_ham,
-                specs=specs_b1,
-                run_adf=chk_adf,
-                run_kpss=chk_kpss,
-                run_dfgls=chk_dfgls,
-                run_za=chk_za,
-            )
-            frames_t1.append(df_t1)
+    if st.button("▶️ Ejecutar Bloque 1 sobre series seleccionadas", type="primary", width="stretch"):
+        if not any([chk_adf, chk_kpss, chk_dfgls, chk_za]):
+            st.warning("Tildá al menos un test (ADF, KPSS, DF-GLS o Zivot-Andrews) antes de ejecutar.")
+        elif not any([chk_on_tr, chk_on_diff, chk_on_hp, chk_on_ham]):
+            st.warning("Tildá al menos una versión de la serie (transformada, diferenciada, HP o Hamilton).")
+        else:
+            try:
+                with st.spinner("Ejecutando tests del Bloque 1 y generando gráficos..."):
+                    frames_t1 = []
+                    charts_out = dict(st.session_state["aud_charts_png"])
+                    for sname, prep in prepared_map.items():
+                        df_t1 = run_stationarity_battery(
+                            prep,
+                            include_transformed=chk_on_tr,
+                            include_differenced=chk_on_diff,
+                            include_hp_cycle=chk_on_hp,
+                            include_hamilton_cycle=chk_on_ham,
+                            specs=specs_b1,
+                            run_adf=chk_adf,
+                            run_kpss=chk_kpss,
+                            run_dfgls=chk_dfgls,
+                            run_za=chk_za,
+                        )
+                        frames_t1.append(df_t1)
 
-            # Fecha de quiebre ZA de la serie transformada (para marcar en Gráfico 1)
-            za_date = None
-            if not df_t1.empty and "ZA_fecha_quiebre" in df_t1.columns:
-                cand = df_t1.loc[df_t1["Transformación"] == prep.transform_label, "ZA_fecha_quiebre"].dropna()
-                if len(cand) > 0:
-                    za_date = str(cand.iloc[0])
+                        # Fecha de quiebre ZA de la serie transformada (para marcar en Gráfico 1)
+                        za_date = None
+                        if not df_t1.empty and "ZA_fecha_quiebre" in df_t1.columns:
+                            cand = df_t1.loc[df_t1["Transformación"] == prep.transform_label, "ZA_fecha_quiebre"].dropna()
+                            if len(cand) > 0:
+                                za_date = str(cand.iloc[0])
 
-            charts_out[f"1_panel_{sname}.png"] = plot_stacked_series_and_gaps(prep, za_break_date=za_date, theme=chart_theme)
-            clean_for_acf = prep.differenced if (prep.diff_order > 0 and len(prep.differenced) >= 10) else prep.transformed
-            acf_lbl = f"Δ {prep.transform_label}" if prep.diff_order > 0 else prep.transform_label
-            charts_out[f"2_acf_pacf_serie_{sname}.png"] = plot_acf_pacf(
-                clean_for_acf,
-                title=f"Correlogramas ACF / PACF — {sname} ({acf_lbl})",
-                freq=prep.freq,
-                theme=chart_theme,
-            )
+                        charts_out[f"1_panel_{sname}.png"] = plot_stacked_series_and_gaps(prep, za_break_date=za_date, theme=chart_theme)
+                        clean_for_acf = prep.differenced if (prep.diff_order > 0 and len(prep.differenced) >= 10) else prep.transformed
+                        acf_lbl = f"Δ {prep.transform_label}" if prep.diff_order > 0 else prep.transform_label
+                        charts_out[f"2_acf_pacf_serie_{sname}.png"] = plot_acf_pacf(
+                            clean_for_acf,
+                            title=f"Correlogramas ACF / PACF — {sname} ({acf_lbl})",
+                            freq=prep.freq,
+                            theme=chart_theme,
+                        )
 
-        st.session_state["aud_table1"] = pd.concat(frames_t1, ignore_index=True) if frames_t1 else pd.DataFrame(columns=TABLE1_COLUMNS)
-        st.session_state["aud_charts_png"] = charts_out
+                    df_new_t1 = pd.concat(frames_t1, ignore_index=True) if frames_t1 else pd.DataFrame(columns=TABLE1_COLUMNS)
+                    st.session_state["aud_table1"] = merge_stationarity_tables(st.session_state["aud_table1"], df_new_t1)
+                    st.session_state["aud_charts_png"] = charts_out
+                st.success(f"✅ Bloque 1 ejecutado sobre {', '.join(selected_series)} ({len(df_new_t1)} filas calculadas y combinadas en Tabla 1).")
+            except Exception as exc:
+                st.error(f"Error al ejecutar Bloque 1: {exc}")
 
     df_t1_show = st.session_state["aud_table1"]
     if not df_t1_show.empty:
         st.markdown("### Tabla 1 — Diagnóstico de Estacionariedad y Quiebres")
-        st.dataframe(df_t1_show, use_container_width=True, hide_index=True)
+        st.dataframe(df_t1_show, width="stretch", hide_index=True)
 
         # Mostrar gráficos por serie seleccionada
         for sname in selected_series:
@@ -404,7 +415,7 @@ with tab_b1:
             k_acf = f"2_acf_pacf_serie_{sname}.png"
             if k_panel in st.session_state["aud_charts_png"]:
                 with st.expander(f"📈 Gráficos de `{sname}` (Panel Apilado + Brechas HP/Hamilton + ACF/PACF)", expanded=True):
-                    st.image(st.session_state["aud_charts_png"][k_panel], use_container_width=True)
+                    st.image(st.session_state["aud_charts_png"][k_panel], width="stretch")
                     st.download_button(
                         f"⬇️ Descargar PNG — Panel {sname}",
                         data=st.session_state["aud_charts_png"][k_panel],
@@ -413,7 +424,7 @@ with tab_b1:
                         key=f"dl_{k_panel}",
                     )
                     if k_acf in st.session_state["aud_charts_png"]:
-                        st.image(st.session_state["aud_charts_png"][k_acf], use_container_width=True)
+                        st.image(st.session_state["aud_charts_png"][k_acf], width="stretch")
                         st.download_button(
                             f"⬇️ Descargar PNG — ACF/PACF {sname}",
                             data=st.session_state["aud_charts_png"][k_acf],
@@ -443,7 +454,7 @@ with tab_b2:
         x_var = c_p2.selectbox("Variable explicativa (X, en niveles transformados):", x_opts, index=0, key="b2_x")
         eg_trend = c_p3.selectbox("Tendencia Engle-Granger:", ["c", "ct"], format_func=lambda t: "Constante (c)" if t == "c" else "Constante + Tendencia (ct)")
 
-        if st.button("▶️ Ejecutar Bloque 2 sobre el par seleccionado", type="primary", use_container_width=True):
+        if st.button("▶️ Ejecutar Bloque 2 sobre el par seleccionado", type="primary", width="stretch"):
             res_pair = run_cointegration_pair(
                 prepared_map[y_var].transformed,
                 prepared_map[x_var].transformed,
@@ -484,10 +495,10 @@ with tab_b2:
 
     if not st.session_state["aud_table3"].empty:
         st.markdown("### Tabla 3 — Resultados de Cointegración y Alerta Espuria")
-        st.dataframe(st.session_state["aud_table3"], use_container_width=True, hide_index=True)
+        st.dataframe(st.session_state["aud_table3"], width="stretch", hide_index=True)
         for k, png_b in st.session_state["aud_charts_png"].items():
             if k.startswith("5_cointegracion_"):
-                st.image(png_b, use_container_width=True)
+                st.image(png_b, width="stretch")
                 st.download_button(f"⬇️ Descargar PNG — {k}", data=png_b, file_name=k, mime="image/png", key=f"dl_{k}")
 
 
@@ -536,7 +547,7 @@ with tab_b34:
             return prep.hamilton_cycle, f"Brecha Hamilton ({prep.transform_label})"
         return prep.transformed, prep.transform_label
 
-    if st.button("▶️ Ejecutar Bloques 3 y 4 (Auditoría de Residuos + GARCH)", type="primary", use_container_width=True):
+    if st.button("▶️ Ejecutar Bloques 3 y 4 (Auditoría de Residuos + GARCH)", type="primary", width="stretch"):
         audit_pairs: List[Tuple[ResidualAuditResult, GarchFitResult]] = []
         charts_out = dict(st.session_state["aud_charts_png"])
 
@@ -599,7 +610,7 @@ with tab_b34:
 
     if not st.session_state["aud_table2"].empty:
         st.markdown("### Tabla 2 — Auditoría de Residuos y GARCH Condicional")
-        st.dataframe(st.session_state["aud_table2"], use_container_width=True, hide_index=True)
+        st.dataframe(st.session_state["aud_table2"], width="stretch", hide_index=True)
 
     last_pairs = st.session_state.get("aud_last_pairs", [])
     for aud, gch in last_pairs:
@@ -607,7 +618,7 @@ with tab_b34:
             c_l1, c_l2 = st.columns([1.2, 2.8])
             with c_l1:
                 st.markdown("**Selección de rezagos (AIC / BIC / HQIC):**")
-                st.dataframe(aud.lag_table, use_container_width=True, hide_index=True)
+                st.dataframe(aud.lag_table, width="stretch", hide_index=True)
                 if gch.executed:
                     st.success(f"**Bloque 4 ejecutado:** {gch.reason}")
                     st.caption(
@@ -625,7 +636,7 @@ with tab_b34:
                     (f"4_volatilidad_garch_{slug}.png", "Residuos² y Volatilidad Condicional"),
                 ]:
                     if gk in st.session_state["aud_charts_png"]:
-                        st.image(st.session_state["aud_charts_png"][gk], use_container_width=True)
+                        st.image(st.session_state["aud_charts_png"][gk], width="stretch")
                         st.download_button(
                             f"⬇️ PNG — {gtitle}",
                             data=st.session_state["aud_charts_png"][gk],
@@ -659,7 +670,7 @@ with tab_exp:
         file_name="pampa_macro_auditor_reporte.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
-        use_container_width=True,
+        width="stretch",
     )
 
     pdf_bytes = export_pdf_report(t1, t2, t3, charts_png=ch_map, meta_info=st.session_state["aud_last_meta"])
@@ -668,7 +679,7 @@ with tab_exp:
         data=pdf_bytes,
         file_name="pampa_macro_auditor_reporte.pdf",
         mime="application/pdf",
-        use_container_width=True,
+        width="stretch",
     )
 
     if ch_map:
@@ -678,13 +689,13 @@ with tab_exp:
             data=zip_bytes,
             file_name="pampa_macro_auditor_graficos_png.zip",
             mime="application/zip",
-            use_container_width=True,
+            width="stretch",
         )
     else:
         c_e3.info("Corré al menos un bloque para habilitar el ZIP de PNGs.")
 
     st.markdown("#### Descargas CSV individuales")
     cc1, cc2, cc3 = st.columns(3)
-    cc1.download_button("⬇️ Tabla 1 (.csv)", data=t1.to_csv(index=False).encode("utf-8"), file_name="tabla1_estacionariedad.csv", mime="text/csv", use_container_width=True)
-    cc2.download_button("⬇️ Tabla 2 (.csv)", data=t2.to_csv(index=False).encode("utf-8"), file_name="tabla2_auditoria_residuos.csv", mime="text/csv", use_container_width=True)
-    cc3.download_button("⬇️ Tabla 3 (.csv)", data=t3.to_csv(index=False).encode("utf-8"), file_name="tabla3_cointegracion.csv", mime="text/csv", use_container_width=True)
+    cc1.download_button("⬇️ Tabla 1 (.csv)", data=t1.to_csv(index=False).encode("utf-8"), file_name="tabla1_estacionariedad.csv", mime="text/csv", width="stretch")
+    cc2.download_button("⬇️ Tabla 2 (.csv)", data=t2.to_csv(index=False).encode("utf-8"), file_name="tabla2_auditoria_residuos.csv", mime="text/csv", width="stretch")
+    cc3.download_button("⬇️ Tabla 3 (.csv)", data=t3.to_csv(index=False).encode("utf-8"), file_name="tabla3_cointegracion.csv", mime="text/csv", width="stretch")

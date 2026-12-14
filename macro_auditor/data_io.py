@@ -82,10 +82,14 @@ def _clean_numeric_series(s: pd.Series) -> pd.Series:
         .str.strip()
         .replace({"": np.nan, "nan": np.nan, "NaN": np.nan, "None": np.nan, "-": np.nan})
     )
-    # Si usa coma decimal sin punto decimal (ej. "12,34"), normalizar a punto
-    sample = cleaned.dropna().head(20)
-    if len(sample) > 0 and sample.str.contains(",", regex=False).any() and not sample.str.contains(r"\.", regex=True).any():
-        cleaned = cleaned.str.replace(",", ".", regex=False)
+    # Soportar formato argentino/europeo (1.234,56 o 12,34)
+    sample = cleaned.dropna().head(30)
+    if len(sample) > 0 and sample.str.contains(",", regex=False).any():
+        if sample.str.contains(r"\.", regex=True).any():
+            # Ej. "1.234,56" -> quitar puntos de miles y cambiar coma a punto
+            cleaned = cleaned.str.replace(".", "", regex=False).str.replace(",", ".", regex=False)
+        else:
+            cleaned = cleaned.str.replace(",", ".", regex=False)
     return pd.to_numeric(cleaned, errors="coerce")
 
 
