@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Entrevista Radio — Presupuesto 2027 Corregido (Base Nov-2026)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+    body { font-family: 'Inter', system-ui, sans-serif; background: #070b14; color: #f1f5f9; }
+    .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- Header -->
+    <header class="rounded-2xl p-5 border border-slate-800 bg-slate-900/90 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div class="text-xs uppercase tracking-wider font-semibold text-sky-400">
+            PAMPA-MacroLab · TANK-3S Sin Cepo · Datos reales actualizados a Nov-2026
+          </div>
+          <h1 class="text-xl md:text-2xl font-extrabold mt-1">
+            Escenario Optimista 2027: Presupuesto Oficial vs. Corregido por Error de Pronóstico
+          </h1>
+          <p id="sub-hdr" class="text-xs text-slate-300 mt-1"></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-s1b" onclick="setTab('s1b')" class="px-3.5 py-2 rounded-lg text-xs font-bold border cursor-pointer">
+            1B · Presupuesto Corregido (Central)
+          </button>
+          <button id="btn-s1c" onclick="setTab('s1c')" class="px-3.5 py-2 rounded-lg text-xs font-bold border cursor-pointer">
+            1C · Riesgo País ~800 pb (Sensibilidad)
+          </button>
+          <button id="btn-cmp" onclick="setTab('cmp')" class="px-3.5 py-2 rounded-lg text-xs font-bold border cursor-pointer">
+            ⚖️ Presupuesto vs. 1B vs. 1C
+          </button>
+        </div>
+      </div>
+
+      <!-- Datos de partida Nov-2026 -->
+      <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-800 text-xs">
+        <span class="px-2.5 py-1 rounded-md bg-slate-800 text-slate-200">📌 <b>IPC Nov-26:</b> 1,52% (núcleo 0,14%)</span>
+        <span class="px-2.5 py-1 rounded-md bg-slate-800 text-slate-200">💵 <b>TCN Nov-26:</b> $1.567 (CCL $1.712 · Brecha 9,25%)</span>
+        <span class="px-2.5 py-1 rounded-md bg-slate-800 text-slate-200">📉 <b>EMBI Oct-26:</b> 661 pb</span>
+        <span class="px-2.5 py-1 rounded-md bg-slate-800 text-slate-200">🏛️ <b>Pauta Presup. 2027:</b> IPC 18% · Dólar $1.847,6 · PBI +4,0% · Sup. 1,1%</span>
+      </div>
+    </header>
+
+    <!-- 6 KPI Cards -->
+    <section id="kpi-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"></section>
+
+    <!-- Comparison Table (Visible in cmp or always accessible) -->
+    <section id="cmp-box" class="hidden rounded-2xl p-5 border border-slate-800 bg-slate-900/90 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold">⚖️ Tabla Comparativa para Entrevista — Presupuesto 2027 vs. TANK-3S</h2>
+          <p class="text-xs text-slate-400">En 2026 el Presupuesto había proyectado 10,1% de inflación (termina ~30,8%) y dólar $1.423 (nov-26 ya en $1.567).</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-300 text-left">
+              <th class="py-2 pr-3">Variable Clave (2027)</th>
+              <th class="py-2 px-3 text-right">Presupuesto Oficial</th>
+              <th class="py-2 px-3 text-right text-sky-400">1B · Corregido (EMBI 660→500)</th>
+              <th class="py-2 px-3 text-right text-amber-400">1C · EMBI Trabado (~800 pb)</th>
+              <th class="py-2 pl-3 text-right">Brecha 1B vs. Presup.</th>
+            </tr>
+          </thead>
+          <tbody id="cmp-tbody" class="mono"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4 Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="rounded-2xl p-4 border border-slate-800 bg-slate-900/90">
+        <h3 class="text-sm font-bold">1. Sendero de Inflación Mensual (Ene-26 a Dic-27)</h3>
+        <p class="text-xs text-slate-400 mb-2">Observado Ene–Nov 2026 (Nov = 1,52%) + Proyección consistente Dic-26–Dic-27 (% m/m)</p>
+        <div id="chart-ipc"></div>
+      </div>
+      <div class="rounded-2xl p-4 border border-slate-800 bg-slate-900/90">
+        <h3 class="text-sm font-bold">2. Dólar Oficial (ARS/USD) y Tipo de Cambio Real (TCR)</h3>
+        <p class="text-xs text-slate-400 mb-2">Barras: TCN Oficial Endógeno ($) · Línea: TCR (Base dic-15=100) · Referencia Pauta $1.848</p>
+        <div id="chart-fx"></div>
+      </div>
+      <div class="rounded-2xl p-4 border border-slate-800 bg-slate-900/90">
+        <h3 class="text-sm font-bold">3. Actividad Económica: PIB Total, No Transables e Industria (% i.a.)</h3>
+        <p class="text-xs text-slate-400 mb-2">Barras: PIB Total (% i.a.) · Líneas: VAB No Transable y VAB Industrial (% i.a.)</p>
+        <div id="chart-act"></div>
+      </div>
+      <div class="rounded-2xl p-4 border border-slate-800 bg-slate-900/90">
+        <h3 class="text-sm font-bold">4. Riesgo País (EMBI pb) y Reservas Netas (RIN, USD bn)</h3>
+        <p class="text-xs text-slate-400 mb-2">Barras: Stock RIN Netas (USD bn) · Línea: Riesgo País EMBI (puntos básicos)</p>
+        <div id="chart-embi"></div>
+      </div>
+    </section>
+
+    <!-- Radio Talking Points -->
+    <section class="rounded-2xl p-5 border border-slate-800 bg-slate-900/90 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <span class="text-xs uppercase tracking-wider font-semibold text-emerald-400">Ayuda Memoria para el Aire</span>
+          <h2 id="notes-hdr" class="text-base font-bold mt-0.5">Puntos Clave para la Entrevista Radial</h2>
+        </div>
+        <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">TANK-3S · TC 100% Endógeno + FAE ON</span>
+      </div>
+      <div id="talking-points" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-relaxed"></div>
+    </section>
+
+  </div>
+
+<script>
+const HIST_IPC_26 = [
+  { m: "26-01", v: 2.21, fc: false }, { m: "26-02", v: 2.40, fc: false }, { m: "26-03", v: 3.73, fc: false },
+  { m: "26-04", v: 2.78, fc: false }, { m: "26-05", v: 2.15, fc: false }, { m: "26-06", v: 1.89, fc: false },
+  { m: "26-07", v: 2.11, fc: false }, { m: "26-08", v: 1.66, fc: false }, { m: "26-09", v: 1.93, fc: false },
+  { m: "26-10", v: 2.17, fc: false }, { m: "26-11", v: 1.52, fc: false }
+];
+
+const DATA = {
+  s1b: {
+    name: "1B · Presupuesto 2027 Corregido por Error de Pronóstico (Caso Central)",
+    subtitle: "Partiendo de Nov-2026 (IPC 1,52%, TCN $1.567, EMBI 661 pb) con superávit 1,1% PBI y compresión gradual del EMBI a 500 pb: inflación 20,9%, dólar $1.894 (+17,8%), PBI +2,52% y RIN +6,74 bn.",
+    cards: {
+      ipc27: 20.9, ipc26: 30.8, ipc_avg_m: 1.60, ipc_dic: 1.65,
+      tcn27: 1894, tcn26: 1607, tcn_var: 17.8, tcr27: 103.9,
+      embi27: 501, embi_start: 661, brecha27: 5.0,
+      pib27: 2.52, pib_q4: 3.30, nt27: 1.41, ind27: 1.20,
+      rin27: 6.74, rin_flow: 5.26, sal27: 0.38, sal_q4: 0.52
+    },
+    monthly_fc: [
+      { m: "26-12", v: 2.03, fc: true },
+      { m: "27-01", v: 1.58, fc: true }, { m: "27-02", v: 1.55, fc: true }, { m: "27-03", v: 2.08, fc: true },
+      { m: "27-04", v: 2.14, fc: true }, { m: "27-05", v: 1.33, fc: true }, { m: "27-06", v: 1.47, fc: true },
+      { m: "27-07", v: 1.49, fc: true }, { m: "27-08", v: 1.60, fc: true }, { m: "27-09", v: 1.56, fc: true },
+      { m: "27-10", v: 1.58, fc: true }, { m: "27-11", v: 1.14, fc: true }, { m: "27-12", v: 1.65, fc: true }
+    ],
+    q_rows: [
+      { q: "2026Q4", tcn: 1607, tcr: 104.1, ipc_yoy: 24.6, pib_yoy: -0.2, nt_yoy: -2.0, ind_yoy: -2.0, embi: 661, brecha: 8.7, tasa: 24.0, rin: 7.25 },
+      { q: "2027Q1", tcn: 1689, tcr: 104.5, ipc_yoy: 22.9, pib_yoy: 1.4,  nt_yoy: 0.0,  ind_yoy: -0.3, embi: 601, brecha: 6.8, tasa: 23.5, rin: 6.88 },
+      { q: "2027Q2", tcn: 1763, tcr: 104.5, ipc_yoy: 21.6, pib_yoy: 2.5,  nt_yoy: 1.3,  ind_yoy: 0.9,  embi: 561, brecha: 6.1, tasa: 22.5, rin: 6.68 },
+      { q: "2027Q3", tcn: 1831, tcr: 104.3, ipc_yoy: 20.3, pib_yoy: 2.9,  nt_yoy: 2.0,  ind_yoy: 1.7,  embi: 531, brecha: 5.6, tasa: 21.5, rin: 6.65 },
+      { q: "2027Q4", tcn: 1894, tcr: 103.9, ipc_yoy: 19.0, pib_yoy: 3.3,  nt_yoy: 2.5,  ind_yoy: 2.4,  embi: 501, brecha: 5.0, tasa: 20.5, rin: 6.74 }
+    ],
+    bullets: [
+      { title: "1. ¿El Presupuesto 2027 es alcanzable?", text: "El Presupuesto dice 18% de inflación, dólar $1.848 y PBI +4%. Corrigiendo por el sesgo histórico (en 2026 proyectaron 10,1% y cierra ~30,8%) y partiendo del dato real de noviembre (IPC 1,52%, dólar $1.567), nuestro modelo da un sendero realista-optimista de <b>20,9% de inflación</b> y <b>dólar $1.894</b> (+17,8%)." },
+      { title: "2. Dólar sin atraso adicional y brecha acotada", text: "Con superávit primario de 1,1% del PBI y el EMBI bajando gradualmente de 661 a 500 pb, el dólar oficial acompaña la inflación (~1,6%/mes) y mantiene el <b>TCR estable en ~104</b>, con la brecha convergiendo del 9,25% actual al <b>5%</b>." },
+      { title: "3. Actividad (+2,5%) y Salarios (+0,4%): crece pero sin boom", text: "El PBI rebota <b>+2,52% en 2027</b> (+3,3% i.a. al cierre), lejos del 4% oficial. La industria (+1,2%) y los no transables (+1,4%) dejan de caer, pero el salario real apenas empata (<b>+0,38%</b>): es estabilidad con recuperación gradual, no explosión de consumo." },
+      { title: "4. La condición excluyente: bajar el Riesgo País", text: "Todo este equilibrio descansa en que el EMBI perfore los <b>500 pb</b> y habilite el rollover de deuda sin drenar reservas (RIN cierran en <b>+6,74 bn</b>). Si el riesgo país se traba arriba de 800 pb, el escenario cambia por completo (ver pestaña 1C)." }
+    ]
+  },
+  s1c: {
+    name: "1C · Sensibilidad Radio: Riesgo País Trabado en ~800 pb",
+    subtitle: "Mismo superávit fiscal (1,1% PBI), pero sin compresión financiera (EMBI en 790–850 pb, brecha 10–11%): dólar sube a $2.058 (+26,7%), inflación 24,5%, PBI cae a +1,13%, salario -1,36% y RIN caen a +3,81 bn.",
+    cards: {
+      ipc27: 24.5, ipc26: 31.0, ipc_avg_m: 1.85, ipc_dic: 2.00,
+      tcn27: 2058, tcn26: 1625, tcn_var: 26.7, tcr27: 109.4,
+      embi27: 791, embi_start: 721, brecha27: 10.2,
+      pib27: 1.13, pib_q4: 1.09, nt27: -0.27, ind27: -0.08,
+      rin27: 3.81, rin_flow: -5.60, sal27: -1.36, sal_q4: -2.30
+    },
+    monthly_fc: [
+      { m: "26-12", v: 2.13, fc: true },
+      { m: "27-01", v: 1.72, fc: true }, { m: "27-02", v: 1.71, fc: true }, { m: "27-03", v: 2.26, fc: true },
+      { m: "27-04", v: 2.33, fc: true }, { m: "27-05", v: 1.55, fc: true }, { m: "27-06", v: 1.71, fc: true },
+      { m: "27-07", v: 1.75, fc: true }, { m: "27-08", v: 1.88, fc: true }, { m: "27-09", v: 1.87, fc: true },
+      { m: "27-10", v: 1.90, fc: true }, { m: "27-11", v: 1.48, fc: true }, { m: "27-12", v: 2.00, fc: true }
+    ],
+    q_rows: [
+      { q: "2026Q4", tcn: 1625, tcr: 105.0, ipc_yoy: 25.6, pib_yoy: -0.3, nt_yoy: -2.1, ind_yoy: -2.1, embi: 721, brecha: 9.7,  tasa: 25.0, rin: 7.06 },
+      { q: "2027Q1", tcn: 1741, tcr: 107.0, ipc_yoy: 25.3, pib_yoy: 0.9,  nt_yoy: -0.6, ind_yoy: -0.7, embi: 781, brecha: 9.7,  tasa: 27.0, rin: 6.12 },
+      { q: "2027Q2", tcn: 1858, tcr: 108.6, ipc_yoy: 24.8, pib_yoy: 1.4,  nt_yoy: 0.0,  ind_yoy: -0.1, embi: 821, brecha: 10.4, tasa: 29.0, rin: 5.15 },
+      { q: "2027Q3", tcn: 1967, tcr: 109.6, ipc_yoy: 24.3, pib_yoy: 1.2,  nt_yoy: -0.2, ind_yoy: 0.1,  embi: 851, brecha: 11.0, tasa: 30.0, rin: 4.30 },
+      { q: "2027Q4", tcn: 2058, tcr: 109.4, ipc_yoy: 23.8, pib_yoy: 1.1,  nt_yoy: -0.3, ind_yoy: 0.4,  embi: 791, brecha: 10.2, tasa: 28.0, rin: 3.81 }
+    ],
+    bullets: [
+      { title: "1. Riesgo País en 800 pb = +3,6 pp extra de inflación", text: "Sin crisis pero sin acceso fluido al crédito (EMBI ~800 pb, brecha 10–11%), el dólar oficial sube a <b>$2.058</b> (+26,7%) y la inflación deja de perforar el 2% mensual hacia fin de año (<b>24,5% anual</b>)." },
+      { title: "2. Freno en la actividad y tasa más alta", text: "Para contener el dólar sin cepo, la tasa sube a <b>28–30% TNA</b> y el PBI se frena a <b>+1,13% anual</b>, con No Transables (-0,27%) e Industria (-0,08%) prácticamente estancados." },
+      { title: "3. Pérdida de reservas vía FAE (-5,6 bn) y salario negativo", text: "Con EMBI en 800 pb el atesoramiento privado (FAE) drena <b>USD 5,6 bn</b> en 2027 (RIN bajan de 7,1 a 3,8 bn) y el salario real retrocede <b>-1,36%</b> promedio (-2,3% Q4/Q4)." },
+      { title: "4. Frase clave para el cierre radial", text: "<i>'El superávit fiscal del 1,1% evita una explosión, pero no alcanza por sí solo para crecer al 4%: la diferencia entre crecer al 2,5% con dólar a $1.894 o estancarse en 1,1% con dólar arriba de $2.050 es que el Riesgo País baje de 800 a 500 puntos.'</i>" }
+    ]
+  }
+};
+
+let activeTab = "s1b";
+
+function setTab(tab) {
+  activeTab = tab;
+  ["s1b", "s1c", "cmp"].forEach(t => {
+    const b = document.getElementById("btn-" + t);
+    const on = (t === tab);
+    b.style.backgroundColor = on ? "#0284c7" : "#1e293b";
+    b.style.borderColor = on ? "#38bdf8" : "#334155";
+    b.style.color = "#ffffff";
+  });
+  document.getElementById("cmp-box").classList.toggle("hidden", tab !== "cmp");
+  const key = (tab === "cmp") ? "s1b" : tab;
+  const sc = DATA[key];
+  document.getElementById("sub-hdr").textContent = (tab === "cmp")
+    ? "Comparativa directa entre Presupuesto Oficial 2027, 1B (Corregido Central) y 1C (EMBI ~800 pb); los gráficos muestran 1B."
+    : sc.subtitle;
+  document.getElementById("notes-hdr").textContent = `Puntos Clave para el Aire — ${sc.name}`;
+  renderCards(sc);
+  renderIPC(sc);
+  renderFX(sc);
+  renderAct(sc);
+  renderEMBI(sc);
+  renderBullets(sc);
+  if (tab === "cmp") renderCmp();
+}
+
+function renderCards(sc) {
+  const c = sc.cards;
+  const items = [
+    { lbl: "Inflación 2027 (Acum.)", val: `${c.ipc27.toFixed(1)}%`, sub: `Prom. ${c.ipc_avg_m.toFixed(2)}%/m · Dic ${c.ipc_dic.toFixed(2)}%`, ex: `2026 est.: ${c.ipc26.toFixed(1)}% (Presup 27: 18%)`, col: c.ipc27 > 22 ? "#f59e0b" : "#38bdf8" },
+    { lbl: "Dólar Oficial (Dic-27)", val: `$${c.tcn27.toLocaleString("es-AR")}`, sub: `Dic–Dic: +${c.tcn_var.toFixed(1)}%`, ex: `TCR 27Q4: ${c.tcr27.toFixed(1)} (Presup: $1.848)`, col: "#38bdf8" },
+    { lbl: "Riesgo País (EMBI 27Q4)", val: `${c.embi27} pb`, sub: `Brecha CCL cierre: ${c.brecha27.toFixed(1)}%`, ex: `Partida Q4-26: ${c.embi_start} pb`, col: c.embi27 > 650 ? "#f43f5e" : "#10b981" },
+    { lbl: "PIB 2027 (Var. Anual)", val: `${c.pib27 >= 0 ? "+" : ""}${c.pib27.toFixed(2)}%`, sub: `Cierre 27Q4: +${c.pib_q4.toFixed(2)}% i.a.`, ex: `NT ${c.nt27 >= 0 ? "+" : ""}${c.nt27.toFixed(1)}% · Ind ${c.ind27 >= 0 ? "+" : ""}${c.ind27.toFixed(1)}%`, col: c.pib27 >= 2 ? "#10b981" : "#f59e0b" },
+    { lbl: "Stock RIN Netas (27Q4)", val: `${c.rin27.toFixed(2)} bn`, sub: `Flujo FAE 27: ${c.rin_flow >= 0 ? "+" : ""}${c.rin_flow.toFixed(2)} bn`, ex: "Reservas netas en USD", col: c.rin_flow >= 0 ? "#10b981" : "#f43f5e" },
+    { lbl: "Salario Real 2027", val: `${c.sal27 >= 0 ? "+" : ""}${c.sal27.toFixed(2)}%`, sub: `27Q4 vs 26Q4: ${c.sal_q4 >= 0 ? "+" : ""}${c.sal_q4.toFixed(2)}%`, ex: "Poder adquisitivo promedio", col: c.sal27 >= 0 ? "#38bdf8" : "#f43f5e" }
+  ];
+  document.getElementById("kpi-grid").innerHTML = items.map(it => `
+    <div class="rounded-xl p-3.5 border border-slate-800 bg-slate-900/95 flex flex-col justify-between">
+      <div class="text-xs text-slate-400 font-medium">${it.lbl}</div>
+      <div class="text-2xl font-extrabold mono mt-1" style="color:${it.col}">${it.val}</div>
+      <div class="text-xs mono text-slate-200 mt-1">${it.sub}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">${it.ex}</div>
+    </div>
+  `).join("");
+}
+
+function renderCmp() {
+  const b = DATA.s1b.cards, c = DATA.s1c.cards;
+  const rows = [
+    ["Inflación 2027 (Acum. Dic–Dic)", "18,0%", `${b.ipc27.toFixed(1)}%`, `${c.ipc27.toFixed(1)}%`, `+${(b.ipc27 - 18.0).toFixed(1)} pp`],
+    ["Inflación Mensual Promedio 2027", "~1,39%/m", `${b.ipc_avg_m.toFixed(2)}%/m`, `${c.ipc_avg_m.toFixed(2)}%/m`, `+${(b.ipc_avg_m - 1.39).toFixed(2)} pp`],
+    ["Dólar Oficial Dic-2027", "$1.848", `$${b.tcn27.toLocaleString("es-AR")}`, `$${c.tcn27.toLocaleString("es-AR")}`, `+$${b.tcn27 - 1848}`],
+    ["Crecimiento PBI 2027", "+4,00%", `+${b.pib27.toFixed(2)}%`, `+${c.pib27.toFixed(2)}%`, `${(b.pib27 - 4.0).toFixed(2)} pp`],
+    ["Riesgo País (EMBI cierre 27)", "s/d (impl. ~400)", `${b.embi27} pb`, `${c.embi27} pb`, "Clave financiera"],
+    ["Brecha Cambiaria CCL cierre 27", "s/d", `${b.brecha27.toFixed(1)}%`, `${c.brecha27.toFixed(1)}%`, "Nov-26: 9,25%"],
+    ["Salario Real 2027", "Leve alza", `${b.sal27 >= 0 ? "+" : ""}${b.sal27.toFixed(2)}%`, `${c.sal27.toFixed(2)}%`, "Empate real"],
+    ["Reservas Netas (RIN cierre 27)", "s/d", `+${b.rin27.toFixed(2)} USD bn`, `+${c.rin27.toFixed(2)} USD bn`, "Flujo 27: +5,3 vs -5,6 bn"]
+  ];
+  document.getElementById("cmp-tbody").innerHTML = rows.map(r => `
+    <tr class="border-b border-slate-800">
+      <td class="py-2 pr-3 font-sans font-medium text-slate-200">${r[0]}</td>
+      <td class="py-2 px-3 text-right text-slate-300">${r[1]}</td>
+      <td class="py-2 px-3 text-right font-bold text-sky-400">${r[2]}</td>
+      <td class="py-2 px-3 text-right font-bold text-amber-400">${r[3]}</td>
+      <td class="py-2 pl-3 text-right text-slate-400">${r[4]}</td>
+    </tr>
+  `).join("");
+}
+
+function renderIPC(sc) {
+  const all = [...HIST_IPC_26, ...sc.monthly_fc];
+  const W = 560, H = 230, ml = 42, mr = 14, mt = 18, mb = 34;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const maxV = Math.max(4.2, ...all.map(d => d.v));
+  const bw = pw / all.length;
+  const y = v => mt + ph - (v / maxV) * ph;
+
+  let bars = "", lbls = "";
+  all.forEach((d, i) => {
+    const x = ml + i * bw + 2;
+    const h = Math.max(2, mt + ph - y(d.v));
+    const col = d.fc ? "#38bdf8" : "#64748b";
+    bars += `<rect x="${x.toFixed(1)}" y="${y(d.v).toFixed(1)}" width="${Math.max(4, bw - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${col}" opacity="${d.fc ? 0.9 : 0.7}"/>`;
+    if (i % 3 === 0 || i === 10 || i === all.length - 1) {
+      bars += `<text x="${(x + (bw-4)/2).toFixed(1)}" y="${(y(d.v)-4).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="#e2e8f0">${d.v.toFixed(1)}%</text>`;
+      lbls += `<text x="${(x + (bw-4)/2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="8.5" fill="#94a3b8">${d.m}</text>`;
+    }
+  });
+  const y15 = y(1.5).toFixed(1);
+  document.getElementById("chart-ipc").innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto">
+      <line x1="${ml}" y1="${y15}" x2="${W-mr}" y2="${y15}" stroke="#10b981" stroke-dasharray="4 3" stroke-width="1"/>
+      <text x="${W-mr}" y="${y15 - 4}" text-anchor="end" font-size="8.5" fill="#10b981">1,5%/mes (ref. Nov-26: 1,52%)</text>
+      ${bars}${lbls}
+    </svg>`;
+}
+
+function renderFX(sc) {
+  const rows = sc.q_rows;
+  const W = 560, H = 230, ml = 48, mr = 42, mt = 20, mb = 32;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const maxT = 2250, minT = 1300;
+  const maxQ = 115, minQ = 95;
+  const xAt = i => ml + (i + 0.5) * (pw / rows.length);
+  const yT = v => mt + ph - ((v - minT) / (maxT - minT)) * ph;
+  const yQ = v => mt + ph - ((v - minQ) / (maxQ - minQ)) * ph;
+
+  let out = `<line x1="${ml}" y1="${yT(1848).toFixed(1)}" x2="${W-mr}" y2="${yT(1848).toFixed(1)}" stroke="#10b981" stroke-dasharray="4 3" stroke-width="1.2"/>`;
+  out += `<text x="${ml+4}" y="${(yT(1848)-4).toFixed(1)}" font-size="8.5" fill="#10b981">Pauta Presup. Dic-27 ($1.848)</text>`;
+  let pts = "";
+  rows.forEach((r, i) => {
+    const cx = xAt(i);
+    const bw = 42;
+    const h = mt + ph - yT(r.tcn);
+    out += `<rect x="${(cx - bw/2).toFixed(1)}" y="${yT(r.tcn).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="4" fill="#0284c7" opacity="0.78"/>`;
+    out += `<text x="${cx.toFixed(1)}" y="${(yT(r.tcn)-5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">$${r.tcn}</text>`;
+    out += `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="9.5" fill="#cbd5e1">${r.q}</text>`;
+    pts += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yQ(r.tcr).toFixed(1)} `;
+  });
+  out += `<path d="${pts}" fill="none" stroke="#f59e0b" stroke-width="2.4"/>`;
+  rows.forEach((r, i) => {
+    const cx = xAt(i);
+    out += `<circle cx="${cx.toFixed(1)}" cy="${yQ(r.tcr).toFixed(1)}" r="4" fill="#f59e0b"/>`;
+    out += `<text x="${cx.toFixed(1)}" y="${(yQ(r.tcr)+14).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fbbf24">TCR ${r.tcr}</text>`;
+  });
+  document.getElementById("chart-fx").innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto">${out}</svg>`;
+}
+
+function renderAct(sc) {
+  const rows = sc.q_rows;
+  const W = 560, H = 230, ml = 42, mr = 18, mt = 20, mb = 32;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const minV = -3.0, maxV = 4.5;
+  const xAt = i => ml + (i + 0.5) * (pw / rows.length);
+  const yV = v => mt + ph - ((v - minV) / (maxV - minV)) * ph;
+  const y0 = yV(0);
+
+  let out = `<line x1="${ml}" y1="${y0.toFixed(1)}" x2="${W-mr}" y2="${y0.toFixed(1)}" stroke="#475569" stroke-width="1"/>`;
+  let pNT = "", pInd = "";
+  rows.forEach((r, i) => {
+    const cx = xAt(i), bw = 38;
+    const top = Math.min(y0, yV(r.pib_yoy)), bot = Math.max(y0, yV(r.pib_yoy));
+    out += `<rect x="${(cx-bw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw}" height="${Math.max(2, bot-top).toFixed(1)}" rx="3" fill="${r.pib_yoy >= 0 ? '#10b981' : '#f43f5e'}" opacity="0.68"/>`;
+    out += `<text x="${cx.toFixed(1)}" y="${(r.pib_yoy >= 0 ? top - 4 : bot + 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">${r.pib_yoy >= 0 ? "+" : ""}${r.pib_yoy}%</text>`;
+    out += `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="9.5" fill="#cbd5e1">${r.q}</text>`;
+    pNT += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yV(r.nt_yoy).toFixed(1)} `;
+    pInd += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yV(r.ind_yoy).toFixed(1)} `;
+  });
+  out += `<path d="${pNT}" fill="none" stroke="#38bdf8" stroke-width="2.2"/>`;
+  out += `<path d="${pInd}" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-dasharray="5 3"/>`;
+  out += `<text x="${ml}" y="12" font-size="8.5" fill="#10b981">■ PIB (% i.a.)</text>`;
+  out += `<text x="${ml+85}" y="12" font-size="8.5" fill="#38bdf8">━ No Transable</text>`;
+  out += `<text x="${ml+175}" y="12" font-size="8.5" fill="#f59e0b">┈ Industria</text>`;
+  document.getElementById("chart-act").innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto">${out}</svg>`;
+}
+
+function renderEMBI(sc) {
+  const rows = sc.q_rows;
+  const W = 560, H = 230, ml = 42, mr = 42, mt = 20, mb = 32;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const maxR = 9.0, minR = 0.0;
+  const maxE = 950, minE = 400;
+  const xAt = i => ml + (i + 0.5) * (pw / rows.length);
+  const yR = v => mt + ph - ((v - minR) / (maxR - minR)) * ph;
+  const yE = v => mt + ph - ((v - minE) / (maxE - minE)) * ph;
+
+  let out = "", pts = "";
+  rows.forEach((r, i) => {
+    const cx = xAt(i), bw = 40;
+    const h = mt + ph - yR(r.rin);
+    out += `<rect x="${(cx-bw/2).toFixed(1)}" y="${yR(r.rin).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="4" fill="#10b981" opacity="0.72"/>`;
+    out += `<text x="${cx.toFixed(1)}" y="${(mt + ph - 6).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#ecfdf5">${r.rin.toFixed(1)}bn</text>`;
+    out += `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="9.5" fill="#cbd5e1">${r.q}</text>`;
+    pts += `${i === 0 ? "M" : "L"}${cx.toFixed(1)},${yE(r.embi).toFixed(1)} `;
+  });
+  out += `<path d="${pts}" fill="none" stroke="#f43f5e" stroke-width="2.4"/>`;
+  rows.forEach((r, i) => {
+    const cx = xAt(i);
+    out += `<circle cx="${cx.toFixed(1)}" cy="${yE(r.embi).toFixed(1)}" r="4" fill="#f43f5e"/>`;
+    out += `<text x="${cx.toFixed(1)}" y="${(yE(r.embi)-7).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#fda4af">${r.embi} pb</text>`;
+  });
+  document.getElementById("chart-embi").innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto">${out}</svg>`;
+}
+
+function renderBullets(sc) {
+  document.getElementById("talking-points").innerHTML = sc.bullets.map(b => `
+    <div class="rounded-xl p-3.5 border border-slate-800 bg-slate-950/60">
+      <div class="font-bold text-sky-300 mb-1">${b.title}</div>
+      <div class="text-slate-300">${b.text}</div>
+    </div>
+  `).join("");
+}
+
+setTab("s1b");
+</script>
+</body>
+</html>
