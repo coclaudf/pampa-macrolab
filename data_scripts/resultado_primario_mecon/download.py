@@ -14,7 +14,7 @@ import time
 import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 import urllib3
@@ -133,7 +133,7 @@ def discover_year_aif_links(year: int, timeout: int = 25, retries: int = 3) -> D
                 found_here: Dict[int, str] = {}
                 for a in anchors:
                     href = a["href"].strip()
-                    if not href.lower().endswith((".xls", ".xlsx")):
+                    if not urlparse(href).path.lower().endswith((".xls", ".xlsx")):
                         continue
                     mo = _detect_month_from_link(a.get_text(" ", strip=True), href)
                     if mo is not None and mo not in found_here:
@@ -152,7 +152,7 @@ def discover_year_aif_links(year: int, timeout: int = 25, retries: int = 3) -> D
     if not links:
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
-            if not href.lower().endswith((".xls", ".xlsx")):
+            if not urlparse(href).path.lower().endswith((".xls", ".xlsx")):
                 continue
             low = _norm(href + " " + a.get_text(" ", strip=True))
             if "acum" in low or "trim" in low or "anual" in low:

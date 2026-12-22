@@ -275,18 +275,24 @@ with tab_full:
             st.session_state["mecon_preview"] = rebuilt
             st.session_state["mecon_preview_src"] = "full"
             st.session_state["mecon_notes"] = notes
-            st.success(f"Listo: **{len(rebuilt)}** meses extraídos.")
+            if rebuilt.empty:
+                st.warning("No se extrajeron meses (0 filas). Revisá las notas de diagnóstico abajo.")
+            else:
+                st.success(f"Listo: **{len(rebuilt)}** meses extraídos.")
         except Exception as exc:
             st.error(f"Error: {exc}")
+
+    if st.session_state["mecon_notes"] and st.session_state["mecon_preview_src"] == "full":
+        rdf_check = st.session_state["mecon_preview"]
+        is_empty = rdf_check is None or rdf_check.empty
+        with st.expander(f"Notas de diagnóstico ({len(st.session_state['mecon_notes'])})", expanded=is_empty):
+            for n in st.session_state["mecon_notes"]:
+                st.warning(n) if is_empty else st.info(n)
 
     if st.session_state["mecon_preview"] is not None and st.session_state["mecon_preview_src"] == "full":
         rdf = st.session_state["mecon_preview"]
         if not rdf.empty:
             st.dataframe(rdf.tail(12), hide_index=True, width="stretch")
-            if st.session_state["mecon_notes"]:
-                with st.expander(f"Notas ({len(st.session_state['mecon_notes'])})"):
-                    for n in st.session_state["mecon_notes"]:
-                        st.info(n)
             if st.button("💾 Reemplazar histórico local y guardar", type="primary"):
                 save_series(rdf, DEFAULT_XLSX_PATH, DEFAULT_CSV_PATH)
                 st.session_state["mecon_df"] = rdf
