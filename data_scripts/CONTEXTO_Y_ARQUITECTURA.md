@@ -1,0 +1,61 @@
+# Contexto Maestro y Arquitectura — `data_scripts/`
+
+> **Propósito de este documento:** Preservar el contexto técnico, fuentes oficiales, reglas de negocio y decisiones de diseño de todos los pipelines de extracción de datos de `pampa-macrolab`. Si una conversación se retira, se reinicia o se agota la ventana de contexto, **leer este archivo primero** antes de modificar o crear nuevos scrapers.
+
+El objetivo de `data_scripts/` es **automatizar al máximo la actualización mensual de series macroeconómicas argentinas** para alimentar los modelos DSGE de `pampa-macrolab` **sin depender de agentes de IA** (usando scripts Python reproducibles y apps locales en Streamlit).
+
+---
+
+## 1. Mapa de Pipelines en `data_scripts/`
+
+| Carpeta | Serie / Objetivo | Estado | Entrypoint local |
+| :--- | :--- | :---: | :--- |
+| [`rin_bcra/`](rin_bcra/README.md) | Reservas Internacionales Netas (RIN) mensuales del BCRA (`2004-01` → actualidad, MM USD) | ✅ Operativo | `streamlit run data_scripts/rin_bcra/app_rin.py` |
+| `resultado_primario_mecon/` *(planificado)* | Resultado Primario SPNF Base Caja (Cuenta AIF MECON, fila `XIV)`, columna `TOTAL`, MM ARS) | 📋 Especificado | Pendiente de migrar desde chat previo |
+
+---
+
+## 2. Convenciones para Todos los Scripts en `data_scripts/`
+
+1. **Desacoplados del core DSGE:** Ningún módulo dentro de `data_scripts/` debe importar `core/`, `models/` ni `app_main.py`.
+2. **Estructura modular estándar** (inspirada en `macro_auditor/`):
+   - `config.py` — URLs oficiales, IDs de variables API, rutas, esquemas de columnas obligatorios.
+   - `download.py` — Descarga con caché local en `cache/` (no versionado), reintentos, timeouts y fallback.
+   - `parse_*.py` — Parser flexible que tolere cambios históricos de formato, nombres de columnas/filas y unidades.
+   - `build_*.py` — Transformación, **actualización incremental por fecha/rango**, fusión con histórico, sanity checks y CLI (`if __name__ == "__main__":`).
+   - `app_*.py` — Interfaz local **Streamlit** con:
+     - Consulta / gráficos de la serie histórica.
+     - Actualización **incremental** (un solo mes o rango) sin correr todo desde cero.
+     - **Reconstrucción completa** desde cero.
+     - Pestaña de auditoría / sanity checks y descargas Excel/CSV.
+   - `data/` — Serie histórica consolidada (`.xlsx` + `.csv`) para carga instantánea sin red.
+   - `cache/` — Descargas crudas temporales (`.xls`, `.xlsx`, `.json`), ignoradas por git mediante `.gitignore`.
+   - `README.md` — Guía local, metodología y handoff específico del pipeline.
+3. **Actualización incremental obligatoria:** Dado que ya existen series históricas largas (ej. 2004–2026), los scripts y apps deben permitir actualizar **solo el último mes (o un rango puntual)** y fusionarlo (`merge`) con la base guardada.
+4. **Handoff persistente:** Cada vez que se resuelva un quirk de una fuente oficial (ej. enlaces rotos, asteriscos en fechas, cambios de plan de cuentas), **documentarlo acá y en el `README.md` de la subcarpeta**.
+
+---
+
+## 3. Especificación Conservada — Resultado Primario MECON (Cuenta AIF)
+
+*(Contexto rescatado de la conversación previa `Scraping Riesgo País Rava` para cuando se incorpore en `data_scripts/resultado_primario_mecon/`)*
+
+- **Fuente:** `https://www.mecon.gob.ar/onp/ejecucion/{AÑO}` (`2004` hasta año actual), bloque **"CUENTA AIF SEC. PÚBLICO NACIONAL - BASE CAJA - MENSUAL"**.
+- **Unidad:** Millones de pesos (ARS), sin convertir.
+- **Dato objetivo:** Fila que arranca con **`XIV)`** (Resultado / Superávit / Déficit Primario), en la **última columna** cuyo encabezado normalizado dice **`TOTAL`**.
+- **Serie previa validada:** 273 observaciones continuas (`2004-01` a `2026-09`).
+- **Variantes y quirks ya detectados (obligatorio contemplar):**
+  - **Formato:** `.xls` (`xlrd`) en 2004–2019; mix `.xls`/`.xlsx` (`openpyxl(..., data_only=True)`) desde 2019/2020.
+  - **Nombre de hoja:** por mes en 2004–2018 (`ENE-04`, `12-04`, `Dic`, `AIF NOV`, etc.); explícitamente `AIF` en los recientes. Priorizar `AIF` o la primera hoja.
+  - **Índice de columna `TOTAL`:** 2004 → col 10 (11 cols, col 0 vacía + `EX-CAJAS PVCIALES`); 2015–2025 → col 9 (10 cols); 2026 → col 8 (9 cols, sin `EX-CAJAS PVCIALES`). Detectar **dinámicamente** la última columna `TOTAL`.
+  - **Texto de la fila `XIV)`:** cambia entre `SUPERAVIT PRIMARIO SIN PRIVATIZAC.`, `SUPERAVIT PRIMARIO (XI-XII)`, `SUPERÁVIT PRIMARIO (XI-XII)` y `RESULTADO PRIMARIO (XI-XII)`, en col 1 (2004) o col 0 (2026).
+  - **Enlace roto en MECON (`2007-09`):** el link en la página de 2007 apunta a `sep07.xls` (HTTP 404), pero el archivo real en el servidor es **`set07.xls`**. Implementar fallback automático `sep` → `set`.
+
+---
+
+## 4. Próximos Pasos Sugeridos
+
+- [ ] Probar localmente `streamlit run data_scripts/rin_bcra/app_rin.py` y actualizar `2026-11` (y meses siguientes) desde la pestaña incremental.
+- [ ] Reconstruir `data_scripts/resultado_primario_mecon/` siguiendo la sección 3 con el mismo patrón modular + Streamlit.
+- [ ] Evaluar sumar otros scrapers de alta frecuencia (Riesgo País EMBI Rava, REM, IPC/EMAE INDEC, TCN/MEP/CCL).
+- [ ] Opcional: agregar un botón o exportador que consolide las series actualizadas hacia `data/dataset_maestro_ar.csv` / `data/Base_de_datos.csv`.
