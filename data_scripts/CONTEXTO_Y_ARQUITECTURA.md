@@ -12,6 +12,7 @@ El objetivo de `data_scripts/` es **automatizar al máximo la actualización men
 | :--- | :--- | :---: | :--- |
 | [`rin_bcra/`](rin_bcra/README.md) | Reservas Internacionales Netas (RIN) mensuales del BCRA (`2004-01` → actualidad, MM USD) | ✅ Operativo | `streamlit run data_scripts/rin_bcra/app_rin.py` |
 | [`resultado_primario_mecon/`](resultado_primario_mecon/README.md) | Resultado Primario SPNF Base Caja (Cuenta AIF MECON, fila `XIV)`, columna `TOTAL`, MM ARS) | ✅ Implementado *(correr local)* | `streamlit run data_scripts/resultado_primario_mecon/app_mecon.py` |
+| [`embi_riesgo_pais/`](embi_riesgo_pais/README.md) | Riesgo País / EMBI+ Argentina (`1999-01-22` → actualidad, diario/mensual/trimestral, pbs) | ✅ Operativo | `streamlit run data_scripts/embi_riesgo_pais/app_embi.py` |
 
 ---
 
