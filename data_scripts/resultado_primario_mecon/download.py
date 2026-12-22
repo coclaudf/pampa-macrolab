@@ -59,10 +59,16 @@ def _build_fallback_urls(url: str) -> List[str]:
     fname = url.rsplit("/", 1)[-1]
     base = url.rsplit("/", 1)[0]
     low = fname.lower()
+    if low != fname:
+        out.append(f"{base}/{low}")
     if "sep" in low:
         out.append(f"{base}/{re.sub(r'sep', 'set', fname, flags=re.IGNORECASE)}")
+        out.append(f"{base}/{re.sub(r'sep', 'set', low)}")
+        out.append(f"{base}/{re.sub(r'sep', 'Set', low)}")
     elif "set" in low:
         out.append(f"{base}/{re.sub(r'set', 'sep', fname, flags=re.IGNORECASE)}")
+        out.append(f"{base}/{re.sub(r'set', 'sep', low)}")
+        out.append(f"{base}/{re.sub(r'set', 'Sep', low)}")
     # Probar extensión alternativa .xls <-> .xlsx
     for u in list(out):
         if u.lower().endswith(".xls"):
@@ -189,24 +195,27 @@ def download_excel_with_fallback(
             if cached.exists() and cached.stat().st_size > 2_000:
                 return cached, url
 
-    last_err: Optional[Exception] = None
+    req_headers = dict(HTTP_HEADERS)
+    req_headers["Referer"] = MECON_YEAR_URL_TEMPLATE.format(year=year)
+
+    errors: List[str] = []
     for cand_url in candidates:
         ext = ".xlsx" if cand_url.lower().endswith(".xlsx") else ".xls"
         dest = cache_dir / f"aif_{year:04d}_{month:02d}{ext}"
         try:
             resp = requests.get(
-                cand_url, headers=HTTP_HEADERS, verify=False, timeout=timeout
+                cand_url, headers=req_headers, verify=False, timeout=timeout
             )
-            if resp.status_code == 404:
-                last_err = RuntimeError(f"HTTP 404 en {cand_url}")
+            if resp.status_code != 200:
+                errors.append(f"{cand_url.rsplit('/', 1)[-1]} -> HTTP {resp.status_code}")
                 continue
-            resp.raise_for_status()
             if len(resp.content) < 2_000:
-                last_err = RuntimeError(f"Archivo demasiado pequeño en {cand_url}")
+                errors.append(f"{cand_url.rsplit('/', 1)[-1]} -> tamaño {len(resp.content)}B")
                 continue
             dest.write_bytes(resp.content)
             return dest, cand_url
         except Exception as exc:
-            last_err = exc
+            errors.append(f"{cand_url.rsplit('/', 1)[-1]} -> {type(exc).__name__}: {exc}")
 
-    raise RuntimeError(f"No se pudo descargar {year:04d}-{month:02d} ({url}): {last_err}")
+    detail = " | ".join(errors[:6])
+    raise RuntimeError(f"No se pudo descargar {year:04d}-{month:02d} ({url}): {detail}")
