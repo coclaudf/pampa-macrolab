@@ -11,7 +11,7 @@ El objetivo de `data_scripts/` es **automatizar al máximo la actualización men
 | Carpeta | Serie / Objetivo | Estado | Entrypoint local |
 | :--- | :--- | :---: | :--- |
 | [`rin_bcra/`](rin_bcra/README.md) | Reservas Internacionales Netas (RIN) mensuales del BCRA (`2004-01` → actualidad, MM USD) | ✅ Operativo | `streamlit run data_scripts/rin_bcra/app_rin.py` |
-| `resultado_primario_mecon/` *(planificado)* | Resultado Primario SPNF Base Caja (Cuenta AIF MECON, fila `XIV)`, columna `TOTAL`, MM ARS) | 📋 Especificado | Pendiente de migrar desde chat previo |
+| [`resultado_primario_mecon/`](resultado_primario_mecon/README.md) | Resultado Primario SPNF Base Caja (Cuenta AIF MECON, fila `XIV)`, columna `TOTAL`, MM ARS) | ✅ Implementado *(correr local)* | `streamlit run data_scripts/resultado_primario_mecon/app_mecon.py` |
 
 ---
 
