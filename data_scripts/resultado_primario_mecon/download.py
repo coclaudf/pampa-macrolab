@@ -69,6 +69,10 @@ def _build_fallback_urls(url: str) -> List[str]:
         out.append(f"{base}/{re.sub(r'set', 'sep', fname, flags=re.IGNORECASE)}")
         out.append(f"{base}/{re.sub(r'set', 'sep', low)}")
         out.append(f"{base}/{re.sub(r'set', 'Sep', low)}")
+    # Probar variante de ruta si '../documentos/' quedó bajo '/ejecucion/'
+    for u in list(out):
+        if "/onp/ejecucion/documentos/" in u:
+            out.append(u.replace("/onp/ejecucion/documentos/", "/onp/documentos/"))
     # Probar extensión alternativa .xls <-> .xlsx
     for u in list(out):
         if u.lower().endswith(".xls"):
@@ -89,6 +93,7 @@ def discover_year_aif_links(year: int, timeout: int = 25, retries: int = 3) -> D
     """Scrapes `mecon.gob.ar/onp/ejecucion/{year}` y devuelve `{mes: url_excel}` para Cuenta AIF mensual."""
     page_url = MECON_YEAR_URL_TEMPLATE.format(year=year)
     html = None
+    final_page_url = page_url
     last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
         try:
@@ -98,6 +103,7 @@ def discover_year_aif_links(year: int, timeout: int = 25, retries: int = 3) -> D
             resp.raise_for_status()
             resp.encoding = resp.apparent_encoding or "utf-8"
             html = resp.text
+            final_page_url = resp.url or page_url
             break
         except Exception as exc:
             last_err = exc
@@ -108,7 +114,9 @@ def discover_year_aif_links(year: int, timeout: int = 25, retries: int = 3) -> D
         raise RuntimeError(f"No se pudo acceder a {page_url}: {last_err}")
 
     soup = BeautifulSoup(html, "html.parser")
-    base_url = page_url if page_url.endswith("/") else page_url + "/"
+    # Respetar la URL real (sin forzar '/' al final): en navegadores,
+    # '../documentos/...' desde '/onp/ejecucion/2026' resuelve a '/onp/documentos/...'
+    base_url = final_page_url
 
     # 1. Intentar localizar primero la tabla/bloque específico de "CUENTA AIF ... MENSUAL"
     links: Dict[int, str] = {}
