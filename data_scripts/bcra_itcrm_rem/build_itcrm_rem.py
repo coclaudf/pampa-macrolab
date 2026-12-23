@@ -94,13 +94,12 @@ def build_itcrm(
     rebase_factor: float = DEFAULT_TCR_REBASE_FACTOR,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> pd.DataFrame:
-    """Extrae la hoja `ITCRM y bilaterales prom. mens.` y agrega `tcr_rebased` compatible con `Base_de_datos.csv`."""
-    xlsx_path = _download_cached(URL_ITCRM, CACHE_DIR / "ITCRMSerie.xlsx", force=force_download, progress_cb=progress_cb)
-    _emit("Parseando ITCRM y bilaterales prom. mens....", progress_cb)
+    """Extrae `ITCRM y bilaterales prom. mens.` de `itcrm-serie.xlsx` y agrega `tcr_base_datos`."""
+    xlsx_path = _download_cached(URL_ITCRM, CACHE_DIR / "itcrm-serie.xlsx", force=force_download, progress_cb=progress_cb)
+    _emit("Parseando ITCRM y bilaterales prom. mens. (itcrm-serie.xlsx)...", progress_cb)
     wb = openpyxl.load_workbook(xlsx_path, data_only=True, read_only=True)
     ws = wb["ITCRM y bilaterales prom. mens."]
     rows = list(ws.iter_rows(values_only=True))
-    wb.close()
 
     data = []
     for r in rows[2:]:
@@ -113,6 +112,33 @@ def build_itcrm(
                     "tcr_base_datos": round(itcrm_val * rebase_factor, 6),
                 }
             )
+    existing_yms = {d["fecha_ym"] for d in data}
+
+    # Si la hoja diaria tiene un mes más reciente (ej. mes parcial en curso), agregar su promedio MTD
+    if "ITCRM y bilaterales" in wb.sheetnames:
+        ws_d = wb["ITCRM y bilaterales"]
+        d_rows = list(ws_d.iter_rows(values_only=True))
+        daily_tail = []
+        for r in d_rows[-90:]:
+            if r[0] is not None and r[1] is not None and hasattr(r[0], "strftime"):
+                try:
+                    daily_tail.append({"fecha_ym": r[0].strftime("%Y-%m"), "val": float(r[1])})
+                except (TypeError, ValueError):
+                    pass
+        if daily_tail:
+            df_t = pd.DataFrame(daily_tail)
+            for ym, grp in df_t.groupby("fecha_ym"):
+                if ym not in existing_yms:
+                    avg_v = float(grp["val"].mean())
+                    data.append(
+                        {
+                            "fecha_ym": ym,
+                            "itcrm_base_2015": round(avg_v, 6),
+                            "tcr_base_datos": round(avg_v * rebase_factor, 6),
+                        }
+                    )
+    wb.close()
+
     df = pd.DataFrame(data).drop_duplicates(subset=["fecha_ym"], keep="last").sort_values("fecha_ym").reset_index(drop=True)
     return df
 

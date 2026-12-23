@@ -11,7 +11,8 @@ DEFAULT_ITCRM_CSV = DATA_DIR / "itcrm_mensual.csv"
 DEFAULT_REM_XLSX = DATA_DIR / "rem_ipc_mensual.xlsx"
 DEFAULT_REM_CSV = DATA_DIR / "rem_ipc_mensual.csv"
 
-URL_ITCRM = "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/ITCRMSerie.xlsx"
+URL_ITCRM = "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/itcrm-serie.xlsx"
+URL_ITCRM_PAGE = "https://www.bcra.gob.ar/indices-de-tipo-de-cambio-multilateral/"
 URL_REM_PAGE = "https://www.bcra.gob.ar/PublicacionesEstadisticas/Relevamiento_Expectativas_de_Mercado.asp"
 URL_REM_HISTORICO = (
     "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/informes/"
