@@ -39,6 +39,7 @@ from data_scripts.consolidator import (  # noqa: E402
     WORK_BASE_CSV,
     audit_base_coverage,
     consolidate_database,
+    get_required_env_vars,
     inspect_modules_status,
     load_base_csv,
     load_module_series,
@@ -73,6 +74,9 @@ if "hub_notes" not in st.session_state:
 # ---------------------------------------------------------------------------
 # Sidebar
 # ---------------------------------------------------------------------------
+req_env_info = get_required_env_vars()
+env_keys: dict[str, str] = {}
+
 with st.sidebar:
     st.title("🧰 Hub de Datos")
     st.caption("PAMPA-MacroLab · `data_scripts/app_hub.py`")
@@ -82,6 +86,26 @@ with st.sidebar:
         "2. Previsualizar diff contra tu `Base_de_datos.csv`.\n"
         "3. Generar el archivo en `data_scripts/output/` y copiarlo a tu DSGE."
     )
+    if req_env_info:
+        st.divider()
+        st.subheader("🔑 Claves de API detectadas")
+        st.caption("Solo viven en memoria durante esta sesión (nunca se guardan en disco ni en git).")
+        for var_name, meta in req_env_info.items():
+            mods_txt = ", ".join(meta["modules"])  # type: ignore[arg-type]
+            default_val = str(meta["value"])
+            entered = st.text_input(
+                var_name,
+                value="",
+                type="password",
+                placeholder="Cargada desde entorno / .env" if default_val else "Pegá tu clave aquí",
+                help=f"Requerida por: {mods_txt}",
+                key=f"hub_env_{var_name}",
+            )
+            env_keys[var_name] = entered.strip() or default_val
+            if env_keys[var_name]:
+                st.caption(f"✅ `{var_name}` lista para usar.")
+            else:
+                st.caption(f"⚪ `{var_name}` sin cargar (el módulo se omitirá si no la ingresás).")
     st.divider()
     st.info("`data/Base_de_datos.csv` **nunca** se sobreescribe automáticamente desde este hub.")
 
@@ -90,7 +114,7 @@ with st.sidebar:
 # ---------------------------------------------------------------------------
 st.title("Hub Unificado de Actualización Macroeconómica")
 st.markdown(
-    "Orquesta los **11 módulos** de `data_scripts/` sin modificarlos y genera una copia actualizada de "
+    "Orquesta los módulos de `data_scripts/` sin modificarlos y genera una copia actualizada de "
     "**`Base_de_datos.csv`** respetando series **mensuales** y **trimestrales (`NaN` intermedios)**."
 )
 
@@ -113,13 +137,25 @@ with tab_run:
     st.divider()
     st.subheader("Ejecutar actualización de módulos (opcional, paso separado)")
     runnable = [m for m in MODULES_REGISTRY if m.get("cli_args")]
-    default_sel = [m["key"] for m in runnable if m["key"] not in ("resultado_primario_mecon",)]
+    default_sel = [
+        m["key"]
+        for m in runnable
+        if m["key"] not in ("resultado_primario_mecon",)
+        and (not m.get("requires_env") or bool(env_keys.get(m["requires_env"])))
+    ]
     chosen_keys = st.multiselect(
         "Módulos a ejecutar por CLI",
         options=[m["key"] for m in runnable],
         default=default_sel,
-        format_func=lambda k: next(m["label"] for m in runnable if m["key"] == k),
-        help="MECON se deja desmarcado por defecto porque puede demorar; podés marcarlo cuando quieras correrlo en tu PC.",
+        format_func=lambda k: (
+            f"{m['label']} (🔑 {m['requires_env']})"
+            if (m := next(x for x in runnable if x["key"] == k)).get("requires_env")
+            else m["label"]
+        ),
+        help=(
+            "MECON se deja desmarcado por defecto porque puede demorar. "
+            "Los módulos con clave API (ej. INDEC IPC) se marcan automáticamente cuando cargás su clave en el panel izquierdo."
+        ),
     )
 
     if st.button("▶️ Ejecutar módulos seleccionados (no toca Base_de_datos.csv)", type="primary"):
@@ -129,9 +165,18 @@ with tab_run:
             with st.status(f"Ejecutando {len(chosen_keys)} módulo(s)...", expanded=True) as status:
                 ok_cnt = 0
                 for key in chosen_keys:
-                    label = next(m["label"] for m in runnable if m["key"] == key)
+                    spec = next(m for m in runnable if m["key"] == key)
+                    label = spec["label"]
+                    req_env = spec.get("requires_env")
                     status.write(f"--- **{label}** ---")
-                    rc = run_module_cli(key, log_cb=lambda line: status.write(f"`{line}`"))
+                    if req_env and not env_keys.get(req_env):
+                        st.warning(
+                            f"Se omitió **{label}**: ingresá `{req_env}` en el panel izquierdo y volvé a ejecutar."
+                        )
+                        status.write(f"⏭️ Omitido: falta `{req_env}` en el panel izquierdo.")
+                        continue
+                    extra_env = {req_env: env_keys[req_env]} if req_env else None
+                    rc = run_module_cli(key, log_cb=lambda line: status.write(f"`{line}`"), extra_env=extra_env)
                     if rc == 0:
                         ok_cnt += 1
                     else:

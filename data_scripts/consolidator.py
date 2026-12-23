@@ -11,6 +11,7 @@ Diseño de seguridad:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from datetime import datetime
@@ -232,16 +233,62 @@ MODULES_REGISTRY: List[dict] = [
     },
     {
         "key": "indec_api",
-        "label": "API INDEC (IPC / EMAE / IPI)",
+        "label": "API INDEC — IPC Nacional (5 series)",
         "folder": "indec_api",
-        "csv_path": DATA_SCRIPTS_DIR / "indec_api" / "data" / "indec_ipc_nacional.csv",
-        "cli_args": None,  # Requiere INDEC_API_KEY
+        "csv_path": DATA_SCRIPTS_DIR / "indec_api" / "data" / "indec_ipc_series_mensual.csv",
+        "cli_args": ["-m", "data_scripts.indec_api.build_ipc_series", "--merge"],
+        "requires_env": "INDEC_API_KEY",
         "app_cmd": "streamlit run data_scripts/indec_api/app_indec.py",
         "freq": "Mensual (con clave API)",
-        "mapping": {},
-        "note": "Se ejecuta con tu `INDEC_API_KEY` en su app individual (ipc_*, emae_desestac, ipi_manufacturero).",
+        "mapping": {
+            "ipc_m": "ipc_m",
+            "ipc_nucleo_m": "ipc_nucleo_m",
+            "ipc_regulados_m": "ipc_regulados_m",
+            "ipc_bienes_m": "ipc_bienes_m",
+            "ipc_servicios_m": "ipc_servicios_m",
+        },
+        "note": "Requiere `INDEC_API_KEY` (el hub la pide en el panel izquierdo o la toma de tu `.env` local; nunca se guarda ni se sube a git).",
     },
 ]
+
+
+def _read_dotenv_value(var_name: str) -> str:
+    """Lee un valor puntual de `.env` local (si existe) sin requerir dependencias extra."""
+    for env_path in (REPO_ROOT / ".env", DATA_SCRIPTS_DIR / ".env"):
+        if not env_path.exists():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == var_name:
+                    return v.strip().strip('"').strip("'")
+        except Exception:
+            continue
+    return ""
+
+
+def get_required_env_vars() -> Dict[str, Dict[str, object]]:
+    """Devuelve las claves de entorno requeridas por los módulos del registro.
+
+    Formato: `{var_name: {"modules": [labels], "has_env": bool, "value": str}}`.
+    """
+    reqs: Dict[str, Dict[str, object]] = {}
+    for m in MODULES_REGISTRY:
+        var_name = m.get("requires_env")
+        if not var_name:
+            continue
+        if var_name not in reqs:
+            val = os.environ.get(var_name, "").strip() or _read_dotenv_value(var_name)
+            reqs[var_name] = {
+                "modules": [],
+                "has_env": bool(val),
+                "value": val,
+            }
+        reqs[var_name]["modules"].append(m["label"])  # type: ignore[union-attr]
+    return reqs
 
 
 def inspect_modules_status() -> pd.DataFrame:
@@ -265,11 +312,13 @@ def inspect_modules_status() -> pd.DataFrame:
                 mtime = datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
             except Exception:
                 mtime = "error lectura"
+        req_env = m.get("requires_env")
         rows.append(
             {
                 "key": m["key"],
                 "modulo": m["label"],
                 "frecuencia": m["freq"],
+                "clave_api": f"🔑 {req_env}" if req_env else "—",
                 "disponible": "✅" if exists else "⚪ Falta CSV",
                 "filas": n_rows,
                 "desde": min_ym,
@@ -522,7 +571,11 @@ def save_consolidated_outputs(
     return csv_path, xlsx_path
 
 
-def run_module_cli(module_key: str, log_cb: Optional[Callable[[str], None]] = None) -> int:
+def run_module_cli(
+    module_key: str,
+    log_cb: Optional[Callable[[str], None]] = None,
+    extra_env: Optional[Dict[str, str]] = None,
+) -> int:
     """Ejecuta el CLI de un módulo individual transmitiendo salida en vivo."""
     spec = next((m for m in MODULES_REGISTRY if m["key"] == module_key), None)
     if spec is None or not spec.get("cli_args"):
@@ -532,9 +585,15 @@ def run_module_cli(module_key: str, log_cb: Optional[Callable[[str], None]] = No
     cmd = [sys.executable] + spec["cli_args"]
     if log_cb:
         log_cb(f"Ejecutando: {' '.join(cmd)}")
+    child_env = os.environ.copy()
+    if extra_env:
+        for k, v in extra_env.items():
+            if v:
+                child_env[k] = v
     proc = subprocess.Popen(
         cmd,
         cwd=str(REPO_ROOT),
+        env=child_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
