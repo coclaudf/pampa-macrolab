@@ -59,24 +59,38 @@ def _discover_serie_anual_url(timeout: int = 20) -> Optional[str]:
     return None
 
 
+def _emit(msg: str, progress_cb=None) -> None:
+    print(f"[RIN] {msg}", flush=True)
+    if progress_cb is not None:
+        progress_cb(msg)
+
+
+def _is_cache_fresh(path: Path, max_age_hours: float) -> bool:
+    if not path.exists() or path.stat().st_size <= 10_000:
+        return False
+    age_hours = (time.time() - path.stat().st_mtime) / 3600.0
+    return age_hours < max_age_hours
+
+
 def download_file(
     url: str,
     dest_path: Path,
     force: bool = False,
     max_age_hours: float = 12.0,
-    timeout: int = 60,
-    retries: int = 3,
+    timeout: int = 25,
+    retries: int = 2,
+    progress_cb=None,
 ) -> Path:
     """Descarga un archivo binario con caché por antigüedad y reintentos."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    if dest_path.exists() and not force:
-        age_hours = (time.time() - dest_path.stat().st_mtime) / 3600.0
-        if age_hours < max_age_hours and dest_path.stat().st_size > 10_000:
-            return dest_path
+    if not force and _is_cache_fresh(dest_path, max_age_hours):
+        _emit(f"Usando caché local: {dest_path.name}", progress_cb)
+        return dest_path
 
     last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
         try:
+            _emit(f"Descargando {dest_path.name} (intento {attempt}/{retries})...", progress_cb)
             with requests.get(
                 url,
                 headers=HTTP_HEADERS,
@@ -91,14 +105,16 @@ def download_file(
                         if chunk:
                             f.write(chunk)
                 tmp.replace(dest_path)
+            _emit(f"Descargado OK: {dest_path.name} ({dest_path.stat().st_size // 1024} KB)", progress_cb)
             return dest_path
         except Exception as exc:
             last_err = exc
+            _emit(f"Fallo intento {attempt}/{retries} en {dest_path.name}: {exc}", progress_cb)
             if attempt < retries:
-                time.sleep(1.5 * attempt)
+                time.sleep(1.0)
 
     if dest_path.exists():
-        # Fallback al archivo cacheado si la red falla temporalmente
+        _emit(f"Usando caché previo (red no disponible): {dest_path.name}", progress_cb)
         return dest_path
     raise RuntimeError(f"No se pudo descargar {url}: {last_err}")
 
@@ -107,32 +123,47 @@ def download_bcra_balances(
     cache_dir: Path = CACHE_DIR,
     force: bool = False,
     max_age_hours: float = 12.0,
+    progress_cb=None,
 ) -> Dict[str, Path]:
-    """Descarga ambos libros Excel contables oficiales del BCRA."""
+    """Descarga ambos libros Excel contables oficiales del BCRA.
+
+    Si la caché local está vigente (y `force=False`), evita el scraping de la página índice.
+    """
     _ensure_cache(cache_dir)
     serie_path = cache_dir / "estados-resumidos-serie-anual.xls"
     bal_path = cache_dir / "balbcrhis.xls"
 
-    candidates: List[str] = [URL_SERIE_ANUAL_ACTUAL]
-    discovered = _discover_serie_anual_url()
-    if discovered and discovered not in candidates:
-        candidates.insert(0, discovered)
-    candidates.append(URL_SERIE_ANUAL_LEGACY)
+    if not force and _is_cache_fresh(serie_path, max_age_hours):
+        _emit(f"Usando caché local: {serie_path.name}", progress_cb)
+    else:
+        last_err: Optional[Exception] = None
+        downloaded_serie = False
+        # 1. Probar primero la URL directa conocida (evita scrape lento innecesario)
+        for url in [URL_SERIE_ANUAL_ACTUAL]:
+            try:
+                download_file(url, serie_path, force=True, max_age_hours=max_age_hours, progress_cb=progress_cb)
+                downloaded_serie = True
+                break
+            except Exception as exc:
+                last_err = exc
 
-    last_err: Optional[Exception] = None
-    downloaded_serie = False
-    for url in candidates:
-        try:
-            download_file(url, serie_path, force=force, max_age_hours=max_age_hours)
-            downloaded_serie = True
-            break
-        except Exception as exc:
-            last_err = exc
+        # 2. Solo si falla la directa, descubrir el enlace actualizado en bcra.gob.ar
+        if not downloaded_serie:
+            _emit("Buscando enlace actualizado en bcra.gob.ar...", progress_cb)
+            discovered = _discover_serie_anual_url(timeout=8)
+            fallbacks = [u for u in [discovered, URL_SERIE_ANUAL_LEGACY] if u and u != URL_SERIE_ANUAL_ACTUAL]
+            for url in fallbacks:
+                try:
+                    download_file(url, serie_path, force=True, max_age_hours=max_age_hours, progress_cb=progress_cb)
+                    downloaded_serie = True
+                    break
+                except Exception as exc:
+                    last_err = exc
 
-    if not downloaded_serie and not serie_path.exists():
-        raise RuntimeError(f"Error descargando Balance Semanal BCRA: {last_err}")
+        if not downloaded_serie and not serie_path.exists():
+            raise RuntimeError(f"Error descargando Balance Semanal BCRA: {last_err}")
 
-    download_file(URL_BALBCRHIS, bal_path, force=force, max_age_hours=max_age_hours)
+    download_file(URL_BALBCRHIS, bal_path, force=force, max_age_hours=max_age_hours, progress_cb=progress_cb)
 
     return {
         "serie_anual": serie_path,
@@ -145,8 +176,9 @@ def fetch_bcra_api_variable(
     desde: str = "2004-01-01",
     hasta: Optional[str] = None,
     limit: int = 3000,
-    timeout: int = 30,
-    retries: int = 3,
+    timeout: int = 12,
+    retries: int = 2,
+    progress_cb=None,
 ) -> pd.DataFrame:
     """Consulta paginada a la API v4.0 de Estadísticas Monetarias del BCRA.
 
@@ -169,6 +201,7 @@ def fetch_bcra_api_variable(
         last_err: Optional[Exception] = None
         for attempt in range(1, retries + 1):
             try:
+                _emit(f"Consultando API BCRA idVariable={id_variable} ({desde}→{hasta}, intento {attempt}/{retries})...", progress_cb)
                 r = requests.get(
                     url, params=params, headers=HTTP_HEADERS, verify=False, timeout=timeout
                 )
@@ -177,8 +210,9 @@ def fetch_bcra_api_variable(
                 break
             except Exception as exc:
                 last_err = exc
+                _emit(f"Fallo API idVariable={id_variable} intento {attempt}/{retries}: {exc}", progress_cb)
                 if attempt < retries:
-                    time.sleep(1.5 * attempt)
+                    time.sleep(1.0)
 
         if resp_data is None:
             raise RuntimeError(
@@ -212,6 +246,7 @@ def download_api_bundle(
     variables: Optional[Dict[int, str]] = None,
     cache_dir: Path = CACHE_DIR,
     save_cache: bool = True,
+    progress_cb=None,
 ) -> Dict[int, pd.DataFrame]:
     """Descarga el conjunto de variables BCRA API v4.0 necesarias para el RIN."""
     _ensure_cache(cache_dir)
@@ -220,7 +255,7 @@ def download_api_bundle(
 
     out: Dict[int, pd.DataFrame] = {}
     for var_id in variables:
-        df = fetch_bcra_api_variable(var_id, desde=desde, hasta=hasta)
+        df = fetch_bcra_api_variable(var_id, desde=desde, hasta=hasta, progress_cb=progress_cb)
         out[var_id] = df
         if save_cache:
             tag = re.sub(r"[^0-9-]", "", f"{desde}_{hasta or 'hoy'}")

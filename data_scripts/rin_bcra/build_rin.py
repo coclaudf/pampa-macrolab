@@ -128,8 +128,14 @@ def build_rin_series(
     swap_cutoff_ym: str = SWAP_CUTOFF_YM,
     include_latest_partial: bool = False,
     cache_dir: Path = CACHE_DIR,
+    progress_cb=None,
 ) -> Tuple[pd.DataFrame, List[str]]:
     """Descarga, parsea y calcula la serie RIN para el rango `[ym_from, ym_to]`."""
+    def _log(msg: str) -> None:
+        print(f"[RIN] {msg}", flush=True)
+        if progress_cb is not None:
+            progress_cb(msg)
+
     if ym_to is None:
         ym_to = datetime.today().strftime("%Y-%m")
 
@@ -140,9 +146,10 @@ def build_rin_series(
     audit_notes: List[str] = []
 
     # 1. Descargar balances Excel oficiales
-    paths = download_bcra_balances(cache_dir=cache_dir, force=force_download)
+    paths = download_bcra_balances(cache_dir=cache_dir, force=force_download, progress_cb=progress_cb)
 
     # 2. Parsear balance semanal y balbcrhis
+    _log(f"Parseando balance semanal ({ym_from} → {ym_to})...")
     df_bal, parse_notes = parse_serie_anual_balances(
         paths["serie_anual"],
         year_from=year_from,
@@ -157,6 +164,7 @@ def build_rin_series(
             f"No se encontraron cortes de balance para {ym_from}..{ym_to}."
         ]
 
+    _log(f"Parseando balbcrhis.xls ({len(df_bal)} mes(es) detectados en balance semanal)...")
     df_gov = parse_balbcrhis_gov_me(
         paths["balbcrhis"],
         year_from=year_from,
@@ -164,7 +172,7 @@ def build_rin_series(
         target_months=target_months,
     )
 
-    # 3. Descargar API BCRA v4.0 solo para el rango necesario (con margen de -15 días)
+    # 3. Descargar API BCRA v4.0 solo para el rango necesario (con margen de -10 días)
     desde_api = (pd.Period(ym_from, freq="M").to_timestamp() - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
     hasta_api = (pd.Period(ym_to, freq="M").to_timestamp(how="end") + pd.Timedelta(days=5)).strftime("%Y-%m-%d")
     api_bundle = download_api_bundle(
@@ -173,6 +181,7 @@ def build_rin_series(
         variables=API_VARIABLES,
         cache_dir=cache_dir,
         save_cache=True,
+        progress_cb=progress_cb,
     )
 
     api_maps = {

@@ -297,13 +297,19 @@ with tab_inc:
 
     if st.button("🚀 Consultar / Calcular selección", type="primary"):
         try:
-            with st.spinner(f"Consultando BCRA para {ym_from} → {ym_to}..."):
+            with st.status(f"Consultando BCRA para {ym_from} → {ym_to}...", expanded=True) as status:
                 new_df, notes = build_rin_series(
                     ym_from=ym_from.strip(),
                     ym_to=ym_to.strip(),
                     force_download=force_dl,
                     swap_cutoff_ym=swap_cutoff.strip(),
                     include_latest_partial=include_partial,
+                    progress_cb=lambda msg: status.write(msg),
+                )
+                status.update(
+                    label=f"Finalizado ({len(new_df)} mes(es)).",
+                    state="complete" if not new_df.empty else "error",
+                    expanded=new_df.empty,
                 )
             st.session_state["preview_df"] = new_df
             st.session_state["preview_source"] = "incremental"
@@ -365,13 +371,19 @@ with tab_full:
 
     if st.button("🔄 Ejecutar reconstrucción completa", type="primary"):
         try:
-            with st.spinner("Descargando fuentes oficiales del BCRA y recalculando toda la serie..."):
+            with st.status("Descargando fuentes oficiales del BCRA y recalculando toda la serie...", expanded=True) as status:
                 rebuilt_df, notes = build_rin_series(
                     ym_from=full_from.strip(),
                     ym_to=full_to.strip(),
                     force_download=full_force,
                     swap_cutoff_ym=swap_cutoff.strip(),
                     include_latest_partial=full_partial,
+                    progress_cb=lambda msg: status.write(msg),
+                )
+                status.update(
+                    label=f"Finalizado ({len(rebuilt_df)} meses).",
+                    state="complete" if not rebuilt_df.empty else "error",
+                    expanded=rebuilt_df.empty,
                 )
             st.session_state["preview_df"] = rebuilt_df
             st.session_state["preview_source"] = "full"
