@@ -1,9 +1,11 @@
-"""Descarga, actualización incremental y CLI para `apis.datos.gob.ar` (RIPTE y otras series)."""
+"""Descarga de RIPTE oficial (`argentina.gob.ar` + histórico `datos.gob.ar`) y series complementarias."""
 
 from __future__ import annotations
 
 import argparse
+import re
 import time
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -11,22 +13,121 @@ from typing import Callable, Dict, List, Optional, Tuple
 import pandas as pd
 import requests
 import urllib3
+from bs4 import BeautifulSoup
 
 from .config import (
     DATOS_GOB_SERIES,
     DEFAULT_CSV_PATH,
     DEFAULT_XLSX_PATH,
     HTTP_HEADERS,
+    RIPTE_OFFICIAL_URL,
     SERIES_API_URL,
 )
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+_MONTHS_ES = {
+    "enero": 1, "ene": 1,
+    "febrero": 2, "feb": 2,
+    "marzo": 3, "mar": 3,
+    "abril": 4, "abr": 4,
+    "mayo": 5, "may": 5,
+    "junio": 6, "jun": 6,
+    "julio": 7, "jul": 7,
+    "agosto": 8, "ago": 8,
+    "septiembre": 9, "setiembre": 9, "sep": 9, "set": 9,
+    "octubre": 10, "oct": 10,
+    "noviembre": 11, "nov": 11,
+    "diciembre": 12, "dic": 12,
+}
+
 
 def _emit(msg: str, progress_cb: Optional[Callable[[str], None]] = None) -> None:
-    print(f"[DATOS_GOB] {msg}", flush=True)
+    print(f"[RIPTE] {msg}", flush=True)
     if progress_cb is not None:
         progress_cb(msg)
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"\s+", " ", s.lower()).strip()
+
+
+def _parse_ar_money(raw: str) -> Optional[float]:
+    if not raw:
+        return None
+    s = raw.replace("$", "").replace("\xa0", "").replace(" ", "").strip()
+    if not s:
+        return None
+    # Formato argentino: 2.075.243,68
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif "," in s:
+        s = s.replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def scrape_ripte_official(
+    timeout: int = 20,
+    retries: int = 2,
+    progress_cb: Optional[Callable[[str], None]] = None,
+) -> pd.DataFrame:
+    """Extrae la tabla HTML oficial de RIPTE desde `argentina.gob.ar/trabajo/seguridadsocial/ripte`."""
+    html = None
+    last_err: Optional[Exception] = None
+    for attempt in range(1, retries + 1):
+        try:
+            _emit(f"Scrapeando RIPTE oficial en argentina.gob.ar (intento {attempt}/{retries})...", progress_cb)
+            r = requests.get(RIPTE_OFFICIAL_URL, headers=HTTP_HEADERS, verify=False, timeout=timeout)
+            r.raise_for_status()
+            r.encoding = r.apparent_encoding or "utf-8"
+            html = r.text
+            break
+        except Exception as exc:
+            last_err = exc
+            _emit(f"Fallo RIPTE oficial intento {attempt}/{retries}: {exc}", progress_cb)
+            if attempt < retries:
+                time.sleep(1.0)
+    if html is None:
+        raise RuntimeError(f"Error consultando RIPTE oficial: {last_err}")
+
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table")
+    if table is None:
+        raise RuntimeError("No se encontró la tabla HTML de RIPTE en argentina.gob.ar.")
+
+    rows = []
+    for tr in table.find_all("tr"):
+        cells = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
+        if len(cells) < 2:
+            continue
+        mes_lbl = _norm(cells[0])
+        m = re.match(r"^([a-z]+)\s*/\s*(\d{4})$", mes_lbl)
+        if not m:
+            continue
+        mo_name, yr_str = m.group(1), m.group(2)
+        mo = _MONTHS_ES.get(mo_name)
+        if mo is None:
+            continue
+        val = _parse_ar_money(cells[1])
+        if val is None:
+            continue
+        rows.append(
+            {
+                "fecha_ym": f"{int(yr_str):04d}-{mo:02d}",
+                "salarios_nominal_ripte": round(val, 2),
+                "fuente_ripte": "argentina.gob.ar",
+            }
+        )
+
+    df = pd.DataFrame(rows, columns=["fecha_ym", "salarios_nominal_ripte", "fuente_ripte"])
+    if not df.empty:
+        df = df.sort_values("fecha_ym").drop_duplicates(subset=["fecha_ym"], keep="last").reset_index(drop=True)
+    _emit(f"RIPTE oficial OK: {len(df)} meses ({df['fecha_ym'].min()} → {df['fecha_ym'].max()})" if not df.empty else "RIPTE oficial vacío.", progress_cb)
+    return df
 
 
 def fetch_series(
@@ -40,17 +141,12 @@ def fetch_series(
 ) -> pd.DataFrame:
     if end_date is None:
         end_date = datetime.today().strftime("%Y-%m-%d")
-    params = {
-        "ids": series_id,
-        "start_date": start_date,
-        "end_date": end_date,
-        "limit": 5000,
-    }
+    params = {"ids": series_id, "start_date": start_date, "end_date": end_date, "limit": 5000}
     last_err: Optional[Exception] = None
     data = None
     for attempt in range(1, retries + 1):
         try:
-            _emit(f"Consultando {col_name} ({series_id}, {start_date}→{end_date}, intento {attempt}/{retries})...", progress_cb)
+            _emit(f"Consultando datos.gob.ar {col_name} ({series_id}, intento {attempt}/{retries})...", progress_cb)
             r = requests.get(SERIES_API_URL, params=params, headers=HTTP_HEADERS, verify=False, timeout=timeout)
             r.raise_for_status()
             data = r.json()
@@ -77,16 +173,43 @@ def build_datos_gob(
     ym_to: Optional[str] = None,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> pd.DataFrame:
+    """Construye la serie combinando histórico `datos.gob.ar` + override oficial de RIPTE (`argentina.gob.ar`)."""
     start_d = f"{ym_from}-01"
     end_d = None if ym_to is None else pd.Period(ym_to, freq="M").to_timestamp(how="end").strftime("%Y-%m-%d")
+
     frames = []
     for spec in DATOS_GOB_SERIES:
         df_s = fetch_series(spec["id"], spec["col"], start_date=start_d, end_date=end_d, progress_cb=progress_cb)
+        if spec["col"] == "salarios_nominal_ripte":
+            df_s["fuente_ripte"] = "datos.gob.ar"
         if not df_s.empty:
             frames.append(df_s.set_index("fecha_ym"))
-    if not frames:
+
+    base = pd.concat(frames, axis=1).sort_index() if frames else pd.DataFrame()
+
+    # Sobreescribir meses recientes con la tabla oficial de argentina.gob.ar/trabajo/seguridadsocial/ripte
+    try:
+        df_of = scrape_ripte_official(progress_cb=progress_cb)
+        if not df_of.empty:
+            if ym_from:
+                df_of = df_of[df_of["fecha_ym"] >= ym_from]
+            if ym_to:
+                df_of = df_of[df_of["fecha_ym"] <= ym_to]
+            of_idx = df_of.set_index("fecha_ym")
+            # Eliminar meses stale de datos.gob.ar que estén cubiertos por argentina.gob.ar
+            base = of_idx.combine_first(base) if not base.empty else of_idx
+            for ym in of_idx.index:
+                base.loc[ym, "salarios_nominal_ripte"] = of_idx.loc[ym, "salarios_nominal_ripte"]
+                base.loc[ym, "fuente_ripte"] = "argentina.gob.ar"
+    except Exception as exc:
+        _emit(f"Advertencia: no se pudo consultar RIPTE oficial ({exc}).", progress_cb)
+
+    if base.empty:
         return pd.DataFrame(columns=["fecha_ym"])
-    return pd.concat(frames, axis=1).sort_index().reset_index().rename(columns={"index": "fecha_ym"})
+    out = base.sort_index().reset_index().rename(columns={"index": "fecha_ym"})
+    ordered = ["fecha_ym", "salarios_nominal_ripte", "fuente_ripte", "m2_privado_ref"]
+    cols = [c for c in ordered if c in out.columns] + [c for c in out.columns if c not in ordered]
+    return out[cols]
 
 
 def load_existing(path: Path = DEFAULT_XLSX_PATH) -> pd.DataFrame:
@@ -130,29 +253,32 @@ def run_sanity_checks(df: pd.DataFrame) -> List[Dict[str, str]]:
         if s.empty:
             continue
         last_ym, last_val = s.iloc[-1]["fecha_ym"], s.iloc[-1][col]
-        # Alertar si el último dato repite exactamente el valor de algún mes reciente (rezago/placeholder)
         prev_vals = s.iloc[:-1].tail(3)[col].tolist()
         if any(abs(float(last_val) - float(pv)) < 1e-4 for pv in prev_vals):
             checks.append(
                 {
                     "check": f"Alerta valor repetido ({col})",
                     "estado": "WARN",
-                    "detalle": f"Último {last_ym} = {last_val:,.2f} repite un valor reciente en la API oficial.",
+                    "detalle": f"Último {last_ym} = {last_val:,.2f} repite un valor reciente.",
                 }
             )
         else:
+            extra = ""
+            if col == "salarios_nominal_ripte" and "fuente_ripte" in df.columns:
+                src = df.loc[df["fecha_ym"] == last_ym, "fuente_ripte"].iloc[0]
+                extra = f" (fuente: {src})"
             checks.append(
                 {
                     "check": f"Último {col}",
                     "estado": "OK",
-                    "detalle": f"{last_ym}: {last_val:,.2f}",
+                    "detalle": f"{last_ym}: {last_val:,.2f}{extra}",
                 }
             )
     return checks
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="CLI para series de apis.datos.gob.ar (RIPTE, M2 priv. ref).")
+    parser = argparse.ArgumentParser(description="CLI para RIPTE oficial (argentina.gob.ar + datos.gob.ar).")
     parser.add_argument("--desde", default="2004-01", help="Mes inicial YYYY-MM")
     parser.add_argument("--hasta", default=None, help="Mes final YYYY-MM")
     parser.add_argument("--merge", action="store_true", help="Fusiona con histórico local")

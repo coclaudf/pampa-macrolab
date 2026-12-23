@@ -76,6 +76,19 @@ def build_bcra_monthly(
         df_prom = df_prom[(df_prom["fecha_ym"] >= ym_from) & (df_prom["fecha_ym"] <= ym_to)].reset_index(drop=True)
     if not df_cierre.empty:
         df_cierre = df_cierre[(df_cierre["fecha_ym"] >= ym_from) & (df_cierre["fecha_ym"] <= ym_to)].reset_index(drop=True)
+
+    # Sumar m2_privado exacto desde panhis.xls (M2[K] + M1[K] + M1[I])
+    try:
+        from .panhis_m2 import fetch_m2_privado
+
+        df_m2 = fetch_m2_privado(ym_from=ym_from, ym_to=ym_to, progress_cb=progress_cb)
+        if not df_m2.empty:
+            m2_sub = df_m2[["fecha_ym", "m2_privado"]]
+            df_prom = df_prom.merge(m2_sub, on="fecha_ym", how="outer").sort_values("fecha_ym").reset_index(drop=True) if not df_prom.empty else m2_sub
+            df_cierre = df_cierre.merge(m2_sub, on="fecha_ym", how="outer").sort_values("fecha_ym").reset_index(drop=True) if not df_cierre.empty else m2_sub
+    except Exception as exc:
+        print(f"[PANHIS] Advertencia: no se pudo incorporar m2_privado ({exc})", flush=True)
+
     return df_prom, df_cierre
 
 
