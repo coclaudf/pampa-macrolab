@@ -6,6 +6,17 @@ El objetivo de `data_scripts/` es **automatizar al máximo la actualización men
 
 ---
 
+## 0. Lanzador Unificado y Consolidador Seguro
+
+```bash
+streamlit run data_scripts/app_hub.py
+```
+
+- Orquesta los 11 módulos sin modificarlos (`consolidator.py` + `app_hub.py`).
+- Separa en pasos manuales: **(1)** barrido de módulos, **(2)** vista previa del diff (`solo_nuevos` vs `reemplazar_todo`, respetando `NaN` en meses intermedios de series trimestrales `pib_*`) y **(3)** exportación a `data_scripts/output/Base_de_datos_actualizada.csv` (+ `.xlsx`) para copiar y pegar en `data/`. **Nunca** sobreescribe `data/Base_de_datos.csv` automáticamente.
+
+---
+
 ## 1. Mapa de Pipelines en `data_scripts/`
 
 | Carpeta | Serie / Objetivo | Estado | Entrypoint local |
