@@ -35,6 +35,7 @@ from data_scripts.consolidator import (  # noqa: E402
     MODULES_REGISTRY,
     OUTPUT_CSV,
     OUTPUT_XLSX,
+    REVISABLE_COLS,
     WORK_BASE_CSV,
     audit_base_coverage,
     consolidate_database,
@@ -181,11 +182,17 @@ with tab_merge:
         merge_mode_label = st.radio(
             "¿Qué hacer con los datos existentes?",
             options=[
-                "Solo agregar datos nuevos / completar huecos (recomendado)",
+                "Solo nuevos + actualizar revisiones oficiales (recomendado)",
+                "Solo agregar datos nuevos / completar huecos (conservador)",
                 "Reemplazar todos los valores disponibles desde los módulos",
             ],
         )
-        merge_mode = "solo_nuevos" if merge_mode_label.startswith("Solo") else "reemplazar_todo"
+        if merge_mode_label.startswith("Solo nuevos +"):
+            merge_mode = "nuevos_y_revisiones"
+        elif merge_mode_label.startswith("Solo agregar"):
+            merge_mode = "solo_nuevos"
+        else:
+            merge_mode = "reemplazar_todo"
     with c_opt:
         include_partial = st.checkbox(
             "Incluir mes en curso (parcial)",
@@ -205,6 +212,30 @@ with tab_merge:
         default=sorted(available_series.keys()),
     )
 
+    rev_cols_sel = sorted(c for c in REVISABLE_COLS if c in available_series)
+    rev_window_months = 24
+    if merge_mode == "nuevos_y_revisiones":
+        rc1, rc2 = st.columns([2, 1])
+        with rc1:
+            rev_cols_sel = st.multiselect(
+                "Series habilitadas para revisión retroactiva",
+                options=sorted(available_series.keys()),
+                default=sorted(c for c in REVISABLE_COLS if c in available_series),
+                help="Las series que el organismo reprocesa hacia atrás (PIB, EMAE, IPI, Deuda, ToT, Fiscal).",
+            )
+        with rc2:
+            win_lbl = st.selectbox(
+                "Ventana de revisión hacia atrás",
+                options=["Últimos 12 meses", "Últimos 24 meses", "Últimos 36 meses", "Toda la historia"],
+                index=1,
+            )
+            rev_window_months = {
+                "Últimos 12 meses": 12,
+                "Últimos 24 meses": 24,
+                "Últimos 36 meses": 36,
+                "Toda la historia": None,
+            }[win_lbl]
+
     if load_notes:
         with st.expander(f"Avisos de fuentes disponibles ({len(load_notes)})"):
             for n in load_notes:
@@ -220,6 +251,8 @@ with tab_merge:
                 mode=merge_mode,
                 selected_cols=selected_cols,
                 clip_to_base_start=clip_start,
+                revisable_cols=rev_cols_sel,
+                revision_window_months=rev_window_months,
             )
             st.session_state["hub_merged"] = merged_df
             st.session_state["hub_diff"] = diff_df

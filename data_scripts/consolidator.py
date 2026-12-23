@@ -68,6 +68,20 @@ QUARTERLY_COLS = {
 }
 QUARTER_END_MONTHS = ("-03", "-06", "-09", "-12")
 
+# Series que suelen sufrir revisiones retroactivas oficiales (ej. reestimación X-13, provisorios, cierres)
+REVISABLE_COLS = {
+    "pib_corriente",
+    "pib_total",
+    "pib_agro_min",
+    "pib_no_transable",
+    "pib_industria",
+    "emae_desestac",
+    "ipi_manufacturero",
+    "deuda_bruta_usd",
+    "tot",
+    "fisc_primario",
+}
+
 MODULES_REGISTRY: List[dict] = [
     {
         "key": "rin_bcra",
@@ -314,24 +328,35 @@ def load_module_series(include_partial_current_month: bool = False) -> Tuple[Dic
 def consolidate_database(
     base_df: pd.DataFrame,
     module_series: Dict[str, Tuple[pd.Series, str]],
-    mode: str = "solo_nuevos",
+    mode: str = "nuevos_y_revisiones",
     selected_cols: Optional[List[str]] = None,
     clip_to_base_start: bool = True,
+    revisable_cols: Optional[List[str]] = None,
+    revision_window_months: Optional[int] = 24,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, dict]:
     """Consolida `module_series` sobre `base_df` sin mutar el DataFrame original.
 
     Parameters
     ----------
     mode : str
-        - `"solo_nuevos"`: solo rellena celdas `NaN` o meses nuevos (seguro).
+        - `"solo_nuevos"`: solo rellena celdas `NaN` o meses nuevos (no toca ningún dato existente).
+        - `"nuevos_y_revisiones"`: rellena `NaN`/nuevos y además actualiza **revisiones oficiales**
+          en las columnas de `revisable_cols` dentro de la ventana `revision_window_months`
+          (`None` = toda la historia).
         - `"reemplazar_todo"`: reemplaza cualquier celda donde el módulo tenga dato válido.
     clip_to_base_start : bool
         Si True (default), evita agregar meses anteriores a la primera fecha de `base_df`
         (ej. `1997-01..2003-12` de ITCRM o EMBI).
     """
     active_cols = [c for c in module_series if selected_cols is None or c in selected_cols]
+    rev_set = set(revisable_cols) if revisable_cols is not None else set(REVISABLE_COLS)
     out = base_df.copy().set_index("fecha")
     min_base_ym = str(out.index.min()) if not out.empty else None
+    max_base_ym = str(out.index.max()) if not out.empty else None
+
+    rev_cutoff_ym: Optional[str] = None
+    if revision_window_months is not None and revision_window_months > 0 and max_base_ym is not None:
+        rev_cutoff_ym = str(pd.Period(max_base_ym, freq="M") - revision_window_months + 1)
 
     # Agregar filas de meses nuevos presentes en los módulos activos
     all_new_yms = set()
@@ -348,6 +373,7 @@ def consolidate_database(
 
     diffs: List[dict] = []
     n_new = 0
+    n_revised = 0
     n_updated = 0
     n_unchanged = 0
 
@@ -356,6 +382,7 @@ def consolidate_database(
         if clip_to_base_start and min_base_ym is not None:
             s = s[s.index >= min_base_ym]
         is_q = col in QUARTERLY_COLS
+        is_rev_col = col in rev_set
         for ym, new_val in s.items():
             if is_q and not ym.endswith(QUARTER_END_MONTHS):
                 continue
@@ -374,31 +401,49 @@ def consolidate_database(
                         "frecuencia": "Trimestral" if is_q else "Mensual",
                         "valor_anterior": None,
                         "valor_nuevo": round(float(new_val), 6),
+                        "diff_pct": None,
                         "tipo": "Nuevo",
                         "fuente": source_name,
                     }
                 )
-            elif mode == "reemplazar_todo":
-                old_f = float(old_val)
-                new_f = float(new_val)
-                # Evitar marcar ruido numérico ínfimo como cambio
-                denom = max(abs(old_f), 1.0)
-                if abs(new_f - old_f) / denom > 1e-6:
-                    out.at[ym, col] = new_f
-                    n_updated += 1
-                    diffs.append(
-                        {
-                            "fecha": ym,
-                            "columna": col,
-                            "frecuencia": "Trimestral" if is_q else "Mensual",
-                            "valor_anterior": round(old_f, 6),
-                            "valor_nuevo": round(new_f, 6),
-                            "tipo": "Modificado",
-                            "fuente": source_name,
-                        }
-                    )
-                else:
-                    n_unchanged += 1
+                continue
+
+            old_f = float(old_val)
+            new_f = float(new_val)
+            denom = max(abs(old_f), 1.0)
+            changed = abs(new_f - old_f) / denom > 1e-5
+            in_rev_window = rev_cutoff_ym is None or ym >= rev_cutoff_ym
+
+            if mode == "reemplazar_todo" and changed:
+                out.at[ym, col] = new_f
+                n_updated += 1
+                diffs.append(
+                    {
+                        "fecha": ym,
+                        "columna": col,
+                        "frecuencia": "Trimestral" if is_q else "Mensual",
+                        "valor_anterior": round(old_f, 6),
+                        "valor_nuevo": round(new_f, 6),
+                        "diff_pct": round((new_f - old_f) / denom * 100.0, 4),
+                        "tipo": "Modificado",
+                        "fuente": source_name,
+                    }
+                )
+            elif mode == "nuevos_y_revisiones" and is_rev_col and in_rev_window and changed:
+                out.at[ym, col] = new_f
+                n_revised += 1
+                diffs.append(
+                    {
+                        "fecha": ym,
+                        "columna": col,
+                        "frecuencia": "Trimestral" if is_q else "Mensual",
+                        "valor_anterior": round(old_f, 6),
+                        "valor_nuevo": round(new_f, 6),
+                        "diff_pct": round((new_f - old_f) / denom * 100.0, 4),
+                        "tipo": "Revisión oficial",
+                        "fuente": source_name,
+                    }
+                )
             else:
                 n_unchanged += 1
 
@@ -419,7 +464,8 @@ def consolidate_database(
         "filas_final": len(out),
         "meses_nuevos": len(missing_yms),
         "celdas_nuevas": n_new,
-        "celdas_modificadas": n_updated,
+        "celdas_revisadas": n_revised,
+        "celdas_modificadas": n_updated + n_revised,
         "celdas_sin_cambio": n_unchanged,
     }
     return out, diff_df, summary
