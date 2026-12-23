@@ -19,6 +19,8 @@ El objetivo de `data_scripts/` es **automatizar al máximo la actualización men
 | [`datos_gob_ar/`](datos_gob_ar/README.md) | **`argentina.gob.ar` RIPTE oficial** (override 2025→hoy) + histórico `datos.gob.ar` (`158.1_REPTE_0_0_5`) | ✅ Operativo | `streamlit run data_scripts/datos_gob_ar/app_datos_gob.py` |
 | [`bcra_itcrm_rem/`](bcra_itcrm_rem/README.md) | `itcrm-serie.xlsx` (`tcr` + rebase exacto `1.2089054` + MTD) y último informe **REM** IPC `% mensual` (BCRA) | ✅ Operativo | `streamlit run data_scripts/bcra_itcrm_rem/app_itcrm_rem.py` |
 | [`indec_pib/`](indec_pib/README.md) | `sh_oferta_demanda_MM_YY.xls` (INDEC): `pib_corriente`, `pib_total`, `pib_agro_min`, `pib_no_transable`, `pib_industria` | ✅ Operativo | `streamlit run data_scripts/indec_pib/app_pib.py` |
+| [`finanzas_deuda/`](finanzas_deuda/README.md) | `boletin_mensual_DD_MM_YYYY.xlsx` (Finanzas, hoja `A.1`): `deuda_bruta_usd` (match `0.0000`) | ✅ Operativo | `streamlit run data_scripts/finanzas_deuda/app_deuda.py` |
+| [`indec_tot/`](indec_tot/README.md) | `ica_cuadros_DD_MM_YY.xls` (INDEC, hoja `c5`) + ref. trim. `82.2_ITI_2004_T_27`: `tot` | ✅ Operativo | `streamlit run data_scripts/indec_tot/app_tot.py` |
 
 > **Nota crítica de datos:** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
 
