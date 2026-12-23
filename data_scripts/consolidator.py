@@ -217,6 +217,20 @@ MODULES_REGISTRY: List[dict] = [
         "note": "Solo se escribe en cierres de trimestre; demás meses quedan NaN.",
     },
     {
+        "key": "indec_emae_ipi",
+        "label": "EMAE e IPI Manuf. (INDEC FTP)",
+        "folder": "indec_emae_ipi",
+        "csv_path": DATA_SCRIPTS_DIR / "indec_emae_ipi" / "data" / "indec_emae_ipi_mensual.csv",
+        "cli_args": ["-m", "data_scripts.indec_emae_ipi.build_emae_ipi"],
+        "app_cmd": "streamlit run data_scripts/indec_emae_ipi/app_emae_ipi.py",
+        "freq": "Mensual",
+        "mapping": {
+            "emae_desestac": "emae_desestac",
+            "ipi_manufacturero": "ipi_manufacturero",
+        },
+        "note": "Sin clave API. Series desestacionalizadas base 2004=100 (revisables X-13 hacia atrás).",
+    },
+    {
         "key": "indec_api",
         "label": "API INDEC (IPC / EMAE / IPI)",
         "folder": "indec_api",

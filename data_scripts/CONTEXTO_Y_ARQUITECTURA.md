@@ -32,6 +32,7 @@ streamlit run data_scripts/app_hub.py
 | [`indec_pib/`](indec_pib/README.md) | `sh_oferta_demanda_MM_YY.xls` (INDEC): `pib_corriente`, `pib_total`, `pib_agro_min`, `pib_no_transable`, `pib_industria` | ✅ Operativo | `streamlit run data_scripts/indec_pib/app_pib.py` |
 | [`finanzas_deuda/`](finanzas_deuda/README.md) | `boletin_mensual_DD_MM_YYYY.xlsx` (Finanzas, hoja `A.1`): `deuda_bruta_usd` (match `0.0000`) | ✅ Operativo | `streamlit run data_scripts/finanzas_deuda/app_deuda.py` |
 | [`indec_tot/`](indec_tot/README.md) | `ica_cuadros_DD_MM_YY.xls` (INDEC, hoja `c5`) + ref. trim. `82.2_ITI_2004_T_27`: `tot` | ✅ Operativo | `streamlit run data_scripts/indec_tot/app_tot.py` |
+| [`indec_emae_ipi/`](indec_emae_ipi/README.md) | INDEC FTP sin clave (`sh_emae_mensual_base2004.xls` + `sh_ipi_manufacturero_YYYY.xls`): `emae_desestac`, `ipi_manufacturero` | ✅ Operativo | `streamlit run data_scripts/indec_emae_ipi/app_emae_ipi.py` |
 
 > **Nota crítica de datos (RIPTE):** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
 >
