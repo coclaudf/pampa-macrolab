@@ -89,6 +89,31 @@ def download_latest_boletin(
     raise RuntimeError("No se pudo descargar ningún `boletin_mensual_DD_MM_YYYY.xlsx` de Secretaría de Finanzas.")
 
 
+_MONTHS_SHORT = {
+    "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+    "jul": 7, "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12,
+}
+
+
+def _parse_col_ym(val: object) -> Optional[str]:
+    """Convierte fecha Excel o string provisorio (ej. 'jul-26 (*)') a 'YYYY-MM'."""
+    if hasattr(val, "strftime"):
+        return val.strftime("%Y-%m")
+    if isinstance(val, str):
+        import re
+
+        s = val.strip().lower()
+        m = re.match(r"^([a-z]{3})[a-z]*[\s\-_/]+(\d{2,4})", s)
+        if m:
+            mo = _MONTHS_SHORT.get(m.group(1))
+            if mo is not None:
+                yr = int(m.group(2))
+                if yr < 100:
+                    yr += 2000
+                return f"{yr:04d}-{mo:02d}"
+    return None
+
+
 def parse_deuda_bruta(xlsx_path: Path) -> pd.DataFrame:
     wb = openpyxl.load_workbook(xlsx_path, data_only=True, read_only=True)
     ws = wb["A.1"]
@@ -99,7 +124,7 @@ def parse_deuda_bruta(xlsx_path: Path) -> pd.DataFrame:
     date_row_idx = None
     deuda_row_idx = None
     for i, r in enumerate(rows[:20]):
-        if sum(1 for x in r if hasattr(x, "strftime")) >= 6 and date_row_idx is None:
+        if sum(1 for x in r if _parse_col_ym(x) is not None) >= 6 and date_row_idx is None:
             date_row_idx = i
         lbl = str(r[1] or "").strip().upper()
         if "A-" in lbl and "DEUDA BRUTA" in lbl and deuda_row_idx is None:
@@ -114,10 +139,11 @@ def parse_deuda_bruta(xlsx_path: Path) -> pd.DataFrame:
     vals = rows[deuda_row_idx]
     recs = []
     for d, v in zip(dates, vals):
-        if hasattr(d, "strftime") and isinstance(v, (int, float)):
+        ym = _parse_col_ym(d)
+        if ym is not None and isinstance(v, (int, float)):
             recs.append(
                 {
-                    "fecha_ym": d.strftime("%Y-%m"),
+                    "fecha_ym": ym,
                     "deuda_bruta_usd": round(float(v), 2),
                 }
             )
