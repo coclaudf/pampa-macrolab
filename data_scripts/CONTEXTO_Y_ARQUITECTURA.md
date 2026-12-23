@@ -14,6 +14,7 @@ El objetivo de `data_scripts/` es **automatizar al máximo la actualización men
 | [`resultado_primario_mecon/`](resultado_primario_mecon/README.md) | Resultado Primario SPNF Base Caja (Cuenta AIF MECON, fila `XIV)`, columna `TOTAL`, MM ARS) | ✅ Implementado *(correr local)* | `streamlit run data_scripts/resultado_primario_mecon/app_mecon.py` |
 | [`embi_riesgo_pais/`](embi_riesgo_pais/README.md) | Riesgo País / EMBI+ Argentina (`1999-01-22` → actualidad, diario/mensual/trimestral, pbs) | ✅ Operativo | `streamlit run data_scripts/embi_riesgo_pais/app_embi.py` |
 | [`indec_api/`](indec_api/README.md) | API-INDEC v1 (PostgREST + clave local): `ipc_nacional`, `emae`, `ipi_manufacturero`, `indice_salarios` *(≠ RIPTE)* | ✅ Implementado *(requiere `INDEC_API_KEY`)* | `streamlit run data_scripts/indec_api/app_indec.py` |
+| [`bcra_monetarias/`](bcra_monetarias/README.md) | API BCRA v4.0 (sin clave): `reservas_usd` (prom. ×1e6), `base_monetaria`, `tasa_badlar`, `tc_oficial` + ref. M2 | ✅ Operativo | `streamlit run data_scripts/bcra_monetarias/app_bcra.py` |
 
 > **Nota crítica de datos:** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
 
