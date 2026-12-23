@@ -66,7 +66,17 @@ else:
     k3.metric("Agro + Minería (% i.a.)", f"{lr['pib_agro_min']:+.2f}%")
     k4.metric("Industria (MM ARS 2004)", f"{lr['pib_industria']:,.1f}")
 
-    sel_col = st.selectbox("Serie a graficar", options=["pib_total", "pib_agro_min", "pib_no_transable", "pib_industria", "pib_corriente"])
+    sel_col = st.selectbox(
+        "Serie a graficar",
+        options=[
+            "pib_total",
+            "pib_agro_min",
+            "pib_no_transable",
+            "pib_no_transable_ep_real",
+            "pib_industria",
+            "pib_corriente",
+        ],
+    )
     fig = go.Figure()
     fig.add_trace(go.Bar(x=df["trimestre"], y=df[sel_col], name=sel_col))
     fig.add_hline(y=0, line_color="gray", line_width=1)

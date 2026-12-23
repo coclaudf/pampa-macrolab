@@ -4,8 +4,9 @@ Mapea a las 5 columnas de `data/Base_de_datos.csv` (con fecha de cierre de trime
 - `pib_corriente`    <- `cuadro 8`, fila `B1b` (MM ARS a precios corrientes)
 - `pib_total`        <- `cuadro 5`, fila `B1b` (var. % interanual)
 - `pib_industria`    <- `cuadro 4`, fila `D` (MM ARS a precios de 2004)
-- `pib_agro_min`     <- var. % i.a. de `A + B + C` (Agro + Pesca + Minería) en `cuadro 4`
-- `pib_no_transable` <- var. % i.a. de sectores `E..P` en `cuadro 4`
+- `pib_agro_min`             <- var. % i.a. de `A + B + C` (Agro + Pesca + Minería) en `cuadro 4`
+- `pib_no_transable`         <- identidad exacta DSGE `TANK_3S`: `(pib_total - 0.22 * pib_agro_min) / 0.78`
+- `pib_no_transable_ep_real` <- var. % i.a. real de sectores `E..P` en `cuadro 4` (conservado aparte, NO va a Base_de_datos.csv)
 """
 
 from __future__ import annotations
@@ -173,12 +174,24 @@ def parse_indec_pib(xls_path: Path) -> pd.DataFrame:
         recs[ym]["pib_corriente"] = round(v, 2) if v is not None else None
 
     df = pd.DataFrame(list(recs.values())).sort_values("fecha_ym").reset_index(drop=True)
-    # Calcular var % i.a. (4 trimestres) para agro_min y no_transable
+    # Calcular var % i.a. (4 trimestres) para agro_min (A+B+C) y real E..P (conservado como referencia)
     df["pib_agro_min"] = (df["_agro_lvl"].pct_change(4) * 100.0).round(6)
-    df["pib_no_transable"] = (df["_nt_lvl"].pct_change(4) * 100.0).round(6)
+    df["pib_no_transable_ep_real"] = (df["_nt_lvl"].pct_change(4) * 100.0).round(6)
+    # Identidad contable exacta requerida por TANK_3S / monthly_bridge.py:
+    # 0.22 * pib_agro_min + 0.78 * pib_no_transable = pib_total
+    df["pib_no_transable"] = ((df["pib_total"] - 0.22 * df["pib_agro_min"]) / 0.78).round(6)
     df = df.drop(columns=["_agro_lvl", "_nt_lvl"])
 
-    cols = ["fecha_ym", "trimestre", "pib_corriente", "pib_total", "pib_agro_min", "pib_no_transable", "pib_industria"]
+    cols = [
+        "fecha_ym",
+        "trimestre",
+        "pib_corriente",
+        "pib_total",
+        "pib_agro_min",
+        "pib_no_transable",
+        "pib_no_transable_ep_real",
+        "pib_industria",
+    ]
     return df[[c for c in cols if c in df.columns]]
 
 

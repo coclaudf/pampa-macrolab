@@ -33,7 +33,11 @@ streamlit run data_scripts/app_hub.py
 | [`finanzas_deuda/`](finanzas_deuda/README.md) | `boletin_mensual_DD_MM_YYYY.xlsx` (Finanzas, hoja `A.1`): `deuda_bruta_usd` (match `0.0000`) | ✅ Operativo | `streamlit run data_scripts/finanzas_deuda/app_deuda.py` |
 | [`indec_tot/`](indec_tot/README.md) | `ica_cuadros_DD_MM_YY.xls` (INDEC, hoja `c5`) + ref. trim. `82.2_ITI_2004_T_27`: `tot` | ✅ Operativo | `streamlit run data_scripts/indec_tot/app_tot.py` |
 
-> **Nota crítica de datos:** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
+> **Nota crítica de datos (RIPTE):** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
+>
+> **Nota crítica de datos (`pib_no_transable` — `TANK_3S`):** En `indec_pib/data/indec_pib_trimestral.xlsx/.csv` se guardan **dos** columnas:
+> - `pib_no_transable` = `(pib_total - 0.22 * pib_agro_min) / 0.78` *(identidad contable exacta para `Base_de_datos.csv` / Filtro de Kalman de `TANK_3S`)*
+> - `pib_no_transable_ep_real` = var. % i.a. real de sectores `E..P` del Cuadro 4 *(conservada solo para análisis propio; **no** se vuelca a `Base_de_datos.csv`).*
 
 ---
 
