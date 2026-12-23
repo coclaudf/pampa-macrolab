@@ -17,7 +17,8 @@ El objetivo de `data_scripts/` es **automatizar al máximo la actualización men
 | [`bcra_monetarias/`](bcra_monetarias/README.md) | API BCRA v4.0 (sin clave) + **`panhis.xls`**: `reservas_usd` (prom. ×1e6), `base_monetaria`, `tasa_badlar`, `tc_oficial`, **`m2_privado`** (`M2[K]+M1[K]+M1[I]`) | ✅ Operativo | `streamlit run data_scripts/bcra_monetarias/app_bcra.py` |
 | [`ccl_brecha/`](ccl_brecha/README.md) | Ámbito CCL + ArgentinaDatos fallback: `tc_ccl` (prom./cierre) y `brecha_ccl` decimal | ✅ Operativo | `streamlit run data_scripts/ccl_brecha/app_ccl.py` |
 | [`datos_gob_ar/`](datos_gob_ar/README.md) | **`argentina.gob.ar` RIPTE oficial** (override 2025→hoy) + histórico `datos.gob.ar` (`158.1_REPTE_0_0_5`) | ✅ Operativo | `streamlit run data_scripts/datos_gob_ar/app_datos_gob.py` |
-| [`bcra_itcrm_rem/`](bcra_itcrm_rem/README.md) | `ITCRMSerie.xlsx` (`tcr` + rebase exacto `1.2089054`) y último informe **REM** IPC `% mensual` (BCRA) | ✅ Operativo | `streamlit run data_scripts/bcra_itcrm_rem/app_itcrm_rem.py` |
+| [`bcra_itcrm_rem/`](bcra_itcrm_rem/README.md) | `itcrm-serie.xlsx` (`tcr` + rebase exacto `1.2089054` + MTD) y último informe **REM** IPC `% mensual` (BCRA) | ✅ Operativo | `streamlit run data_scripts/bcra_itcrm_rem/app_itcrm_rem.py` |
+| [`indec_pib/`](indec_pib/README.md) | `sh_oferta_demanda_MM_YY.xls` (INDEC): `pib_corriente`, `pib_total`, `pib_agro_min`, `pib_no_transable`, `pib_industria` | ✅ Operativo | `streamlit run data_scripts/indec_pib/app_pib.py` |
 
 > **Nota crítica de datos:** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
 
