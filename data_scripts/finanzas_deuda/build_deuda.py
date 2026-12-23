@@ -43,6 +43,14 @@ def _emit(msg: str, progress_cb: Optional[Callable[[str], None]] = None) -> None
         progress_cb(msg)
 
 
+def _boletin_sort_key(p: Path) -> Tuple[int, int, int]:
+    parts = p.stem.split("_")
+    try:
+        return (int(parts[4]), int(parts[3]), int(parts[2]))
+    except Exception:
+        return (0, 0, 0)
+
+
 def download_latest_boletin(
     cache_dir: Path = CACHE_DIR,
     force: bool = False,
@@ -63,7 +71,7 @@ def download_latest_boletin(
             yr -= 1
 
     if not force:
-        cached = sorted(cache_dir.glob("boletin_mensual_*.xlsx"), reverse=True)
+        cached = sorted(cache_dir.glob("boletin_mensual_*.xlsx"), key=_boletin_sort_key, reverse=True)
         for p in cached:
             if p.stat().st_size > 100_000 and (time.time() - p.stat().st_mtime) / 3600.0 < 12.0:
                 _emit(f"Usando caché local: {p.name}", progress_cb)
@@ -82,7 +90,7 @@ def download_latest_boletin(
         except Exception as exc:
             _emit(f"Fallo {dest.name}: {exc}", progress_cb)
 
-    cached = sorted(cache_dir.glob("boletin_mensual_*.xlsx"), reverse=True)
+    cached = sorted(cache_dir.glob("boletin_mensual_*.xlsx"), key=_boletin_sort_key, reverse=True)
     if cached:
         _emit(f"Usando caché previo: {cached[0].name}", progress_cb)
         return cached[0], cached[0].name
