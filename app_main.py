@@ -2353,6 +2353,22 @@ with tabs[0]:
                     rem_t = tgt_row.get("rem_ipc_exp") if sel_lab_var == "ipc_m" else np.nan
                     lk4.metric("REM BCRA (si aplica)", _fmt_v(rem_t))
 
+                    # Desglose explicativo automático (Kalman + Estacionalidad + Pass-Through TCN)
+                    df_dec_t = lab_res.get("df_target_decomp", pd.DataFrame())
+                    t_meta = lab_res.get("target_meta", {}) or {}
+                    if not df_dec_t.empty:
+                        with st.expander(f"🧩 ¿Qué explica la estimación de IPC para `{sel_target_ym}`? (Kalman + Estacionalidad + Pass-Through)", expanded=True):
+                            st.caption(
+                                f"Corte estricto en **`{lab_res['cutoff_ym']}`** (cero *look-ahead*). "
+                                f"Crawl base proyectado: **`{t_meta.get('base_crawl_m', 0.0):.2f}%/m`** · "
+                                f"Sorpresa cambiaria baseline en `t`: **`{t_meta.get('de_surp', 0.0):+.2f} pp`** · "
+                                f"en `t-1`: **`{t_meta.get('prev_de_surp', 0.0):+.2f} pp`**."
+                            )
+                            dec_cols = [c for c in ["Bloque", "Nivel_Kalman_%", "Estacionalidad_pp", "PassThrough_Base_pp", "Pred_Base_%", "PassThrough_Shock_pp", "Con_Shocks_%", "Real_%", "Error_Base_pp"] if c in df_dec_t.columns]
+                            if not lab_res["has_overrides"]:
+                                dec_cols = [c for c in dec_cols if c not in ("PassThrough_Shock_pp", "Con_Shocks_%")]
+                            st.dataframe(df_dec_t[dec_cols], use_container_width=True, hide_index=True)
+
                     # Gráfico de ventana t-2 .. t+3
                     fig_lab = go.Figure()
                     x_w = df_cmp_lab["fecha"].tolist()

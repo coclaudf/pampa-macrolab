@@ -290,6 +290,9 @@ def run_monthly_nowcast(
     slope_ipi = float((bridge_meta or {}).get("ipi_bridge_slope", 0.95))
     inter_ipi = float((bridge_meta or {}).get("ipi_bridge_intercept", 0.0))
 
+    # Desglose explicativo por mes (Nivel Kalman + Estacionalidad + Pass-through TCN)
+    ipc_decomp: Dict[str, Dict[str, Dict[str, float]]] = {}
+
     # Recorrer desde el inicio del trimestre parcial (últimos 3 meses del histórico) hasta el final
     start_fill = max(1, n_hist - 3)
     for t in range(start_fill, n_tot):
@@ -350,6 +353,15 @@ def run_monthly_nowcast(
             work.loc[t, "ipc_m"] = float(
                 0.80 * float(work.loc[t, "ipc_nucleo_m"]) + 0.20 * float(work.loc[t, "ipc_regulados_m"])
             )
+
+        ipc_decomp[ym_t] = {
+            "ipc_bienes_m": {"lvl": float(lvl_ipc_b), "seas": float(s_b), "pt": float(pt_b), "pred": float(work.loc[t, "ipc_bienes_m"])},
+            "ipc_servicios_m": {"lvl": float(lvl_ipc_s), "seas": float(s_s), "pt": float(pt_s), "pred": float(work.loc[t, "ipc_servicios_m"])},
+            "ipc_nucleo_m": {"lvl": float(lvl_ipc_n), "seas": float(s_n), "pt": float(pt_n), "pred": float(work.loc[t, "ipc_nucleo_m"])},
+            "ipc_regulados_m": {"lvl": float(lvl_ipc_r), "seas": float(s_r), "pt": float(pt_r), "pred": float(work.loc[t, "ipc_regulados_m"])},
+            "ipc_m": {"lvl": np.nan, "seas": np.nan, "pt": float(0.80 * pt_n + 0.20 * pt_r), "pred": float(work.loc[t, "ipc_m"])},
+            "_meta": {"de_m": float(de_m), "de_surp": float(de_surp), "prev_de_surp": float(prev_de_surp), "base_crawl_m": float(base_crawl_m)},
+        }
 
         # 6) TCR mensual coherente con tc_oficial, pi* (0.23%/m) e ipc_m
         tcr_prev = float(work.loc[t - 1, "tcr"]) if pd.notna(work.loc[t - 1, "tcr"]) else 103.0
@@ -441,6 +453,7 @@ def run_monthly_nowcast(
         "quarter_nowcast": quarter_nowcast,
         "carryover_next_quarter": carryover_next,
         "seasonality": seasonality,
+        "ipc_decomp": ipc_decomp,
     }
 
 
@@ -982,6 +995,36 @@ def run_single_month_lab(
         row_d["rem_ipc_exp"] = float(r_row["rem_ipc_exp"].iloc[0]) if (not r_row.empty and "rem_ipc_exp" in r_row.columns and pd.notna(r_row["rem_ipc_exp"].iloc[0])) else np.nan
         cmp_rows.append(row_d)
 
+    # Desglose explicativo del IPC para el mes objetivo (Kalman + Estacionalidad + Pass-Through)
+    base_dec_m = (nc_base.get("ipc_decomp") or {}).get(target_ym, {})
+    shk_dec_m = (nc_shock.get("ipc_decomp") or {}).get(target_ym, {})
+    r_tgt_df = df[df["fecha"].astype(str) == target_ym]
+    block_labels = [
+        ("ipc_bienes_m", "Bienes"),
+        ("ipc_servicios_m", "Servicios"),
+        ("ipc_nucleo_m", "Núcleo (0,55·raw + 0,45·B/S)"),
+        ("ipc_regulados_m", "Regulados"),
+        ("ipc_m", "IPC Total (0,80·Núc + 0,20·Reg)"),
+    ]
+    decomp_rows = []
+    for bk, blbl in block_labels:
+        bd = base_dec_m.get(bk, {})
+        sd = shk_dec_m.get(bk, {})
+        real_v = float(r_tgt_df[bk].iloc[0]) if (not r_tgt_df.empty and bk in r_tgt_df.columns and pd.notna(r_tgt_df[bk].iloc[0])) else np.nan
+        base_p = float(bd.get("pred", np.nan)) if bd else np.nan
+        shk_p = float(sd.get("pred", np.nan)) if sd else np.nan
+        decomp_rows.append({
+            "Bloque": blbl,
+            "Nivel_Kalman_%": round(float(bd["lvl"]), 2) if (bd and np.isfinite(bd.get("lvl", np.nan))) else np.nan,
+            "Estacionalidad_pp": round(float(bd["seas"]), 2) if (bd and np.isfinite(bd.get("seas", np.nan))) else np.nan,
+            "PassThrough_Base_pp": round(float(bd["pt"]), 2) if (bd and np.isfinite(bd.get("pt", np.nan))) else np.nan,
+            "Pred_Base_%": round(base_p, 2) if np.isfinite(base_p) else np.nan,
+            "PassThrough_Shock_pp": round(float(sd["pt"]), 2) if (sd and np.isfinite(sd.get("pt", np.nan))) else np.nan,
+            "Con_Shocks_%": round(shk_p, 2) if np.isfinite(shk_p) else np.nan,
+            "Real_%": round(real_v, 2) if np.isfinite(real_v) else np.nan,
+            "Error_Base_pp": round(real_v - base_p, 2) if (np.isfinite(real_v) and np.isfinite(base_p)) else np.nan,
+        })
+
     return {
         "target_ym": target_ym,
         "cutoff_ym": cutoff_ym,
@@ -991,6 +1034,8 @@ def run_single_month_lab(
         "df_shock": df_shock,
         "df_real_window": df_real_win,
         "df_compare": pd.DataFrame(cmp_rows),
+        "df_target_decomp": pd.DataFrame(decomp_rows),
+        "target_meta": base_dec_m.get("_meta", {}),
         "has_overrides": bool(overrides_clean),
     }
 

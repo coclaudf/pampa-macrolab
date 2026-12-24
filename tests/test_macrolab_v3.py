@@ -2014,6 +2014,11 @@ class TestPampaMacroLabV3(unittest.TestCase):
         # FX/EMBI shock raises IPC both contemporaneously (Nov) and with 1-month lag (Dec)
         self.assertGreater(float(r_nov["ipc_m_shock"]), float(r_nov["ipc_m_base"]))
         self.assertGreater(float(r_dic["ipc_m_shock"]), float(r_dic["ipc_m_base"]))
+        # Automatic IPC decomposition table is populated
+        df_dec = lab["df_target_decomp"]
+        self.assertEqual(len(df_dec), 5)
+        self.assertIn("Estacionalidad_pp", df_dec.columns)
+        self.assertIn("PassThrough_Shock_pp", df_dec.columns)
 
 
 if __name__ == "__main__":
