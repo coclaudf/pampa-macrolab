@@ -1304,6 +1304,23 @@ def get_cached_suite_diagnostics(
 
 
 @st.cache_data(show_spinner=False)
+def get_cached_rolling_monthly_bt(
+    df_monthly_hist: pd.DataFrame,
+    horizon_months: int,
+    n_eval_months: int,
+    bridge_meta: Dict[str, Any],
+) -> Dict[str, Any]:
+    from core.monthly_nowcast import run_rolling_monthly_backtest
+
+    return run_rolling_monthly_backtest(
+        df_monthly_hist=df_monthly_hist,
+        horizon_months=horizon_months,
+        n_eval_months=n_eval_months,
+        bridge_meta=bridge_meta,
+    )
+
+
+@st.cache_data(show_spinner=False)
 def get_cached_pseudo_oos(
     model_codes: Tuple[str, ...],
     df_hist: pd.DataFrame,
@@ -1994,167 +2011,386 @@ with tabs[0]:
     monthly_meta = st.session_state.get("monthly_meta", {})
     if df_monthly_hist is not None and not df_monthly_hist.empty and cons_df is not None:
         st.markdown("---")
-        with st.expander("📅 Vista Mensual de Coyuntura, Estimaciones Mensualizadas y Control REM BCRA", expanded=True):
-            st.caption(
-                f"Base mensual activa: **`{monthly_meta.get('first_month', '2004-01')}` → `{monthly_meta.get('last_month', '')}`** "
-                f"({monthly_meta.get('n_months', len(df_monthly_hist))} meses). "
-                "Los modelos resuelven en frecuencia trimestral y se desagregan de forma consistente a meses "
-                "(conservando compuesto inflacionario exacto y medias trimestrales), preservando los datos mensuales ya observados "
-                "en trimestres parciales y mostrando el **REM BCRA** como referencia observacional."
-            )
-            mc1, mc2, mc3 = st.columns([1.4, 1.2, 1.0])
-            monthly_var_keys = list(MONTHLY_VAR_SPECS.keys())
-            with mc1:
-                m_var = st.selectbox(
-                    "Indicador Mensual:",
-                    options=monthly_var_keys,
-                    index=0,
-                    format_func=lambda k: MONTHLY_VAR_SPECS[k]["label"],
-                    key="p1_monthly_var_sel",
+        with st.expander("📅 Vista Mensual de Coyuntura, Control REM y Estimación a 1 Mes", expanded=True):
+            sub_m_track, sub_m_lab = st.tabs([
+                "📈 Evolución Mensual, Control REM y Predicción t|t-h",
+                "🎯 Estimación a 1 Mes (Histórico y Shocks con Rezago)",
+            ])
+
+            # ------------------------------------------------------------------
+            # SUB-TAB 1: Evolución Mensual + Predicción Rodante t|t-h + REM
+            # ------------------------------------------------------------------
+            with sub_m_track:
+                st.caption(
+                    f"Base mensual activa: **`{monthly_meta.get('first_month', '2004-01')}` → `{monthly_meta.get('last_month', '')}`** "
+                    f"({monthly_meta.get('n_months', len(df_monthly_hist))} meses). "
+                    "Compara la historia observada, la **proyección futura**, el **REM BCRA** y —con cero *look-ahead*— "
+                    "la serie **`Modelo (t|t-h)`** que muestra **qué predecía el motor mensual antes de conocerse cada dato real**."
                 )
-            with mc2:
-                m_source_opts = list(comp_forecast["schools"].keys())
-                m_source = st.selectbox(
-                    "Trayectoria Mensualizada:",
-                    options=m_source_opts,
-                    format_func=lambda k: comp_forecast["schools"][k]["model"].short_name,
-                    key="p1_monthly_src_sel",
-                )
-            with mc3:
-                m_hist_tail = st.slider("Meses Históricos Visibles:", 12, 60, 24, 3, key="p1_monthly_tail")
-
-            df_q_target = comp_forecast["schools"][m_source]["forecast"]["df_mean_all"]
-            df_m_fc = disaggregate_quarterly_forecasts_to_monthly(
-                df_fc_quarterly=df_q_target,
-                df_monthly_hist=df_monthly_hist,
-                last_complete_quarter=last_q_anchor,
-                bridge_meta=monthly_meta,
-            )
-            if not df_m_fc.empty and "trimestre" in df_m_fc.columns:
-                df_m_fc = df_m_fc[df_m_fc["trimestre"].astype(str) <= str(proj_end_q)].copy()
-
-            df_m_recent = df_monthly_hist[df_monthly_hist["trimestre"] <= last_q_anchor].tail(m_hist_tail).copy()
-            df_m_recent["origen"] = "Observado"
-
-            def _to_vis_freq_series(s: pd.Series, col_name: str) -> pd.Series:
-                _ann_cols = (
-                    "ipc_yoy", "ipc_m_ann", "ipc_nucleo_m_ann", "ipc_regulados_m_ann",
-                    "ipc_bienes_m_ann", "ipc_servicios_m_ann", "emae_yoy", "salario_yoy",
-                    "salario_real_yoy", "m2_real_yoy",
-                )
-                if vis_freq == "Mensual (Mensualizada m/m)" and col_name in _ann_cols:
-                    vals = pd.to_numeric(s, errors="coerce")
-                    return ((1.0 + np.maximum(vals, -95.0) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
-                return pd.to_numeric(s, errors="coerce")
-
-            if vis_freq != "Trimestral":
-                st.info(
-                    f"📅 **Modo activo en barra lateral: `{vis_freq}`.** "
-                    "Las series anualizadas mostradas abajo (IPC Total/Núcleo/Bienes/Servicios/Regulados, EMAE, Salarios, M2 Real) "
-                    "se visualizan en frecuencia mensual."
-                )
-
-            fig_m = go.Figure()
-            fig_m.add_trace(
-                go.Scatter(
-                    x=df_m_recent["fecha"].tolist(),
-                    y=_to_vis_freq_series(df_m_recent[m_var], m_var).to_numpy(dtype=float),
-                    mode="lines+markers",
-                    name="Historia Mensual Observada",
-                    line=dict(color="#0f172a", width=2.8),
-                    marker=dict(size=5),
-                )
-            )
-
-            if not df_m_fc.empty and m_var in df_m_fc.columns:
-                # Unir último mes observado completo con la trayectoria mensual proyectada
-                conn_x = [str(df_m_recent["fecha"].iloc[-1])] + df_m_fc["fecha"].tolist()
-                conn_y = [float(_to_vis_freq_series(df_m_recent[m_var], m_var).iloc[-1])] + _to_vis_freq_series(df_m_fc[m_var], m_var).to_numpy(dtype=float).tolist()
-                src_color = "#1d4ed8" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].color
-                src_lbl = "Consenso BMA" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].short_name
-
-                fig_m.add_trace(
-                    go.Scatter(
-                        x=conn_x,
-                        y=conn_y,
-                        mode="lines+markers",
-                        name=f"Estimación Mensual ({src_lbl})",
-                        line=dict(color=src_color, width=2.8, dash="dash"),
-                        marker=dict(size=5),
+                mc1, mc2, mc3, mc4 = st.columns([1.35, 1.15, 0.85, 0.95])
+                monthly_var_keys = list(MONTHLY_VAR_SPECS.keys())
+                with mc1:
+                    m_var = st.selectbox(
+                        "Indicador Mensual:",
+                        options=monthly_var_keys,
+                        index=0,
+                        format_func=lambda k: MONTHLY_VAR_SPECS[k]["label"],
+                        key="p1_monthly_var_sel",
                     )
-                )
+                with mc2:
+                    m_source_opts = list(comp_forecast["schools"].keys())
+                    m_source = st.selectbox(
+                        "Trayectoria Mensualizada:",
+                        options=m_source_opts,
+                        format_func=lambda k: comp_forecast["schools"][k]["model"].short_name,
+                        key="p1_monthly_src_sel",
+                    )
+                with mc3:
+                    m_hist_tail = st.slider("Meses Hist.:", 12, 60, 24, 3, key="p1_monthly_tail")
+                with mc4:
+                    show_rolling_pred = st.checkbox("Ver pred. t|t-h", value=True, key="p1_show_roll_pred")
+                    roll_h = st.selectbox("Rezago pred.:", [1, 2, 3], format_func=lambda h: f"h={h} mes{'es' if h>1 else ''} antes", key="p1_roll_h")
 
-                partial_sub = df_m_fc[df_m_fc["origen"] == "Observado (Trim. Parcial)"]
-                if not partial_sub.empty and partial_sub[m_var].notna().any():
+                df_q_target = comp_forecast["schools"][m_source]["forecast"]["df_mean_all"]
+                df_m_fc = disaggregate_quarterly_forecasts_to_monthly(
+                    df_fc_quarterly=df_q_target,
+                    df_monthly_hist=df_monthly_hist,
+                    last_complete_quarter=last_q_anchor,
+                    bridge_meta=monthly_meta,
+                )
+                if not df_m_fc.empty and "trimestre" in df_m_fc.columns:
+                    df_m_fc = df_m_fc[df_m_fc["trimestre"].astype(str) <= str(proj_end_q)].copy()
+
+                df_m_recent = df_monthly_hist.tail(m_hist_tail).copy()
+                df_m_recent["origen"] = "Observado"
+
+                # Rolling 1-step (or h-step) ahead monthly prediction (Zero Look-Ahead)
+                df_roll_eval = pd.DataFrame()
+                roll_rem_metrics: Dict[str, Any] = {}
+                roll_var_metrics: Dict[str, Any] = {}
+                if show_rolling_pred:
+                    bt_res = get_cached_rolling_monthly_bt(
+                        df_monthly_hist=df_monthly_hist,
+                        horizon_months=int(roll_h),
+                        n_eval_months=int(m_hist_tail),
+                        bridge_meta=monthly_meta,
+                    )
+                    df_roll_eval = bt_res.get("df_eval", pd.DataFrame())
+                    roll_rem_metrics = bt_res.get("rem_metrics", {}) or {}
+                    df_rm = bt_res.get("df_metrics", pd.DataFrame())
+                    if not df_rm.empty and m_var in df_rm["variable"].values:
+                        roll_var_metrics = df_rm[df_rm["variable"] == m_var].iloc[0].to_dict()
+
+                def _to_vis_freq_series(s: pd.Series, col_name: str) -> pd.Series:
+                    _ann_cols = (
+                        "ipc_yoy", "ipc_m_ann", "ipc_nucleo_m_ann", "ipc_regulados_m_ann",
+                        "ipc_bienes_m_ann", "ipc_servicios_m_ann", "emae_yoy", "salario_yoy",
+                        "salario_real_yoy", "m2_real_yoy",
+                    )
+                    if vis_freq == "Mensual (Mensualizada m/m)" and col_name in _ann_cols:
+                        vals = pd.to_numeric(s, errors="coerce")
+                        return ((1.0 + np.maximum(vals, -95.0) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
+                    return pd.to_numeric(s, errors="coerce")
+
+                # KPI strip comparativo Modelo (t|t-h) vs REM
+                if show_rolling_pred and roll_var_metrics:
+                    if m_var == "ipc_m" and roll_rem_metrics:
+                        _mm = roll_rem_metrics["modelo"]
+                        _rr = roll_rem_metrics["rem"]
+                        kc1, kc2, kc3, kc4 = st.columns(4)
+                        kc1.metric(
+                            f"MAE IPC Modelo (t|t-{roll_h})",
+                            f"{_mm['mae']:.2f} pp",
+                            delta=f"{_mm['mae'] - _rr['mae']:+.2f} pp vs REM",
+                            delta_color="inverse",
+                        )
+                        kc2.metric(f"MAE IPC REM (N={_rr['n']})", f"{_rr['mae']:.2f} pp")
+                        kc3.metric(
+                            "Sesgo Prom. Modelo / REM",
+                            f"{_mm['bias']:+.2f} / {_rr['bias']:+.2f} pp",
+                            help="Media de (Observado - Pronóstico). Cerca de 0 = sin sesgo sistemático.",
+                        )
+                        kc4.metric(
+                            "Acierto Direccional (Mod / REM)",
+                            f"{_mm['hit_rate']:.0f}% / {_rr['hit_rate']:.0f}%",
+                        )
+                    else:
+                        kc1, kc2, kc3, kc4 = st.columns(4)
+                        kc1.metric(f"MAE Modelo (t|t-{roll_h})", f"{roll_var_metrics['mae']:.2f}")
+                        kc2.metric("RMSE Modelo", f"{roll_var_metrics['rmse']:.2f}")
+                        kc3.metric("Sesgo Prom. (Obs − Pred)", f"{roll_var_metrics['bias']:+.2f}")
+                        kc4.metric("Acierto Direccional", f"{roll_var_metrics['hit_rate']:.0f}%")
+
+                fig_m = go.Figure()
+                if m_var in df_m_recent.columns:
                     fig_m.add_trace(
                         go.Scatter(
-                            x=partial_sub["fecha"].tolist(),
-                            y=partial_sub[m_var].to_numpy(dtype=float),
-                            mode="markers",
-                            name="Dato Real Trim. Parcial",
-                            marker=dict(color="#16a34a", size=10, symbol="star"),
+                            x=df_m_recent["fecha"].tolist(),
+                            y=_to_vis_freq_series(df_m_recent[m_var], m_var).to_numpy(dtype=float),
+                            mode="lines+markers",
+                            name="Historia Mensual Observada",
+                            line=dict(color="#0f172a", width=2.8),
+                            marker=dict(size=5),
                         )
                     )
 
-            if m_var == "ipc_m":
-                rem_df_comb = pd.concat(
+                # Serie rodante: qué predecía el modelo h meses antes para cada mes observado
+                pred_col = f"{m_var}_pred"
+                if show_rolling_pred and not df_roll_eval.empty and pred_col in df_roll_eval.columns:
+                    r_sub = df_roll_eval[["fecha", pred_col]].dropna(subset=[pred_col])
+                    if not r_sub.empty:
+                        fig_m.add_trace(
+                            go.Scatter(
+                                x=r_sub["fecha"].tolist(),
+                                y=_to_vis_freq_series(r_sub[pred_col], m_var).to_numpy(dtype=float),
+                                mode="lines+markers",
+                                name=f"Pred. Modelo (t|t-{roll_h}, Zero Look-Ahead)",
+                                line=dict(color="#9333ea", width=2.1, dash="longdash"),
+                                marker=dict(size=5, symbol="square-open"),
+                            )
+                        )
+
+                if not df_m_fc.empty and m_var in df_m_fc.columns:
+                    df_m_fc_fut = df_m_fc[df_m_fc["fecha"].astype(str) > str(df_m_recent["fecha"].iloc[-1])].copy()
+                    if not df_m_fc_fut.empty:
+                        conn_x = [str(df_m_recent["fecha"].iloc[-1])] + df_m_fc_fut["fecha"].tolist()
+                        last_obs_y = float(_to_vis_freq_series(df_m_recent[m_var], m_var).dropna().iloc[-1]) if (m_var in df_m_recent.columns and df_m_recent[m_var].notna().any()) else np.nan
+                        conn_y = [last_obs_y] + _to_vis_freq_series(df_m_fc_fut[m_var], m_var).to_numpy(dtype=float).tolist()
+                        src_color = "#1d4ed8" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].color
+                        src_lbl = "Consenso BMA" if m_source == "CONSENSO_BMA" else comp_forecast["schools"][m_source]["model"].short_name
+                        fig_m.add_trace(
+                            go.Scatter(
+                                x=conn_x,
+                                y=conn_y,
+                                mode="lines+markers",
+                                name=f"Proyección Futura ({src_lbl})",
+                                line=dict(color=src_color, width=2.8, dash="dash"),
+                                marker=dict(size=5),
+                            )
+                        )
+
+                if m_var == "ipc_m" and "rem_ipc_exp" in df_m_recent.columns:
+                    rem_df_comb = pd.concat(
+                        [
+                            df_m_recent[["fecha", "rem_ipc_exp"]],
+                            df_m_fc[["fecha", "rem_ipc_exp"]] if (not df_m_fc.empty and "rem_ipc_exp" in df_m_fc.columns) else pd.DataFrame(columns=["fecha", "rem_ipc_exp"]),
+                        ],
+                        ignore_index=True,
+                    ).drop_duplicates(subset=["fecha"])
+                    rem_valid = rem_df_comb.dropna(subset=["rem_ipc_exp"])
+                    if not rem_valid.empty:
+                        fig_m.add_trace(
+                            go.Scatter(
+                                x=rem_valid["fecha"].tolist(),
+                                y=rem_valid["rem_ipc_exp"].to_numpy(dtype=float),
+                                mode="lines+markers",
+                                name="REM BCRA (Control Observacional)",
+                                line=dict(color="#f59e0b", width=2.0, dash="dot"),
+                                marker=dict(size=6, symbol="diamond-open"),
+                            )
+                        )
+
+                fig_m.update_layout(
+                    height=400,
+                    title=f"Trayectoria Mensual: {MONTHLY_VAR_SPECS[m_var]['label']} ({df_m_recent['fecha'].iloc[0]} → {df_m_fc['fecha'].iloc[-1] if not df_m_fc.empty else df_m_recent['fecha'].iloc[-1]})",
+                    template="plotly_white",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
+                    margin=dict(l=25, r=25, t=70, b=25),
+                )
+                if y_axis_manual and y_max_val > y_min_val:
+                    fig_m.update_yaxes(range=[float(y_min_val), float(y_max_val)])
+                st.plotly_chart(fig_m, use_container_width=True, key="p1_monthly_chart")
+
+                # Tabla consolidada con predicción t|t-h y errores Modelo vs REM
+                df_m_hist_tail = df_m_recent.tail(12).copy()
+                if not df_roll_eval.empty and pred_col in df_roll_eval.columns:
+                    err_col = f"{m_var}_err"
+                    df_m_hist_tail = df_m_hist_tail.merge(
+                        df_roll_eval[["fecha", pred_col, err_col]].rename(
+                            columns={pred_col: f"modelo_t_minus_{roll_h}", err_col: "err_modelo"}
+                        ),
+                        on="fecha",
+                        how="left",
+                    )
+                if "rem_ipc_exp" in df_m_hist_tail.columns and "ipc_m" in df_m_hist_tail.columns:
+                    df_m_hist_tail["dif_vs_rem_pp"] = np.where(
+                        df_m_hist_tail["rem_ipc_exp"].notna(),
+                        df_m_hist_tail["ipc_m"] - df_m_hist_tail["rem_ipc_exp"],
+                        np.nan,
+                    )
+
+                df_m_fc_show = df_m_fc[df_m_fc["fecha"].astype(str) > str(df_m_recent["fecha"].iloc[-1])].copy() if not df_m_fc.empty else pd.DataFrame()
+                cols_m_table = [
+                    "fecha", "trimestre", "origen", "ipc_m", f"modelo_t_minus_{roll_h}", "err_modelo",
+                    "rem_ipc_exp", "dif_vs_rem_pp", "ipc_yoy", "ipc_nucleo_m", "ipc_regulados_m",
+                    "emae_yoy", "tcr", "brecha_ccl", "tasa_badlar", "embi", "reservas_usd_bn",
+                ]
+                df_m_comb = pd.concat(
                     [
-                        df_m_recent[["fecha", "rem_ipc_exp"]],
-                        df_m_fc[["fecha", "rem_ipc_exp"]] if not df_m_fc.empty else pd.DataFrame(columns=["fecha", "rem_ipc_exp"]),
+                        df_m_hist_tail[[c for c in cols_m_table if c in df_m_hist_tail.columns]],
+                        df_m_fc_show[[c for c in cols_m_table if c in df_m_fc_show.columns]] if not df_m_fc_show.empty else pd.DataFrame(),
                     ],
                     ignore_index=True,
-                ).drop_duplicates(subset=["fecha"])
-                rem_valid = rem_df_comb.dropna(subset=["rem_ipc_exp"])
-                if not rem_valid.empty:
-                    fig_m.add_trace(
-                        go.Scatter(
-                            x=rem_valid["fecha"].tolist(),
-                            y=rem_valid["rem_ipc_exp"].to_numpy(dtype=float),
-                            mode="lines+markers",
-                            name="REM BCRA (Control Observacional)",
-                            line=dict(color="#f59e0b", width=2.0, dash="dot"),
-                            marker=dict(size=6, symbol="diamond-open"),
-                        )
+                ).round(2)
+                st.dataframe(df_m_comb, use_container_width=True, hide_index=True, height=320)
+                st.download_button(
+                    label=f"📥 Descargar Trayectoria Mensual + Pred. t|t-{roll_h} (CSV)",
+                    data=df_m_comb.to_csv(index=False).encode("utf-8"),
+                    file_name=f"proyecciones_mensuales_tracking_h{roll_h}_{st.session_state['active_scenario']}.csv",
+                    mime="text/csv",
+                    key="dl_monthly_fc_csv",
+                )
+
+            # ------------------------------------------------------------------
+            # SUB-TAB 2: Laboratorio de Estimación a 1 Mes (Selector + Shocks)
+            # ------------------------------------------------------------------
+            with sub_m_lab:
+                from core.monthly_nowcast import SINGLE_MONTH_SHOCK_COLS, run_single_month_lab
+
+                st.caption(
+                    "Elegí **cualquier mes de la serie histórica** (o el próximo mes futuro) para auditar "
+                    "qué estimaba el modelo a 1 mes vista (`t|t-1`, sin *look-ahead*) e **inyectar shocks con rezago** "
+                    "en una ventana de **6 meses (`t-2` → `t+3`)**."
+                )
+
+                all_hist_yms = df_monthly_hist["fecha"].astype(str).tolist()
+                next_ym_lab = str(pd.Period(all_hist_yms[-1], freq="M") + 1)
+                ym_options = [next_ym_lab] + list(reversed(all_hist_yms[18:]))
+
+                lc1, lc2 = st.columns([1.2, 1.4])
+                with lc1:
+                    sel_target_ym = st.selectbox(
+                        "🎯 Mes objetivo a estimar:",
+                        options=ym_options,
+                        index=1 if len(ym_options) > 1 else 0,
+                        help="Si elegís un mes histórico, la base se corta automáticamente en el mes anterior (t-1).",
+                        key="p1_1m_target_ym",
+                    )
+                with lc2:
+                    lab_plot_vars = ["ipc_m", "ipc_nucleo_m", "ipc_bienes_m", "ipc_servicios_m", "ipc_regulados_m", "emae_yoy", "ipi_yoy", "brecha_ccl", "tasa_badlar", "embi", "tc_oficial"]
+                    lab_plot_vars = [v for v in lab_plot_vars if v in df_monthly_hist.columns or v in ("emae_yoy", "ipi_yoy")]
+                    sel_lab_var = st.selectbox(
+                        "Variable a visualizar en la ventana:",
+                        options=lab_plot_vars,
+                        index=0,
+                        format_func=lambda k: MONTHLY_VAR_SPECS.get(k, {"label": k})["label"],
+                        key="p1_1m_plot_var",
                     )
 
-            fig_m.update_layout(
-                height=390,
-                title=f"Trayectoria Mensual: {MONTHLY_VAR_SPECS[m_var]['label']} ({df_m_recent['fecha'].iloc[0]} → {df_m_fc['fecha'].iloc[-1] if not df_m_fc.empty else ''})",
-                template="plotly_white",
-                legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
-                margin=dict(l=25, r=25, t=70, b=25),
-            )
-            if y_axis_manual and y_max_val > y_min_val:
-                fig_m.update_yaxes(range=[float(y_min_val), float(y_max_val)])
-            st.plotly_chart(fig_m, use_container_width=True, key="p1_monthly_chart")
+                p_tgt = pd.Period(sel_target_ym, freq="M")
+                win_yms = [str(p_tgt + d) for d in range(-2, 4)]
 
-            # Tabla mensual consolidada (últimos 6 meses observados + proyección mensual)
-            cols_m_table = [
-                "fecha", "trimestre", "origen", "ipc_m", "rem_ipc_exp", "dif_vs_rem_pp",
-                "ipc_yoy", "ipc_nucleo_m", "ipc_regulados_m", "salario_real_yoy",
-                "emae_yoy", "pib_nowcast_m", "tcr", "brecha_ccl", "tasa_badlar", "embi", "reservas_usd_bn",
-            ]
-            df_m_hist_tail = df_m_recent.tail(6).copy()
-            df_m_hist_tail["dif_vs_rem_pp"] = np.where(
-                df_m_hist_tail["rem_ipc_exp"].notna(),
-                df_m_hist_tail["ipc_m"] - df_m_hist_tail["rem_ipc_exp"],
-                np.nan,
-            )
-            df_m_comb = pd.concat(
-                [
-                    df_m_hist_tail[[c for c in cols_m_table if c in df_m_hist_tail.columns]],
-                    df_m_fc[[c for c in cols_m_table if c in df_m_fc.columns]],
-                ],
-                ignore_index=True,
-            ).round(2)
-            st.dataframe(df_m_comb, use_container_width=True, hide_index=True, height=320)
-            st.download_button(
-                label=f"📥 Descargar Trayectoria Mensualizada ({df_m_comb['fecha'].iloc[0]}–{df_m_comb['fecha'].iloc[-1]}) en CSV",
-                data=df_m_comb.to_csv(index=False).encode("utf-8"),
-                file_name=f"proyecciones_mensuales_pampa_{st.session_state['active_scenario']}.csv",
-                mime="text/csv",
-                key="dl_monthly_fc_csv",
-            )
+                # Armar grilla editable de shocks/overrides (vacía = sin shocks adicionales)
+                shk_rows_init = []
+                for ym_w in win_yms:
+                    r_obs = df_monthly_hist[df_monthly_hist["fecha"].astype(str) == ym_w]
+                    rol = "🎯 TARGET (t)" if ym_w == sel_target_ym else (f"t{(pd.Period(ym_w,'M')-p_tgt).n:+d}")
+                    row_e: Dict[str, Any] = {"mes": ym_w, "ventana": rol}
+                    for sc in SINGLE_MONTH_SHOCK_COLS:
+                        row_e[sc] = np.nan
+                        if not r_obs.empty and sc in r_obs.columns and pd.notna(r_obs[sc].iloc[0]):
+                            # Dejar referencia solo como tooltip/columna informativa aparte no editable
+                            pass
+                    shk_rows_init.append(row_e)
+
+                st.markdown("##### ⚡ Shocks / Overrides en ventana de rezagos (`t-2` → `t+3`)")
+                st.caption(
+                    "Dejá las celdas vacías para ver el **baseline puro (`t|t-1`)**. "
+                    "Cargá un valor puntual en cualquier mes de la ventana (por ejemplo `tc_oficial = 1650` o `embi = 1100`) "
+                    "para ver el impacto contemporáneo y con rezago."
+                )
+                edited_shk = st.data_editor(
+                    pd.DataFrame(shk_rows_init),
+                    use_container_width=True,
+                    hide_index=True,
+                    disabled=["mes", "ventana"],
+                    key=f"p1_1m_shk_ed_{sel_target_ym}",
+                )
+
+                lab_overrides: Dict[str, Dict[str, float]] = {}
+                for _, erow in edited_shk.iterrows():
+                    ym_k = str(erow["mes"])
+                    d_k: Dict[str, float] = {}
+                    for sc in SINGLE_MONTH_SHOCK_COLS:
+                        v = erow.get(sc, np.nan)
+                        if pd.notna(v) and np.isfinite(float(v)):
+                            d_k[sc] = float(v)
+                    if d_k:
+                        lab_overrides[ym_k] = d_k
+
+                lab_res = run_single_month_lab(
+                    df_monthly_hist=df_monthly_hist,
+                    target_ym=sel_target_ym,
+                    overrides=lab_overrides if lab_overrides else None,
+                    lag_back=2,
+                    lag_fwd=3,
+                    bridge_meta=monthly_meta,
+                )
+
+                df_cmp_lab = lab_res.get("df_compare", pd.DataFrame())
+                if not df_cmp_lab.empty:
+                    tgt_row = df_cmp_lab[df_cmp_lab["fecha"] == sel_target_ym].iloc[0]
+                    r_col = f"{sel_lab_var}_real"
+                    b_col = f"{sel_lab_var}_base"
+                    s_col = f"{sel_lab_var}_shock"
+
+                    def _fmt_v(val: Any) -> str:
+                        return "s/d" if (val is None or pd.isna(val)) else f"{float(val):.2f}"
+
+                    st.caption(
+                        f"Corte de información utilizado: **`{lab_res['cutoff_ym']}`** "
+                        f"({'histórico con cero look-ahead' if lab_res['is_historical'] else 'último dato disponible'})."
+                    )
+                    lk1, lk2, lk3, lk4 = st.columns(4)
+                    lk1.metric(f"Observado Real ({sel_target_ym})", _fmt_v(tgt_row.get(r_col)))
+                    b_val = tgt_row.get(b_col)
+                    r_val = tgt_row.get(r_col)
+                    d_br = f"{float(b_val) - float(r_val):+.2f} vs real" if (pd.notna(b_val) and pd.notna(r_val)) else None
+                    lk2.metric("Baseline Modelo (t|t-1)", _fmt_v(b_val), delta=d_br)
+                    s_val = tgt_row.get(s_col)
+                    d_sb = f"{float(s_val) - float(b_val):+.2f} vs base" if (pd.notna(s_val) and pd.notna(b_val) and lab_res["has_overrides"]) else None
+                    lk3.metric("Con Shocks (Contrafáctico)", _fmt_v(s_val), delta=d_sb)
+                    rem_t = tgt_row.get("rem_ipc_exp") if sel_lab_var == "ipc_m" else np.nan
+                    lk4.metric("REM BCRA (si aplica)", _fmt_v(rem_t))
+
+                    # Gráfico de ventana t-2 .. t+3
+                    fig_lab = go.Figure()
+                    x_w = df_cmp_lab["fecha"].tolist()
+                    if r_col in df_cmp_lab.columns and df_cmp_lab[r_col].notna().any():
+                        fig_lab.add_trace(
+                            go.Scatter(x=x_w, y=df_cmp_lab[r_col], mode="lines+markers", name="Observado Real", line=dict(color="#0f172a", width=2.8), marker=dict(size=7))
+                        )
+                    if b_col in df_cmp_lab.columns and df_cmp_lab[b_col].notna().any():
+                        fig_lab.add_trace(
+                            go.Scatter(x=x_w, y=df_cmp_lab[b_col], mode="lines+markers", name="Baseline Modelo (t|t-1)", line=dict(color="#9333ea", width=2.4, dash="dash"), marker=dict(size=6, symbol="square-open"))
+                        )
+                    if lab_res["has_overrides"] and s_col in df_cmp_lab.columns and df_cmp_lab[s_col].notna().any():
+                        fig_lab.add_trace(
+                            go.Scatter(x=x_w, y=df_cmp_lab[s_col], mode="lines+markers", name="Contrafáctico Con Shocks", line=dict(color="#dc2626", width=2.6, dash="solid"), marker=dict(size=7, symbol="triangle-up"))
+                        )
+                    if sel_lab_var == "ipc_m" and df_cmp_lab["rem_ipc_exp"].notna().any():
+                        fig_lab.add_trace(
+                            go.Scatter(x=x_w, y=df_cmp_lab["rem_ipc_exp"], mode="lines+markers", name="REM BCRA", line=dict(color="#f59e0b", width=2.0, dash="dot"), marker=dict(size=7, symbol="diamond-open"))
+                        )
+                    fig_lab.add_vline(x=sel_target_ym, line_dash="dash", line_color="#10b981", annotation_text="TARGET", annotation_position="top")
+                    fig_lab.update_layout(
+                        height=360,
+                        title=f"Ventana de Rezagos ({win_yms[0]} → {win_yms[-1]}): {MONTHLY_VAR_SPECS.get(sel_lab_var, {'label': sel_lab_var})['label']}",
+                        template="plotly_white",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
+                        margin=dict(l=25, r=25, t=65, b=25),
+                    )
+                    st.plotly_chart(fig_lab, use_container_width=True, key="p1_1m_lab_chart")
+
+                    show_cols_lab = [c for c in ["fecha", "es_objetivo", r_col, b_col, s_col, "rem_ipc_exp"] if c in df_cmp_lab.columns]
+                    st.dataframe(df_cmp_lab[show_cols_lab].round(2), use_container_width=True, hide_index=True)
+                    st.download_button(
+                        label=f"📥 Descargar Estimación 1 Mes {sel_target_ym} (CSV)",
+                        data=df_cmp_lab.round(3).to_csv(index=False).encode("utf-8"),
+                        file_name=f"estimacion_1mes_{sel_target_ym}.csv",
+                        mime="text/csv",
+                        key="dl_1m_lab_csv",
+                    )
 
     render_active_calibration_panel(
         "Proyecciones",

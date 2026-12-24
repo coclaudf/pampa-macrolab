@@ -747,3 +747,251 @@ def build_level_indices_dataframe(
         })
     return pd.DataFrame(rows)
 
+
+# ---------------------------------------------------------------------------
+# Backtest Mensual Rodante (t | t-h, Zero Look-Ahead) y Laboratorio a 1 Mes
+# ---------------------------------------------------------------------------
+
+MONTHLY_TRACKABLE_COLS: List[str] = [
+    "ipc_m",
+    "ipc_nucleo_m",
+    "ipc_bienes_m",
+    "ipc_servicios_m",
+    "ipc_regulados_m",
+    "ipc_yoy",
+    "emae_yoy",
+    "pib_nowcast_m",
+    "ipi_yoy",
+    "pib_ind_nowcast_m",
+    "brecha_ccl",
+    "tasa_badlar",
+    "embi",
+    "tc_oficial",
+    "tcr",
+]
+
+SINGLE_MONTH_SHOCK_COLS: List[str] = [
+    "tc_oficial",
+    "embi",
+    "brecha_ccl",
+    "tasa_badlar",
+    "ipc_regulados_m",
+]
+
+
+def _shift_ym(ym: str, delta_months: int) -> str:
+    """Desplaza una etiqueta 'YYYY-MM' en delta_months (positivo o negativo)."""
+    p = pd.Period(str(ym), freq="M")
+    return str(p + int(delta_months))
+
+
+def _compute_err_metrics(
+    obs: pd.Series,
+    pred: pd.Series,
+) -> Dict[str, float]:
+    df_p = pd.DataFrame({"o": pd.to_numeric(obs, errors="coerce"), "p": pd.to_numeric(pred, errors="coerce")}).dropna()
+    n = len(df_p)
+    if n == 0:
+        return {"n": 0, "mae": np.nan, "rmse": np.nan, "bias": np.nan, "hit_rate": np.nan}
+    err = df_p["o"] - df_p["p"]
+    mae = float(err.abs().mean())
+    rmse = float(np.sqrt((err ** 2).mean()))
+    bias = float(err.mean())
+    if n >= 2:
+        do = df_p["o"].diff().dropna()
+        dp = df_p["p"].diff().dropna()
+        hit = float((np.sign(do) == np.sign(dp)).mean() * 100.0) if len(do) > 0 else np.nan
+    else:
+        hit = np.nan
+    return {
+        "n": int(n),
+        "mae": round(mae, 3),
+        "rmse": round(rmse, 3),
+        "bias": round(bias, 3),
+        "hit_rate": round(hit, 1) if np.isfinite(hit) else np.nan,
+    }
+
+
+def run_rolling_monthly_backtest(
+    df_monthly_hist: pd.DataFrame,
+    horizon_months: int = 1,
+    n_eval_months: int = 24,
+    bridge_meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Evalúa en pseudo out-of-sample (Zero Look-Ahead) qué predecía `run_monthly_nowcast`
+    para cada mes `t` utilizando únicamente información disponible hasta `t - h`.
+
+    Retorna:
+      - `df_eval`: DataFrame por mes `t` con columnas `{col}_obs`, `{col}_pred`, `{col}_err`
+                   además de `rem_ipc_exp` y `rem_err` (para comparar Modelo vs. REM).
+      - `df_metrics`: Resumen por variable (`mae`, `rmse`, `bias`, `hit_rate`, `n`).
+      - `rem_metrics`: Métricas del REM BCRA sobre la misma submuestra común de `ipc_m`.
+      - `horizon_months`: Horizonte `h` evaluado.
+    """
+    if df_monthly_hist is None or df_monthly_hist.empty:
+        return {"df_eval": pd.DataFrame(), "df_metrics": pd.DataFrame(), "rem_metrics": {}, "horizon_months": int(horizon_months)}
+
+    df = df_monthly_hist.sort_values("fecha").reset_index(drop=True).copy()
+    h = max(1, int(horizon_months))
+    # Necesitamos al menos 18 meses previos para estimar estacionalidad/Kalman estable
+    min_cut_idx = 18
+    total_n = len(df)
+    if total_n <= min_cut_idx + h:
+        return {"df_eval": pd.DataFrame(), "df_metrics": pd.DataFrame(), "rem_metrics": {}, "horizon_months": h}
+
+    start_target_idx = max(min_cut_idx + h, total_n - max(int(n_eval_months), 3))
+    eval_cols = [c for c in MONTHLY_TRACKABLE_COLS if c in df.columns]
+
+    rows: List[Dict[str, Any]] = []
+    for t_idx in range(start_target_idx, total_n):
+        target_ym = str(df.loc[t_idx, "fecha"])
+        cut_idx = t_idx - h
+        cutoff_ym = str(df.loc[cut_idx, "fecha"])
+        df_cut = df.iloc[: cut_idx + 1].copy()
+
+        nc = run_monthly_nowcast(df_cut, overrides=None, horizon_months=h, bridge_meta=bridge_meta)
+        df_nc = nc.get("df_monthly", pd.DataFrame())
+        if df_nc.empty or target_ym not in df_nc["fecha"].astype(str).values:
+            continue
+        pred_row = df_nc[df_nc["fecha"].astype(str) == target_ym].iloc[0]
+        obs_row = df.iloc[t_idx]
+
+        r_out: Dict[str, Any] = {"fecha": target_ym, "cutoff_pred": cutoff_ym}
+        for col in eval_cols:
+            o_val = pd.to_numeric(obs_row.get(col, np.nan), errors="coerce")
+            p_val = pd.to_numeric(pred_row.get(col, np.nan), errors="coerce")
+            r_out[f"{col}_obs"] = float(o_val) if np.isfinite(o_val) else np.nan
+            r_out[f"{col}_pred"] = float(p_val) if np.isfinite(p_val) else np.nan
+            r_out[f"{col}_err"] = (float(o_val) - float(p_val)) if (np.isfinite(o_val) and np.isfinite(p_val)) else np.nan
+
+        rem_val = pd.to_numeric(obs_row.get("rem_ipc_exp", np.nan), errors="coerce")
+        r_out["rem_ipc_exp"] = float(rem_val) if np.isfinite(rem_val) else np.nan
+        if np.isfinite(rem_val) and np.isfinite(r_out.get("ipc_m_obs", np.nan)):
+            r_out["rem_err"] = float(r_out["ipc_m_obs"]) - float(rem_val)
+        else:
+            r_out["rem_err"] = np.nan
+
+        rows.append(r_out)
+
+    df_eval = pd.DataFrame(rows)
+    if df_eval.empty:
+        return {"df_eval": df_eval, "df_metrics": pd.DataFrame(), "rem_metrics": {}, "horizon_months": h}
+
+    metric_rows = []
+    for col in eval_cols:
+        m = _compute_err_metrics(df_eval[f"{col}_obs"], df_eval[f"{col}_pred"])
+        if m["n"] > 0:
+            metric_rows.append({"variable": col, **m})
+    df_metrics = pd.DataFrame(metric_rows)
+
+    # Métricas comparables del REM sobre meses donde coinciden Observado, Modelo y REM
+    rem_metrics: Dict[str, Any] = {}
+    if "ipc_m_obs" in df_eval.columns and "rem_ipc_exp" in df_eval.columns:
+        common = df_eval.dropna(subset=["ipc_m_obs", "ipc_m_pred", "rem_ipc_exp"])
+        if not common.empty:
+            rem_metrics = {
+                "modelo": _compute_err_metrics(common["ipc_m_obs"], common["ipc_m_pred"]),
+                "rem": _compute_err_metrics(common["ipc_m_obs"], common["rem_ipc_exp"]),
+            }
+
+    return {
+        "df_eval": df_eval,
+        "df_metrics": df_metrics,
+        "rem_metrics": rem_metrics,
+        "horizon_months": h,
+    }
+
+
+def run_single_month_lab(
+    df_monthly_hist: pd.DataFrame,
+    target_ym: str,
+    overrides: Optional[Dict[str, Dict[str, float]]] = None,
+    lag_back: int = 2,
+    lag_fwd: int = 3,
+    bridge_meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Laboratorio de estimación/nowcast a 1 mes sobre cualquier mes histórico o futuro próximo.
+    - Si `target_ym` ya está en la base histórica, trunca estrictamente en `target_ym - 1`
+      (Zero Look-Ahead) para evaluar qué decía el modelo antes de conocer el dato real.
+    - Permite inyectar overrides/shocks en la ventana de rezagos `[target_ym - lag_back, target_ym + lag_fwd]`
+      (default 6 meses: `t-2` a `t+3`) para analizar efectos contemporáneos y rezagados.
+    """
+    if df_monthly_hist is None or df_monthly_hist.empty:
+        return {}
+
+    df = df_monthly_hist.sort_values("fecha").reset_index(drop=True).copy()
+    all_yms = df["fecha"].astype(str).tolist()
+    last_obs_ym = all_yms[-1]
+    target_ym = str(target_ym)
+
+    is_historical = target_ym <= last_obs_ym
+    if is_historical:
+        cutoff_ym = _shift_ym(target_ym, -1)
+        if cutoff_ym not in all_yms:
+            # Fallback al último mes <= cutoff_ym
+            cands = [ym for ym in all_yms if ym <= cutoff_ym]
+            cutoff_ym = cands[-1] if cands else all_yms[0]
+    else:
+        cutoff_ym = last_obs_ym
+
+    p_cut = pd.Period(cutoff_ym, freq="M")
+    p_end = pd.Period(target_ym, freq="M") + max(int(lag_fwd), 1)
+    h_needed = max(int((p_end - p_cut).n), 4)
+
+    win_start = _shift_ym(target_ym, -max(int(lag_back), 0))
+    win_end = _shift_ym(target_ym, max(int(lag_fwd), 0))
+    window_months = [str(pd.Period(win_start, freq="M") + i) for i in range((pd.Period(win_end, freq="M") - pd.Period(win_start, freq="M")).n + 1)]
+
+    df_cut = df[df["fecha"].astype(str) <= cutoff_ym].copy()
+
+    # Baseline sin shocks
+    nc_base = run_monthly_nowcast(df_cut, overrides=None, horizon_months=h_needed, bridge_meta=bridge_meta)
+    df_base = nc_base.get("df_monthly", pd.DataFrame())
+
+    # Contrafáctico con shocks/overrides en la ventana (t-2 .. t+3)
+    overrides_clean: Dict[str, Dict[str, float]] = {}
+    if overrides:
+        for ym, d_vals in overrides.items():
+            if isinstance(d_vals, dict):
+                clean_d = {str(k): float(v) for k, v in d_vals.items() if v is not None and np.isfinite(float(v))}
+                if clean_d:
+                    overrides_clean[str(ym)] = clean_d
+
+    nc_shock = run_monthly_nowcast(df_cut, overrides=overrides_clean if overrides_clean else None, horizon_months=h_needed, bridge_meta=bridge_meta)
+    df_shock = nc_shock.get("df_monthly", pd.DataFrame())
+
+    # Subconjunto real observado en la ventana (solo para comparación visual, nunca entra al modelo)
+    df_real_win = df[df["fecha"].astype(str).isin(window_months)].copy()
+
+    # Construir tabla comparativa sobre la ventana de rezagos
+    cmp_rows = []
+    for ym in window_months:
+        b_row = df_base[df_base["fecha"].astype(str) == ym]
+        s_row = df_shock[df_shock["fecha"].astype(str) == ym]
+        r_row = df_real_win[df_real_win["fecha"].astype(str) == ym]
+        row_d: Dict[str, Any] = {
+            "fecha": ym,
+            "es_objetivo": "🎯 TARGET" if ym == target_ym else ("rezago" if ym < target_ym else "adelante"),
+        }
+        for col in ("ipc_m", "ipc_nucleo_m", "emae_yoy", "tc_oficial", "embi", "brecha_ccl", "tasa_badlar"):
+            row_d[f"{col}_real"] = float(r_row[col].iloc[0]) if (not r_row.empty and col in r_row.columns and pd.notna(r_row[col].iloc[0])) else np.nan
+            row_d[f"{col}_base"] = float(b_row[col].iloc[0]) if (not b_row.empty and col in b_row.columns and pd.notna(b_row[col].iloc[0])) else np.nan
+            row_d[f"{col}_shock"] = float(s_row[col].iloc[0]) if (not s_row.empty and col in s_row.columns and pd.notna(s_row[col].iloc[0])) else np.nan
+        row_d["rem_ipc_exp"] = float(r_row["rem_ipc_exp"].iloc[0]) if (not r_row.empty and "rem_ipc_exp" in r_row.columns and pd.notna(r_row["rem_ipc_exp"].iloc[0])) else np.nan
+        cmp_rows.append(row_d)
+
+    return {
+        "target_ym": target_ym,
+        "cutoff_ym": cutoff_ym,
+        "is_historical": is_historical,
+        "window_months": window_months,
+        "df_base": df_base,
+        "df_shock": df_shock,
+        "df_real_window": df_real_win,
+        "df_compare": pd.DataFrame(cmp_rows),
+        "has_overrides": bool(overrides_clean),
+    }
+
+

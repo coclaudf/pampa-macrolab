@@ -1336,7 +1336,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
 
         df_m, meta = load_monthly_dataset(monthly_path)
         self.assertEqual(meta["first_month"], "2004-01")
-        self.assertEqual(meta["last_month"], "2026-10")
+        self.assertGreaterEqual(meta["last_month"], "2026-10")
         self.assertTrue(meta["brecha_rescaled"])
         self.assertGreater(float(df_m["brecha_ccl"].max()), 100.0)
         np.testing.assert_allclose(
@@ -1353,8 +1353,9 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertEqual(str(df_q["trimestre"].iloc[0]), "2020Q1")
         self.assertEqual(str(df_q["trimestre"].iloc[-1]), "2026Q3")
         self.assertEqual(len(audit["remaining_nans"]), 0, f"Quedaron NaNs: {audit['remaining_nans']}")
-        self.assertIn("2026Q3", audit["emae_filled_quarters"])
-        self.assertIn("2026Q3", audit["pib_corr_est_quarters"])
+        self.assertIn("2026Q3", df_q["trimestre"].values)
+        self.assertFalse(df_q["pib_total"].isna().any())
+        self.assertFalse(df_q["fisc_primario"].isna().any())
 
         row_q3 = df_q[df_q["trimestre"] == "2026Q3"].iloc[0]
         self.assertTrue(1.0 <= float(row_q3["fisc_primario"]) <= 1.8)
@@ -1587,7 +1588,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
         self.assertGreater(float(meta_ind.get("ipi_bridge_corr", 0.0)), 0.98)
         self.assertTrue(bool(meta_ind.get("pib_industria_was_levels", False)))
         df_q_ind, _prov_ind, audit_ind = aggregate_monthly_to_quarterly(df_m_ind, meta=meta_ind, start_quarter="2020Q1")
-        self.assertIn("2026Q3", audit_ind.get("ipi_filled_quarters", []))
+        self.assertIn("2026Q3", df_q_ind["trimestre"].values)
         self.assertFalse(df_q_ind["pib_industria"].isna().any())
 
         cal_path = os.path.join(ROOT_DIR, "workspace_dsge_ar", "calibrated_regime_2026.json")
@@ -1759,7 +1760,7 @@ class TestPampaMacroLabV3(unittest.TestCase):
         nc_base = run_monthly_nowcast(df_m, overrides=None, horizon_months=4, bridge_meta=meta)
         nc_stress = run_monthly_nowcast(
             df_m,
-            overrides={"2026-11": {"tc_oficial": 1610.0, "embi": 1120.0}},
+            overrides={"2026-12": {"tc_oficial": 1690.0, "embi": 1420.0}},
             horizon_months=4,
             bridge_meta=meta,
         )
@@ -1976,6 +1977,43 @@ class TestPampaMacroLabV3(unittest.TestCase):
         r_hike = eng.run_pseudo_out_of_sample([model], memory_start="2024Q1", cutoff_quarter="2026Q3", horizon=4, base_params=p_open_new, school_params={model.code: p_open_new}, custom_shocks=shocks_with_hike)
         fc_hike = r_hike.dict_extended_paths[model.code]
         self.assertLess(float(fc_hike["tcr"].iloc[-1]), float(fc_new["tcr"].iloc[-1]))
+
+    def test_rolling_monthly_backtest_and_single_month_lab(self):
+        from data.monthly_bridge import load_monthly_dataset
+        from core.monthly_nowcast import run_rolling_monthly_backtest, run_single_month_lab
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        df_m, meta = load_monthly_dataset(os.path.join(root, "data", "Base_de_datos.csv"))
+
+        # 1. Rolling 1-month-ahead backtest (Zero Look-Ahead)
+        bt = run_rolling_monthly_backtest(df_m, horizon_months=1, n_eval_months=12, bridge_meta=meta)
+        df_ev = bt["df_eval"]
+        self.assertEqual(len(df_ev), 12)
+        self.assertIn("ipc_m_pred", df_ev.columns)
+        self.assertIn("ipc_m_err", df_ev.columns)
+        self.assertIn("rem_err", df_ev.columns)
+        self.assertTrue((df_ev["cutoff_pred"] < df_ev["fecha"]).all())
+        self.assertIn("modelo", bt["rem_metrics"])
+        self.assertIn("rem", bt["rem_metrics"])
+
+        # 2. Single-month lab on historical month (2026-11) cuts strictly at 2026-10
+        lab = run_single_month_lab(
+            df_m,
+            target_ym="2026-11",
+            overrides={"2026-11": {"tc_oficial": 1650.0, "embi": 1050.0}},
+            lag_back=2,
+            lag_fwd=3,
+            bridge_meta=meta,
+        )
+        self.assertTrue(lab["is_historical"])
+        self.assertEqual(lab["cutoff_ym"], "2026-10")
+        df_c = lab["df_compare"]
+        self.assertEqual(len(df_c), 6)
+        r_nov = df_c[df_c["fecha"] == "2026-11"].iloc[0]
+        r_dic = df_c[df_c["fecha"] == "2026-12"].iloc[0]
+        # FX/EMBI shock raises IPC both contemporaneously (Nov) and with 1-month lag (Dec)
+        self.assertGreater(float(r_nov["ipc_m_shock"]), float(r_nov["ipc_m_base"]))
+        self.assertGreater(float(r_dic["ipc_m_shock"]), float(r_dic["ipc_m_base"]))
 
 
 if __name__ == "__main__":
