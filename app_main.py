@@ -2388,7 +2388,16 @@ with tabs[0]:
                         fig_lab.add_trace(
                             go.Scatter(x=x_w, y=df_cmp_lab["rem_ipc_exp"], mode="lines+markers", name="REM BCRA", line=dict(color="#f59e0b", width=2.0, dash="dot"), marker=dict(size=7, symbol="diamond-open"))
                         )
-                    fig_lab.add_vline(x=sel_target_ym, line_dash="dash", line_color="#10b981", annotation_text="TARGET", annotation_position="top")
+                    fig_lab.add_vline(x=sel_target_ym, line_dash="dash", line_color="#10b981")
+                    fig_lab.add_annotation(
+                        x=sel_target_ym,
+                        y=1.0,
+                        yref="paper",
+                        text="TARGET",
+                        showarrow=False,
+                        yshift=10,
+                        font=dict(color="#10b981", size=11),
+                    )
                     fig_lab.update_layout(
                         height=360,
                         title=f"Ventana de Rezagos ({win_yms[0]} → {win_yms[-1]}): {MONTHLY_VAR_SPECS.get(sel_lab_var, {'label': sel_lab_var})['label']}",
