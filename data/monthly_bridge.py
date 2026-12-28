@@ -278,7 +278,10 @@ def load_monthly_dataset(
             nt_discrepancy_count = int((diffs > 0.25).sum())
             nt_max_diff = float(diffs.max())
 
-    q_counts = df.groupby("trimestre", sort=True)["fecha"].count()
+    if "ipc_m" in df.columns:
+        q_counts = df.groupby("trimestre", sort=True)["ipc_m"].count()
+    else:
+        q_counts = df.groupby("trimestre", sort=True)["fecha"].count()
     complete_quarters = [str(q) for q, cnt in q_counts.items() if cnt >= 3]
     partial_quarters = [str(q) for q, cnt in q_counts.items() if cnt < 3]
 
@@ -342,7 +345,8 @@ def aggregate_monthly_to_quarterly(
         df_m["trimestre"] = df_m["_dt"].dt.to_period("Q").astype(str)
 
     quarters_all = sorted(df_m["trimestre"].unique().tolist())
-    q_counts = df_m.groupby("trimestre", sort=True)["fecha"].count().to_dict()
+    count_col = "ipc_m" if "ipc_m" in df_m.columns else "fecha"
+    q_counts = df_m.groupby("trimestre", sort=True)[count_col].count().to_dict()
     if not include_partial_quarter:
         quarters_all = [q for q in quarters_all if q_counts.get(q, 0) >= 3]
 

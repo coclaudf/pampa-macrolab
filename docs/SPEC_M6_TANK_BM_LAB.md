@@ -102,12 +102,14 @@ Antes de promover `M6` como modelo principal alternativo en la app, deberá pasa
 
 ## 4. Hoja de Ruta por Fases (Handoff para Próximos Agentes)
 
-- [ ] **Fase 1 — Recolección de datos (`data_scripts/`):**
-  - Crear/ampliar módulos para descargar las 5–6 columnas nuevas de la Sección 1.2 (`credito_privado_ars`, `credito_privado_usd`, `depositos_privados_usd`, `empleo_asalariado_privado`, `tasa_desempleo`, y opcional `empleo_monotributo`).
-  - Integrarlas en `data_scripts/consolidator.py` y volcarlas a `data/Base_de_datos.csv` preservando 100% de compatibilidad con `TANK_3S`.
-- [ ] **Fase 2 — Diagnóstico y transformaciones (`macro_auditor/` + `data/monthly_bridge.py`):**
-  - Auditar estacionariedad, estacionalidad y quiebres de las series nuevas.
-  - Definir la función puente trimestral para `M6` (sin alterar `dataset_maestro_ar.csv` de `TANK_3S`; generar `dataset_maestro_m6.csv` o columnas extendidas opcionales).
+- [x] **Fase 1 — Recolección de datos (`data_scripts/`):** *(Completada en commit `2bb7977`)*
+  - Módulos operativos: `data_scripts/bcra_credito_depositos/`, `data_scripts/sipa_empleo/`, `data_scripts/indec_eph_desempleo/` integrados en `data_scripts/consolidator.py` y `data/Base_de_datos.csv` (`276` filas, `34` columnas, `2004-01` → `2026-12`).
+  - Blindaje aplicado en `data/monthly_bridge.py`: los trimestres completos se cuentan por `ipc_m` observado (no por filas `fecha`), evitando que meses parciales en curso con solo promedios BCRA (ej. `2026-12`) cierren prematuramente un trimestre (`34/34` tests `TANK_3S` OK).
+- [ ] **Fase 2 — Diagnóstico y transformaciones (`macro_auditor/` + `data/monthly_bridge.py`):** *(Auditoría ADF/KPSS completada; falta función puente trimestral `M6`)*
+  - **Resultados de auditoría inicial (`2004-01` → `2026-12`):**
+    - `log(m2_real)` (`n=274`), `log(cred_ars_real)` (`n=276`), `log(cred_usd)` (`n=276`), `log(dep_usd)` (`n=276`), `log(emp_priv)` (`n=213`, `2009-01`→`2026-09`) y `log(emp_mono)` (`n=177`, `2012-01`→`2026-09`) son **I(1)** en niveles y **estrictamente I(0) en primeras diferencias** (`ADF p <= 0.004`, `KPSS p = 0.100`). Entrarán en `M6` como tasas de variación real / brechas estacionarias.
+    - `tasa_desempleo` (`n=89`, `2004-03`→`2026-09`, `NaN` en intermedios) es **estacionaria I(0) en niveles** (`ADF p = 0.016`, `KPSS p = 0.081`). Entrará como desvío respecto a la NAIRU / media de estado estacionario.
+  - Pendiente: definir la función puente trimestral para `M6` (sin alterar `dataset_maestro_ar.csv` de `TANK_3S`).
 - [ ] **Fase 3 — Implementación del modelo (`models/m6_tank_bm_lab.py`):**
   - Programar el sistema estructural linealizado (`TANK_BM_LAB`), solver Blanchard-Kahn, mapeo de observables (`Z`, `H`, `Q`) y calibración inicial / estimación bayesiana.
   - Registrar en `core/catalog.py` sin tocar `TANK_3S` ni ningún modelo previo.
