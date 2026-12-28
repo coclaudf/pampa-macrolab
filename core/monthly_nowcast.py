@@ -1040,3 +1040,216 @@ def run_single_month_lab(
     }
 
 
+def run_ridge_ipc_nowcast(
+    df_monthly: pd.DataFrame,
+    n_eval_months: int = 24,
+    alpha: float = 2.0,
+    decay: float = 0.95,
+    min_train: int = 48,
+    announced_regulados_m: Optional[float] = None,
+    bridge_meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Nowcast / Pronóstico mensual de IPC con regresión Ridge ponderada exponencialmente
+    (puro NumPy, cero dependencias externas, ventana expansiva sin look-ahead).
+
+    Usa señales diarias/mensuales observables en tiempo real (`tc_oficial`, `tc_ccl`, `brecha_ccl`)
+    más drivers rezagados (`M2 real`, `tasa real BADLAR`, brechas Núcleo/Regulados vs Total) y
+    estacionalidad senoidal. Si `announced_regulados_m` se informa para el último mes en curso,
+    ajusta el resultado incorporando el peso de Regulados (20% de la canasta IPC).
+    """
+    if df_monthly is None or df_monthly.empty or "ipc_m" not in df_monthly.columns:
+        return {"valid": False, "df_eval": pd.DataFrame(), "df_metrics": pd.DataFrame(), "latest": {}}
+
+    d = df_monthly.copy().sort_values("fecha").reset_index(drop=True)
+    d["month"] = pd.to_datetime(d["fecha"], format="%Y-%m", errors="coerce").dt.month.astype(float)
+    d["d_tc_of"] = d["tc_oficial"].pct_change(fill_method=None) * 100.0 if "tc_oficial" in d.columns else 0.0
+    d["d_tc_ccl"] = d["tc_ccl"].pct_change(fill_method=None) * 100.0 if "tc_ccl" in d.columns else 0.0
+    d["d_m2"] = d["m2_privado"].pct_change(fill_method=None) * 100.0 if "m2_privado" in d.columns else np.nan
+    d["d_m2_real"] = d["d_m2"] - d["ipc_m"]
+    # Fallback limpio si el último M2 publicado tiene 1 mes de rezago
+    d["d_m2_real_fill"] = d["d_m2_real"].ffill()
+    if "brecha_ccl" in d.columns:
+        b_raw = d["brecha_ccl"].astype(float)
+        d["brecha_pct"] = b_raw * 100.0 if (b_raw.dropna().abs().median() < 2.0 if b_raw.notna().any() else True) else b_raw
+    else:
+        d["brecha_pct"] = 0.0
+    if "tasa_badlar" in d.columns:
+        d["tasa_m"] = ((1.0 + d["tasa_badlar"].clip(lower=0.0) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
+    else:
+        d["tasa_m"] = 0.0
+
+    feat_names = [
+        "ΔIPC (t-1)",
+        "Núcleo − IPC (t-1)",
+        "Regulados − IPC (t-1)",
+        "ΔTC Oficial (t)",
+        "ΔTC Oficial (t-1)",
+        "ΔTC Oficial (t-2)",
+        "ΔCCL (t)",
+        "ΔCCL (t-1)",
+        "Brecha CCL % (t)",
+        "ΔM2 Real (t-1)",
+        "Tasa Real BADLAR (t-1)",
+        "Estacionalidad sin",
+        "Estacionalidad cos",
+    ]
+
+    def _feat_vec(j: int) -> np.ndarray:
+        m = float(d.loc[j, "month"])
+        return np.array([
+            float(d.loc[j - 1, "ipc_m"] - d.loc[j - 2, "ipc_m"]),
+            float(d.loc[j - 1, "ipc_nucleo_m"] - d.loc[j - 1, "ipc_m"]) if "ipc_nucleo_m" in d.columns else 0.0,
+            float(d.loc[j - 1, "ipc_regulados_m"] - d.loc[j - 1, "ipc_m"]) if "ipc_regulados_m" in d.columns else 0.0,
+            float(d.loc[j, "d_tc_of"]),
+            float(d.loc[j - 1, "d_tc_of"]),
+            float(d.loc[j - 2, "d_tc_of"]),
+            float(d.loc[j, "d_tc_ccl"]),
+            float(d.loc[j - 1, "d_tc_ccl"]),
+            float(d.loc[j, "brecha_pct"]),
+            float(d.loc[j - 1, "d_m2_real_fill"]) if pd.notna(d.loc[j - 1, "d_m2_real_fill"]) else 0.0,
+            float(d.loc[j - 1, "tasa_m"] - d.loc[j - 1, "ipc_m"]),
+            float(np.sin(2.0 * np.pi * m / 12.0)),
+            float(np.cos(2.0 * np.pi * m / 12.0)),
+        ], dtype=float)
+
+    def _fit_ridge(X_tr: np.ndarray, y_tr: np.ndarray, x_te: np.ndarray):
+        n_m = len(y_tr)
+        w = decay ** np.arange(n_m - 1, -1, -1)
+        w = w / np.sum(w)
+        mu_x = np.sum(X_tr * w[:, None], axis=0)
+        sd_x = np.sqrt(np.sum(((X_tr - mu_x) ** 2) * w[:, None], axis=0))
+        sd_x = np.where(sd_x > 1e-6, sd_x, 1.0)
+        mu_y = float(np.sum(y_tr * w))
+        Xs = (X_tr - mu_x) / sd_x
+        xs = (x_te - mu_x) / sd_x
+        sw = np.sqrt(w)[:, None]
+        Xw = Xs * sw
+        yw = (y_tr - mu_y) * np.sqrt(w)
+        beta = np.linalg.solve(Xw.T @ Xw + np.eye(X_tr.shape[1]) * float(alpha), Xw.T @ yw)
+        contribs = xs * beta
+        return mu_y + float(np.sum(contribs)), contribs, mu_y
+
+    # Correr el backtest rolling actual para comparar sobre la misma ventana
+    bt_cur = run_rolling_monthly_backtest(
+        df_monthly_hist=df_monthly,
+        horizon_months=1,
+        n_eval_months=n_eval_months,
+        bridge_meta=bridge_meta,
+    )
+    df_ev_cur = bt_cur.get("df_eval", pd.DataFrame())
+    cur_map = (
+        dict(zip(df_ev_cur["fecha"].astype(str), df_ev_cur["ipc_m_pred"].astype(float)))
+        if (not df_ev_cur.empty and "ipc_m_pred" in df_ev_cur.columns)
+        else {}
+    )
+
+    real_idx = d.index[d["ipc_m"].notna()].tolist()
+    if not real_idx:
+        return {"valid": False, "df_eval": pd.DataFrame(), "df_metrics": pd.DataFrame(), "latest": {}}
+    last_real_i = real_idx[-1]
+    eval_indices = [i for i in real_idx[-int(n_eval_months) :] if i >= 6]
+    # Sumar el mes en curso / siguiente si tiene fila parcial (ej. 2026-12)
+    target_indices = list(eval_indices)
+    if last_real_i + 1 < len(d):
+        target_indices.append(last_real_i + 1)
+
+    rows = []
+    latest_contribs = pd.DataFrame()
+    latest_meta: Dict[str, Any] = {}
+
+    for idx_t in target_indices:
+        f_tgt = str(d.loc[idx_t, "fecha"])
+        X_all, y_all = [], []
+        for j in range(6, idx_t):
+            x_j = _feat_vec(j)
+            y_j = d.loc[j, "ipc_m"]
+            y_p = d.loc[j - 1, "ipc_m"]
+            if np.isfinite(y_j) and np.isfinite(y_p) and np.all(np.isfinite(x_j)):
+                X_all.append(x_j)
+                y_all.append(float(y_j - y_p))
+        if len(y_all) < min_train:
+            continue
+        x_t = _feat_vec(idx_t)
+        if not np.all(np.isfinite(x_t)):
+            continue
+        y_prev_t = float(d.loc[idx_t - 1, "ipc_m"]) if pd.notna(d.loc[idx_t - 1, "ipc_m"]) else np.nan
+        if not np.isfinite(y_prev_t):
+            continue
+        d_pred, contribs, mu_dy = _fit_ridge(np.array(X_all), np.array(y_all), x_t)
+        ridge_pred = float(np.clip(y_prev_t + d_pred, -5.0, 40.0))
+
+        cur_pred = cur_map.get(f_tgt, np.nan)
+        rem_val = float(d.loc[idx_t, "rem_ipc_exp"]) if ("rem_ipc_exp" in d.columns and pd.notna(d.loc[idx_t, "rem_ipc_exp"])) else np.nan
+        obs_val = float(d.loc[idx_t, "ipc_m"]) if pd.notna(d.loc[idx_t, "ipc_m"]) else np.nan
+
+        blend_own = (0.50 * cur_pred + 0.50 * ridge_pred) if np.isfinite(cur_pred) else ridge_pred
+        blend_rem = (0.65 * rem_val + 0.35 * ridge_pred) if np.isfinite(rem_val) else ridge_pred
+
+        rows.append({
+            "fecha": f_tgt,
+            "ipc_m_obs": obs_val,
+            "ipc_m_prev": y_prev_t,
+            "kalman_pred": cur_pred,
+            "ridge_pred": ridge_pred,
+            "blend_propio": blend_own,
+            "rem_ipc_exp": rem_val,
+            "blend_rem_ridge": blend_rem,
+        })
+        if idx_t == target_indices[-1]:
+            # Ajuste opcional por tarifa / regulado anunciado en el mes en curso
+            reg_adj_pp = 0.0
+            if announced_regulados_m is not None and pd.isna(obs_val):
+                reg_prev = float(d.loc[idx_t - 1, "ipc_regulados_m"]) if ("ipc_regulados_m" in d.columns and pd.notna(d.loc[idx_t - 1, "ipc_regulados_m"])) else y_prev_t
+                reg_adj_pp = 0.20 * (float(announced_regulados_m) - reg_prev)
+            latest_contribs = pd.DataFrame({
+                "Driver": feat_names,
+                "Valor_Mes": np.round(x_t, 2),
+                "Aporte_pp": np.round(contribs, 3),
+            }).sort_values("Aporte_pp", key=np.abs, ascending=False).reset_index(drop=True)
+            latest_meta = {
+                "fecha": f_tgt,
+                "is_nowcast": bool(pd.isna(obs_val)),
+                "ipc_prev": y_prev_t,
+                "intercept_dy": mu_dy,
+                "kalman_pred": cur_pred,
+                "ridge_pred": ridge_pred,
+                "ridge_pred_reg_adj": float(np.clip(ridge_pred + reg_adj_pp, -5.0, 40.0)),
+                "blend_propio": blend_own,
+                "blend_propio_reg_adj": float(np.clip(blend_own + reg_adj_pp, -5.0, 40.0)),
+                "rem_ipc_exp": rem_val,
+                "blend_rem_ridge": blend_rem,
+                "reg_adj_pp": reg_adj_pp,
+            }
+
+    df_res = pd.DataFrame(rows)
+    df_hist_ev = df_res.dropna(subset=["ipc_m_obs"]).copy()
+    metric_rows = []
+    for col, lbl in [
+        ("kalman_pred", "1) Motor Actual (Kalman+Seas+PT)"),
+        ("ridge_pred", "2) Ridge Nowcast (FX+CCL+M2+Tasa)"),
+        ("blend_propio", "3) Blend Propio 50/50 (sin REM)"),
+        ("rem_ipc_exp", "4) REM BCRA (Consenso Mercado)"),
+        ("blend_rem_ridge", "5) Blend Óptimo 65% REM + 35% Ridge"),
+    ]:
+        sub = df_hist_ev.dropna(subset=[col])
+        if sub.empty:
+            continue
+        err = sub[col] - sub["ipc_m_obs"]
+        hit = float(np.mean(np.sign(sub[col] - sub["ipc_m_prev"]) == np.sign(sub["ipc_m_obs"] - sub["ipc_m_prev"])) * 100.0)
+        metric_rows.append({
+            "Modelo": lbl,
+            "n": int(len(sub)),
+            "MAE_pp": round(float(np.mean(np.abs(err))), 3),
+            "RMSE_pp": round(float(np.sqrt(np.mean(err ** 2))), 3),
+            "Sesgo_pp": round(float(np.mean(err)), 3),
+            "Acierto_Dir_%": round(hit, 1),
+        })
+
+    return {
+        "valid": True,
+        "df_eval": df_res,
+        "df_metrics": pd.DataFrame(metric_rows),
+        "latest": latest_meta,
+        "latest_contribs": latest_contribs,
+    }

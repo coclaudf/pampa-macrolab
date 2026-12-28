@@ -1341,6 +1341,23 @@ def get_cached_rolling_monthly_bt(
 
 
 @st.cache_data(show_spinner=False)
+def get_cached_ridge_ipc_nowcast(
+    df_monthly_hist: pd.DataFrame,
+    n_eval_months: int,
+    announced_regulados_m: Optional[float],
+    bridge_meta: Dict[str, Any],
+) -> Dict[str, Any]:
+    from core.monthly_nowcast import run_ridge_ipc_nowcast
+
+    return run_ridge_ipc_nowcast(
+        df_monthly=df_monthly_hist,
+        n_eval_months=n_eval_months,
+        announced_regulados_m=announced_regulados_m,
+        bridge_meta=bridge_meta,
+    )
+
+
+@st.cache_data(show_spinner=False)
 def get_cached_pseudo_oos(
     model_codes: Tuple[str, ...],
     df_hist: pd.DataFrame,
@@ -2347,6 +2364,52 @@ with tabs[0]:
                     mime="text/csv",
                     key="dl_monthly_fc_csv",
                 )
+
+                # Nowcast IPC Mensual Mejorado (Ridge ARX + Drivers Macro + Tarifas Anunciadas)
+                with st.expander("🧠 Nowcast IPC Mensual Mejorado (Ridge ARX + FX/CCL/M2/Tasa + Tarifas Anunciadas)", expanded=True):
+                    st.caption(
+                        "Agrega señales en tiempo real (`ΔTC Oficial`, `ΔCCL`, `Brecha CCL`) + drivers rezagados "
+                        "(`M2 Real`, `Tasa Real BADLAR`, brechas Núcleo/Regulados vs Total) y estacionalidad. "
+                        "Evaluado en **ventana expansiva sin *look-ahead*** sobre los últimos 24 meses."
+                    )
+                    rc1, rc2 = st.columns([1.2, 2.8])
+                    with rc1:
+                        _use_reg_ann = st.checkbox("Cargar Regulados anunciados (% m/m)", value=False, key="p1_ridge_use_reg")
+                        _reg_ann_val = None
+                        if _use_reg_ann:
+                            _reg_ann_val = st.number_input(
+                                "Var. mensual Regulados anunciada (%):",
+                                min_value=-5.0,
+                                max_value=30.0,
+                                value=2.5,
+                                step=0.1,
+                                key="p1_ridge_reg_val",
+                            )
+                    _ridge_res = get_cached_ridge_ipc_nowcast(
+                        df_monthly_hist=df_monthly_hist,
+                        n_eval_months=24,
+                        announced_regulados_m=_reg_ann_val,
+                        bridge_meta=monthly_meta,
+                    )
+                    if _ridge_res.get("valid"):
+                        _lt = _ridge_res["latest"]
+                        _tgt_lbl = _lt.get("fecha", "")
+                        with rc2:
+                            rk1, rk2, rk3, rk4 = st.columns(4)
+                            _r_val = _lt.get("ridge_pred_reg_adj" if _use_reg_ann else "ridge_pred", np.nan)
+                            _b_own = _lt.get("blend_propio_reg_adj" if _use_reg_ann else "blend_propio", np.nan)
+                            _rem_v = _lt.get("rem_ipc_exp", np.nan)
+                            _b_opt = _lt.get("blend_rem_ridge", np.nan)
+                            rk1.metric(f"Ridge ({_tgt_lbl})", f"{_r_val:.2f}%" if np.isfinite(_r_val) else "—")
+                            rk2.metric("Blend 50/50 Propio", f"{_b_own:.2f}%" if np.isfinite(_b_own) else "—")
+                            rk3.metric("REM BCRA", f"{_rem_v:.2f}%" if np.isfinite(_rem_v) else "—")
+                            rk4.metric("65% REM + 35% Ridge", f"{_b_opt:.2f}%" if np.isfinite(_b_opt) else "—")
+                        ct_l, ct_r = st.columns([1.35, 1.0])
+                        with ct_l:
+                            st.dataframe(_ridge_res["df_metrics"], use_container_width=True, hide_index=True)
+                        with ct_r:
+                            st.caption(f"Principales drivers para **`{_tgt_lbl}`** (aporte en pp sobre `ΔIPC`):")
+                            st.dataframe(_ridge_res["latest_contribs"].head(7), use_container_width=True, hide_index=True)
 
             # ------------------------------------------------------------------
             # SUB-TAB 2: Laboratorio de Estimación a 1 Mes (Selector + Shocks)
