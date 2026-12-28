@@ -1357,7 +1357,12 @@ def get_cached_pseudo_oos(
     fx_band_policy: Optional[Dict[str, Any]] = None,
 ):
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
-    engine = BacktestEngine(df_hist, steady_state=steady_state)
+    df_hist_eff = (
+        build_m6_quarterly_dataset(df_hist, DATA_MONTHLY_PATH)
+        if ("TANK_BM_LAB" in model_codes and "cred_ars_real_var" not in df_hist.columns)
+        else df_hist
+    )
+    engine = BacktestEngine(df_hist_eff, steady_state=steady_state)
     return engine.run_pseudo_out_of_sample(
         models_list=models,
         memory_start=memory_start,
@@ -1390,7 +1395,12 @@ def get_cached_pseudo_oos_extended(
     fx_band_policy: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, Dict[str, pd.DataFrame]]:
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
-    engine = BacktestEngine(df_hist, steady_state=steady_state)
+    df_hist_eff = (
+        build_m6_quarterly_dataset(df_hist, DATA_MONTHLY_PATH)
+        if ("TANK_BM_LAB" in model_codes and "cred_ars_real_var" not in df_hist.columns)
+        else df_hist
+    )
+    engine = BacktestEngine(df_hist_eff, steady_state=steady_state)
     res = engine.run_pseudo_out_of_sample(
         models_list=models,
         memory_start=memory_start,
