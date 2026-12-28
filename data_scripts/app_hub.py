@@ -70,6 +70,10 @@ if "hub_summary" not in st.session_state:
     st.session_state["hub_summary"] = None
 if "hub_notes" not in st.session_state:
     st.session_state["hub_notes"] = []
+if "hub_last_run_log" not in st.session_state:
+    st.session_state["hub_last_run_log"] = []
+if "hub_last_run_title" not in st.session_state:
+    st.session_state["hub_last_run_title"] = None
 
 # ---------------------------------------------------------------------------
 # Sidebar
@@ -162,30 +166,47 @@ with tab_run:
         if not chosen_keys:
             st.warning("Seleccioná al menos un módulo.")
         else:
+            run_logs: list[str] = []
             with st.status(f"Ejecutando {len(chosen_keys)} módulo(s)...", expanded=True) as status:
                 ok_cnt = 0
                 for key in chosen_keys:
                     spec = next(m for m in runnable if m["key"] == key)
                     label = spec["label"]
                     req_env = spec.get("requires_env")
-                    status.write(f"--- **{label}** ---")
+                    hdr = f"=== {label} ==="
+                    status.write(f"**{hdr}**")
+                    run_logs.append(hdr)
                     if req_env and not env_keys.get(req_env):
-                        st.warning(
-                            f"Se omitió **{label}**: ingresá `{req_env}` en el panel izquierdo y volvé a ejecutar."
-                        )
-                        status.write(f"⏭️ Omitido: falta `{req_env}` en el panel izquierdo.")
+                        msg = f"⏭️ Omitido: falta `{req_env}` en el panel izquierdo."
+                        status.write(msg)
+                        run_logs.append(msg)
                         continue
                     extra_env = {req_env: env_keys[req_env]} if req_env else None
-                    rc = run_module_cli(key, log_cb=lambda line: status.write(f"`{line}`"), extra_env=extra_env)
+
+                    def _cb(line: str, _logs: list[str] = run_logs) -> None:
+                        _logs.append(line)
+                        status.write(f"`{line}`")
+
+                    rc = run_module_cli(key, log_cb=_cb, extra_env=extra_env)
                     if rc == 0:
                         ok_cnt += 1
                     else:
-                        status.write(f"⚠️ `{key}` terminó con código {rc}")
+                        err_msg = f"⚠️ `{key}` terminó con código {rc}"
+                        status.write(err_msg)
+                        run_logs.append(err_msg)
+                summary_title = f"Último barrido: {ok_cnt}/{len(chosen_keys)} OK."
+                st.session_state["hub_last_run_log"] = run_logs
+                st.session_state["hub_last_run_title"] = summary_title
                 status.update(
-                    label=f"Barrido finalizado: {ok_cnt}/{len(chosen_keys)} OK.",
+                    label=summary_title,
                     state="complete" if ok_cnt == len(chosen_keys) else "error",
                 )
             st.rerun()
+
+    if st.session_state.get("hub_last_run_log"):
+        has_err = any("⚠️" in l or "Error" in l or "Traceback" in l or "HTTP " in l for l in st.session_state["hub_last_run_log"])
+        with st.expander(f"📋 Log del último barrido — {st.session_state.get('hub_last_run_title') or ''}", expanded=has_err):
+            st.code("\n".join(st.session_state["hub_last_run_log"]), language="text")
 
     with st.expander("Comandos para abrir cada app individual (Streamlit)"):
         cmds = "\n".join(f"# {m['label']}\n{m['app_cmd']}" for m in MODULES_REGISTRY if m["key"] != "bcra_rem")
