@@ -36,16 +36,43 @@ def _norm(val: object) -> str:
 
 
 def _is_monthly_pct_var(row: pd.Series) -> bool:
-    """Detecta si una fila corresponde a variación porcentual mensual (y no índice ni interanual)."""
+    """Detecta estrictamente variación porcentual INTERMENSUAL (excluye i.a., acumulada, índice, incidencia, ponderadores)."""
     txt = _norm(
         " ".join(
             str(row.get(c, ""))
-            for c in ("tipo_de_indicador", "tipo_de_indicador_descripcion", "indicador", "unidad_de_medida")
+            for c in ("tipo_de_indicador", "tipo_de_indicador_descripcion", "indicador")
         )
     )
-    if any(bad in txt for bad in ("interanual", "acumulad", "indice", "i.a", "i a")):
+    if any(
+        bad in txt
+        for bad in (
+            "interanual",
+            "acumulad",
+            "indice",
+            "incidencia",
+            "ponderador",
+            "participacion",
+            "i.a",
+            "i a",
+            "v_ia",
+            "var_ia",
+            "var ia",
+        )
+    ):
         return False
-    return "mensual" in txt or "var_m" in txt or "v_m" in txt or "variacion mensual" in txt or "porcentaje" in txt or "%" in txt
+    return any(
+        good in txt
+        for good in (
+            "intermensual",
+            "variacion mensual",
+            "var_mensual",
+            "var mensual",
+            "mensual",
+            "var_m",
+            "v_m",
+            "m/m",
+        )
+    )
 
 
 def _match_target_col(row: pd.Series) -> Optional[str]:
@@ -88,11 +115,14 @@ def extract_ipc_5cols(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
     var_mask = df.apply(_is_monthly_pct_var, axis=1)
     if var_mask.any():
         df_v = df[var_mask].copy()
+        if {"tipo_de_indicador", "tipo_de_indicador_descripcion"}.issubset(df_v.columns):
+            kept_ti = df_v[["tipo_de_indicador", "tipo_de_indicador_descripcion"]].drop_duplicates().to_dict(orient="records")
+            notes.append(f"Indicador(es) mensual(es) seleccionado(s): {kept_ti}")
     else:
         uniq_ti = (
             df[["tipo_de_indicador", "tipo_de_indicador_descripcion"]]
             .drop_duplicates()
-            .head(10)
+            .head(15)
             .to_dict(orient="records")
             if {"tipo_de_indicador", "tipo_de_indicador_descripcion"}.issubset(df.columns)
             else []
@@ -109,6 +139,13 @@ def extract_ipc_5cols(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
 
     df_m["valor"] = pd.to_numeric(df_m["valor"], errors="coerce")
     df_m = df_m.dropna(subset=["fecha_ym", "valor"])
+
+    dup_cnt = int(df_m.duplicated(subset=["fecha_ym", "target_col"]).sum())
+    if dup_cnt > 0:
+        sample_dups = df_m[df_m.duplicated(subset=["fecha_ym", "target_col"], keep=False)][
+            [c for c in ("fecha_ym", "target_col", "tipo_de_indicador", "clasificador", "descripcion", "valor") if c in df_m.columns]
+        ].head(8).to_dict(orient="records")
+        notes.append(f"ALERTA: {dup_cnt} filas duplicadas por (fecha_ym, categoría). Muestra: {sample_dups}")
 
     # Pivotar a ancho
     piv = (
