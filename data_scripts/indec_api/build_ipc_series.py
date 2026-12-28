@@ -135,7 +135,7 @@ def main() -> None:
     parser.add_argument("--merge", action="store_true", help="Fusiona con el archivo local existente")
     args = parser.parse_args()
 
-    print(f"[INDEC IPC] Consultando ipc_nacional ({args.anio_desde}→{args.anio_hasta})...", flush=True)
+    print(f"[INDEC IPC] Consultando ipc_nacional ({args.anio_desde}->{args.anio_hasta})...", flush=True)
     filters = build_year_filters(args.anio_desde, args.anio_hasta)
     filters["region"] = "eq.Nacional"
     try:

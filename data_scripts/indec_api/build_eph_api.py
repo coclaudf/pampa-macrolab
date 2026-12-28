@@ -62,7 +62,7 @@ def extract_eph_quarterly(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]
     # Filtrar Total 31 aglomerados urbanos si la columna existe
     if "area_geografica_nom" in df.columns:
         mask_total = df["area_geografica_nom"].apply(
-            lambda x: any(k in _norm(x) for k in ("total", "31 aglomerados", "aglomerados urbanos"))
+            lambda x: any(k in _norm(x) for k in ("t_31_a", "t31a", "total", "31 aglomerados", "aglomerados urbanos"))
         )
         if mask_total.any():
             df = df[mask_total].copy()

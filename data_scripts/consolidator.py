@@ -648,6 +648,8 @@ def run_module_cli(
     if log_cb:
         log_cb(f"Ejecutando: {' '.join(cmd)}")
     child_env = os.environ.copy()
+    child_env["PYTHONUTF8"] = "1"
+    child_env["PYTHONIOENCODING"] = "utf-8"
     if extra_env:
         for k, v in extra_env.items():
             if v:
@@ -659,6 +661,8 @@ def run_module_cli(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
     )
     assert proc.stdout is not None
