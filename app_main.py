@@ -85,9 +85,15 @@ from data import (
 )
 import io
 from models import FIVE_SCHOOLS_LIST, MODEL_REGISTRY_V3
+from data.monthly_bridge import build_m6_quarterly_dataset, M6_EXTRA_OBS_COLUMNS, M6_OBS_LABELS
 
-# Modelos activos: TANK-2S Multisectorial (default) + TANK-3S (3 Sectores + 2 Phillips) + SOE-TANK (1 sector)
-ACTIVE_MODELS_LIST = [MODEL_REGISTRY_V3["TANK_MS"], MODEL_REGISTRY_V3["TANK_3S"], MODEL_REGISTRY_V3["TANK_AR"]]
+# Modelos activos: TANK-2S + TANK-3S + M6 TANK-BM-LAB + SOE-TANK
+ACTIVE_MODELS_LIST = [
+    MODEL_REGISTRY_V3["TANK_MS"],
+    MODEL_REGISTRY_V3["TANK_3S"],
+    MODEL_REGISTRY_V3["TANK_BM_LAB"],
+    MODEL_REGISTRY_V3["TANK_AR"],
+]
 from scripts.calibrate_models import calibrate_all_schools
 from scripts.export_audit_pack import generate_audit_excel, generate_audit_excel_bytes
 
@@ -1040,16 +1046,20 @@ with st.sidebar:
     _model_mode_options = [
         "🎯 TANK-2S Multisectorial (`TANK_MS` — Transable + No Transable)",
         "🏭 TANK-3S 3 Sectores (`TANK_3S` — Primario + Industria + Servicios)",
+        "🧬 M6: TANK-BM-LAB (`TANK_BM_LAB` — Bimonetario + Crédito + Laboral Dual)",
         "👤 SOE-TANK (`TANK_AR` — PIB Agregado 1 Sector)",
+        "⚖️ Comparar `TANK_BM_LAB` vs `TANK_3S`",
         "⚖️ Comparar `TANK_3S` vs `TANK_MS`",
         "⚖️ Comparar los 3 TANK (`TANK_3S` + `TANK_MS` + `TANK_AR`)",
     ]
     _mode_to_codes = {
         _model_mode_options[0]: ["TANK_MS"],
         _model_mode_options[1]: ["TANK_3S"],
-        _model_mode_options[2]: ["TANK_AR"],
-        _model_mode_options[3]: ["TANK_3S", "TANK_MS"],
-        _model_mode_options[4]: ["TANK_3S", "TANK_MS", "TANK_AR"],
+        _model_mode_options[2]: ["TANK_BM_LAB"],
+        _model_mode_options[3]: ["TANK_AR"],
+        _model_mode_options[4]: ["TANK_BM_LAB", "TANK_3S"],
+        _model_mode_options[5]: ["TANK_3S", "TANK_MS"],
+        _model_mode_options[6]: ["TANK_3S", "TANK_MS", "TANK_AR"],
     }
     if st.session_state.pop("_reset_sidebar_model_mode", False):
         st.session_state["sidebar_model_mode"] = _model_mode_options[0]
@@ -1059,13 +1069,17 @@ with st.sidebar:
     ):
         _cur_sel_list = st.session_state.get("selected_schools", ["TANK_MS"])
         if len(_cur_sel_list) >= 3 or set(_cur_sel_list) == {"TANK_MS", "TANK_AR"}:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[6]
+        elif set(_cur_sel_list) == {"TANK_BM_LAB", "TANK_3S"}:
             st.session_state["sidebar_model_mode"] = _model_mode_options[4]
         elif set(_cur_sel_list) == {"TANK_3S", "TANK_MS"}:
-            st.session_state["sidebar_model_mode"] = _model_mode_options[3]
+            st.session_state["sidebar_model_mode"] = _model_mode_options[5]
+        elif _cur_sel_list == ["TANK_BM_LAB"]:
+            st.session_state["sidebar_model_mode"] = _model_mode_options[2]
         elif _cur_sel_list == ["TANK_3S"]:
             st.session_state["sidebar_model_mode"] = _model_mode_options[1]
         elif _cur_sel_list == ["TANK_AR"]:
-            st.session_state["sidebar_model_mode"] = _model_mode_options[2]
+            st.session_state["sidebar_model_mode"] = _model_mode_options[3]
         else:
             st.session_state["sidebar_model_mode"] = _model_mode_options[0]
 
@@ -1074,8 +1088,8 @@ with st.sidebar:
         options=_model_mode_options,
         key="sidebar_model_mode",
         help=(
-            "Elegí operar con TANK-2S Multisectorial solo (default), probar el nuevo TANK-3S (con Industria separada y 2 Curvas de Phillips), "
-            "volver a SOE-TANK solo, o comparar los modelos en paralelo."
+            "Elegí operar con TANK-2S, TANK-3S, el nuevo M6 TANK-BM-LAB (Bimonetario + Crédito + Laboral Dual), "
+            "SOE-TANK o comparar modelos en paralelo."
         ),
     )
     selected_codes = _mode_to_codes[chosen_model_mode]
@@ -1086,9 +1100,11 @@ with st.sidebar:
     if selected_codes == ["TANK_MS"]:
         st.info("🎯 **TANK-2S Multisectorial (`TANK_MS`)**\n\nEvolución de `TANK_AR` con VAB Transable (22%) + No Transable HtM (78%). Calibración y pruebas individuales activas.")
     elif selected_codes == ["TANK_3S"]:
-        st.info("🏭 **TANK-3S 3 Sectores (`TANK_3S`, N=20, M=19, K=14)**\n\nSepara **Servicios Puros (63%)**, **Industria Manufacturera (15%)** y **Primario Exportador (22%)**, con **5 observables de IPC** (Total, Núcleo, Regulados, Bienes, Servicios) y **cierre Stock-Flujo** de Deuda/PIB y RIN.")
+        st.info("🏭 **TANK-3S 3 Sectores (`TANK_3S`, N=21, M=20, K=14)**\n\nSepara **Servicios Puros (63%)**, **Industria Manufacturera (15%)** y **Primario Exportador (22%)**, con **5 observables de IPC** (Total, Núcleo, Regulados, Bienes, Servicios) y **cierre Stock-Flujo** de Deuda/PIB y RIN.")
+    elif selected_codes == ["TANK_BM_LAB"]:
+        st.info("🧬 **M6: TANK-BM-LAB (`TANK_BM_LAB`, N=29, M=27, K=21)**\n\nEscalamiento sobre 3 sectores con **Bloque Bimonetario** (M2 real, Crédito ARS/USD, Depósitos USD) y **Mercado Laboral Dual** (Empleo SIPA, Monotributo, Desempleo EPH y salario informal latente). No modifica `TANK_3S`.")
     elif selected_codes == ["TANK_AR"]:
-        st.info("👤 **SOE-TANK (`TANK_AR`)**\n\nModelo de PIB agregado (1 sector) seleccionado. Alterná a `TANK_MS`, `TANK_3S` o compará en paralelo arriba.")
+        st.info("👤 **SOE-TANK (`TANK_AR`)**\n\nModelo de PIB agregado (1 sector) seleccionado. Alterná a `TANK_MS`, `TANK_3S`, `TANK_BM_LAB` o compará en paralelo arriba.")
     else:
         _comp_lbl = " vs ".join(f"`{c}`" for c in selected_codes)
         st.info(f"⚖️ **Modo Comparativo ({_comp_lbl})**\n\nLos modelos corren en paralelo en Proyecciones, IRFs, Sandbox, Backtesting, OOS Lab y Torneo BMA.")
@@ -1153,25 +1169,26 @@ with st.sidebar:
             "y se filtra en Kalman en todas las pestañas."
         ),
     )
-    for _tc in ("TANK_AR", "TANK_MS", "TANK_3S"):
+    for _tc in ("TANK_AR", "TANK_MS", "TANK_3S", "TANK_BM_LAB"):
         if _tc in st.session_state.get("school_params", {}):
             st.session_state["school_params"][_tc]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
     if "params" in st.session_state:
         st.session_state["params"]["endog_trend_active"] = 1.0 if endog_trend_on else 0.0
 
     fae_open_on = st.checkbox(
-        "Régimen Sin Cepo / FAE SPNF (`TANK_3S`)",
+        "Régimen Sin Cepo / FAE SPNF (`TANK_3S` / `M6`)",
         value=bool(st.session_state.get("global_fae_open_regime", False)),
         key="global_fae_open_regime",
         help=(
             "Desactivado (default): régimen con cepo (2020–2025Q1), preserva calibración histórica. "
-            "Activado: incorpora en Ec. 5 de TANK_3S el atesoramiento / salidas de capitales SPNF "
+            "Activado: incorpora en Ec. 5 de TANK_3S y M6 el atesoramiento / salidas de capitales SPNF "
             "(calibrado con BCRA bal040 en 2016–2019 y 2025–2026) sensible a EMBI, atraso del TCR y tasa real. "
             "Recomendado para escenarios 2025Q2–2027."
         ),
     )
-    if "TANK_3S" in st.session_state.get("school_params", {}):
-        st.session_state["school_params"]["TANK_3S"]["fae_open_regime"] = 1.0 if fae_open_on else 0.0
+    for _fc in ("TANK_3S", "TANK_BM_LAB"):
+        if _fc in st.session_state.get("school_params", {}):
+            st.session_state["school_params"][_fc]["fae_open_regime"] = 1.0 if fae_open_on else 0.0
     if "params" in st.session_state:
         st.session_state["params"]["fae_open_regime"] = 1.0 if fae_open_on else 0.0
 
@@ -1271,9 +1288,12 @@ def get_cached_comparative_forecasts(
 ) -> Dict[str, Any]:
     models = [MODEL_REGISTRY_V3[c] for c in model_codes]
     scenario_obj = SCENARIOS_2026Q4_2028Q4[scenario_key]
+    df_hist_eff = df_hist
+    if "TANK_BM_LAB" in model_codes and "cred_ars_real_var" not in df_hist.columns:
+        df_hist_eff = build_m6_quarterly_dataset(df_hist, DATA_MONTHLY_PATH)
     return run_comparative_forecasts(
         models=models,
-        df_hist=df_hist,
+        df_hist=df_hist_eff,
         base_params=base_params,
         steady_state=steady_state,
         scenario=scenario_obj,
@@ -2003,6 +2023,83 @@ with tabs[0]:
             file_name=f"proyecciones_pampa_v3_{st.session_state['active_scenario']}_{fut_quarters[0]}_{end_q_horizon}.csv",
             mime="text/csv",
         )
+
+    # --------------------------------------------------------------------------
+    # PANEL EXTENDIDO M6 (TANK_BM_LAB): BIMONETARISMO, CRÉDITO Y LABORAL DUAL
+    # --------------------------------------------------------------------------
+    if "TANK_BM_LAB" in comp_forecast.get("schools", {}):
+        _m6_bundle = comp_forecast["schools"]["TANK_BM_LAB"]
+        _m6_nat = _m6_bundle["forecast"].get("df_mean_nat", pd.DataFrame())
+        _m6_st = _m6_bundle["forecast"].get("df_states", pd.DataFrame())
+        if not _m6_nat.empty and "tasa_desempleo" in _m6_nat.columns:
+            st.markdown("---")
+            with st.expander("🧬 Panel M6 (`TANK_BM_LAB`): Bimonetarismo, Crédito y Mercado de Trabajo Dual", expanded=True):
+                st.caption(
+                    "Proyecciones nativas del bloque extendido **M6 (`TANK_BM_LAB`)**: demanda real de pesos (`M2`), "
+                    "crédito privado en ARS y USD, depósitos en USD, empleo asalariado SIPA, monotributo SIPA, "
+                    "desempleo EPH y **salario real informal latente (`w_inf`)**."
+                )
+                _df_m6_hist_view = build_m6_quarterly_dataset(df_hist_view, DATA_MONTHLY_PATH)
+                _last_q_fc = str(_m6_nat.index[min(4, len(_m6_nat) - 1)])
+                k_m6_1, k_m6_2, k_m6_3, k_m6_4, k_m6_5 = st.columns(5)
+                k_m6_1.metric(f"M2 Real ({_last_q_fc})", f"{float(_m6_nat.loc[_last_q_fc, 'm2_real_var']):+.1f}% i.a.")
+                k_m6_2.metric(f"Crédito ARS Real ({_last_q_fc})", f"{float(_m6_nat.loc[_last_q_fc, 'cred_ars_real_var']):+.1f}% i.a.")
+                k_m6_3.metric(f"Depósitos USD ({_last_q_fc})", f"{float(_m6_nat.loc[_last_q_fc, 'dep_usd_var']):+.1f}% i.a.")
+                k_m6_4.metric(f"Empleo SIPA ({_last_q_fc})", f"{float(_m6_nat.loc[_last_q_fc, 'emp_priv_var']):+.2f}% i.a.")
+                k_m6_5.metric(f"Desempleo EPH ({_last_q_fc})", f"{float(_m6_nat.loc[_last_q_fc, 'tasa_desempleo']):.2f}%")
+
+                cm6_l, cm6_r = st.columns(2)
+                _h_tail = _df_m6_hist_view.tail(12)
+                _hx = _h_tail["trimestre"].astype(str).tolist()
+                _fx = [str(q) for q in _m6_nat.index]
+
+                with cm6_l:
+                    fig_m6_bm = go.Figure()
+                    for _col, _lbl, _clr in [
+                        ("m2_real_var", "M2 Real (% i.a.)", "#0d9488"),
+                        ("cred_ars_real_var", "Crédito ARS Real (% i.a.)", "#2563eb"),
+                        ("dep_usd_var", "Depósitos USD (% i.a.)", "#f59e0b"),
+                        ("cred_usd_var", "Crédito USD (% i.a.)", "#7c3aed"),
+                    ]:
+                        if _col in _h_tail.columns:
+                            fig_m6_bm.add_trace(go.Scatter(x=_hx, y=_h_tail[_col], mode="lines", name=f"{_lbl} (Hist)", line=dict(color=_clr, width=1.8, dash="dot"), showlegend=False))
+                        if _col in _m6_nat.columns:
+                            _conn_x = [_hx[-1]] + _fx if _hx else _fx
+                            _conn_y = ([float(_h_tail[_col].iloc[-1])] if _hx and _col in _h_tail.columns else []) + _m6_nat[_col].tolist()
+                            fig_m6_bm.add_trace(go.Scatter(x=_conn_x, y=_conn_y, mode="lines+markers", name=_lbl, line=dict(color=_clr, width=2.4)))
+                    fig_m6_bm.update_layout(height=320, title="Bloque Bimonetario y Crédito (% i.a.)", template="plotly_white", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0), margin=dict(l=20, r=20, t=55, b=20))
+                    st.plotly_chart(fig_m6_bm, use_container_width=True, key="p1_m6_bm_chart")
+
+                with cm6_r:
+                    fig_m6_lab = go.Figure()
+                    for _col, _lbl, _clr in [
+                        ("emp_priv_var", "Empleo SIPA (% i.a.)", "#059669"),
+                        ("emp_mono_var", "Monotributo SIPA (% i.a.)", "#0284c7"),
+                        ("tasa_desempleo", "Desempleo EPH (%)", "#dc2626"),
+                    ]:
+                        if _col in _h_tail.columns:
+                            fig_m6_lab.add_trace(go.Scatter(x=_hx, y=_h_tail[_col], mode="lines", name=f"{_lbl} (Hist)", line=dict(color=_clr, width=1.8, dash="dot"), showlegend=False))
+                        if _col in _m6_nat.columns:
+                            _conn_x = [_hx[-1]] + _fx if _hx else _fx
+                            _conn_y = ([float(_h_tail[_col].iloc[-1])] if _hx and _col in _h_tail.columns else []) + _m6_nat[_col].tolist()
+                            fig_m6_lab.add_trace(go.Scatter(x=_conn_x, y=_conn_y, mode="lines+markers", name=_lbl, line=dict(color=_clr, width=2.4)))
+                    if "w_inf" in _m6_st.columns:
+                        fig_m6_lab.add_trace(go.Scatter(x=_fx, y=_m6_st["w_inf"], mode="lines+markers", name="Salario Informal Latente (brecha %)", line=dict(color="#9333ea", width=2.0, dash="dash")))
+                    fig_m6_lab.update_layout(height=320, title="Mercado de Trabajo Dual (SIPA + EPH + w_inf Latente)", template="plotly_white", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0), margin=dict(l=20, r=20, t=55, b=20))
+                    st.plotly_chart(fig_m6_lab, use_container_width=True, key="p1_m6_lab_chart")
+
+                _m6_tbl = _m6_nat[["m2_real_var"] + M6_EXTRA_OBS_COLUMNS].copy()
+                if "w_inf" in _m6_st.columns:
+                    _m6_tbl["w_inf_latente_brecha"] = _m6_st["w_inf"]
+                _m6_tbl.index.name = "Trimestre"
+                st.dataframe(_m6_tbl.round(2), use_container_width=True)
+                st.download_button(
+                    "📥 Descargar Proyecciones Bloque M6 (CSV)",
+                    data=_m6_tbl.round(3).to_csv().encode("utf-8"),
+                    file_name="proyecciones_m6_tank_bm_lab.csv",
+                    mime="text/csv",
+                    key="dl_m6_panel_csv",
+                )
 
     # --------------------------------------------------------------------------
     # VISTA MENSUAL DE COYUNTURA, DESAGREGACIÓN DE PRONÓSTICOS Y CONTROL REM

@@ -112,6 +112,25 @@ PARAMETER_CATALOG: List[ParamSpec] = [
     ParamSpec("sig_m", "Volatilidad Shock Liquidez Pesos", "6. Volatilidades de Shocks (Sigma)", 1.25, 0.10, 5.00, 0.10, "InvGamma", 1.25, 0.45, False, "SD trimestral (%) de demanda de dinero."),
     ParamSpec("sig_reg", "Volatilidad Shock Tarifas Reguladas", "6. Volatilidades de Shocks (Sigma)", 2.20, 0.10, 8.00, 0.10, "InvGamma", 2.20, 0.75, False, "SD trimestral (%) de cuadros tarifarios."),
     ParamSpec("sig_d", "Volatilidad Shock Valuación Deuda/PIB", "6. Volatilidades de Shocks (Sigma)", 3.50, 0.20, 12.00, 0.10, "InvGamma", 3.50, 1.00, False, "SD trimestral (pp PIB) de shock de valuación/deuda pública (TANK-3S)."),
+
+    # Bloque 7: Bimonetarismo, Crédito y Mercado de Trabajo Dual (M6: TANK_BM_LAB)
+    ParamSpec("rho_m", "Persistencia Demanda Real de Pesos (M2)", "7. Bimonetarismo y Laboral Dual (M6)", 0.58, 0.20, 0.85, 0.02, "Beta", 0.58, 0.08, False, "Inercia trimestral de la variación real de M2 privado."),
+    ParamSpec("eta_q_m", "Alivio Cambiario por Remonetización (M2→TCR)", "7. Bimonetarismo y Laboral Dual (M6)", 0.05, 0.00, 0.25, 0.01, "Gamma", 0.05, 0.03, False, "Compresión del TCR real ante mayor demanda de pesos (menor velocidad)."),
+    ParamSpec("kappa_m_pi", "Desinflación por Remonetización (M2→IPC)", "7. Bimonetarismo y Laboral Dual (M6)", 0.04, 0.00, 0.18, 0.01, "Gamma", 0.04, 0.02, False, "Moderación inflacionaria directa por caída en velocidad de circulación."),
+    ParamSpec("eta_cred_y", "Acelerador Financiero Crédito → Actividad", "7. Bimonetarismo y Laboral Dual (M6)", 0.004, 0.00, 0.05, 0.001, "Gamma", 0.004, 0.002, False, "Impulso del crédito privado real en pesos sobre servicios e industria (calibrado a baja profundidad crediticia ~10% PIB)."),
+    ParamSpec("eta_cred_r", "Sensibilidad Crédito ARS a Tasa Real", "7. Bimonetarismo y Laboral Dual (M6)", 0.45, 0.05, 1.50, 0.05, "Gamma", 0.45, 0.15, False, "Contracción del crédito bancario en pesos ante suba de tasa real."),
+    ParamSpec("eta_dep_embi", "Sensibilidad Depósitos USD al EMBI", "7. Bimonetarismo y Laboral Dual (M6)", 1.60, 0.20, 5.00, 0.10, "Gamma", 1.60, 0.45, False, "Salida de depósitos privados en USD ante +100 pb de riesgo país."),
+    ParamSpec("rho_n", "Persistencia Empleo Formal SIPA (rho_n)", "7. Bimonetarismo y Laboral Dual (M6)", 0.60, 0.25, 0.85, 0.02, "Beta", 0.60, 0.08, False, "Rigidez contractual trimestral del empleo asalariado privado registrado."),
+    ParamSpec("eta_n_y", "Elasticidad Empleo SIPA a Actividad Urbana", "7. Bimonetarismo y Laboral Dual (M6)", 0.24, 0.05, 0.65, 0.02, "Gamma", 0.24, 0.07, False, "Respuesta del empleo asalariado privado al ciclo de servicios e industria."),
+    ParamSpec("eta_mono_n", "Desplazamiento Formal → Monotributo", "7. Bimonetarismo y Laboral Dual (M6)", 0.32, 0.00, 0.85, 0.02, "Gamma", 0.32, 0.10, False, "Absorción contracíclica hacia cuentapropismo cuando cae el empleo formal."),
+    ParamSpec("eta_u_n", "Coeficiente de Okun Dual (Empleo → Desempleo)", "7. Bimonetarismo y Laboral Dual (M6)", 0.22, 0.05, 0.60, 0.02, "Gamma", 0.22, 0.06, False, "Caída de la tasa de desempleo EPH por +1 pp de empleo formal."),
+    ParamSpec("kappa_u_pi", "Holgura Laboral en Phillips Servicios (u→pi_nt)", "7. Bimonetarismo y Laboral Dual (M6)", 0.09, 0.00, 0.35, 0.01, "Gamma", 0.09, 0.04, False, "Enfriamiento de inflación de servicios ante suba del desempleo EPH."),
+    ParamSpec("sig_cred_ars", "Volatilidad Shock Crédito ARS", "7. Bimonetarismo y Laboral Dual (M6)", 16.00, 1.00, 40.0, 0.50, "InvGamma", 16.00, 4.00, False, "SD trimestral (% i.a.) del shock de crédito privado real en pesos."),
+    ParamSpec("sig_dep_usd", "Volatilidad Shock Depósitos USD", "7. Bimonetarismo y Laboral Dual (M6)", 14.00, 1.00, 40.0, 0.50, "InvGamma", 14.00, 4.00, False, "SD trimestral (% i.a.) del shock de cartera en depósitos en dólares."),
+    ParamSpec("sig_cred_usd", "Volatilidad Shock Crédito USD", "7. Bimonetarismo y Laboral Dual (M6)", 18.00, 1.00, 45.0, 0.50, "InvGamma", 18.00, 5.00, False, "SD trimestral (% i.a.) del shock de préstamos privados en dólares."),
+    ParamSpec("sig_n", "Volatilidad Shock Empleo SIPA", "7. Bimonetarismo y Laboral Dual (M6)", 1.10, 0.10, 4.00, 0.10, "InvGamma", 1.10, 0.35, False, "SD trimestral (% i.a.) del shock de demanda de empleo formal."),
+    ParamSpec("sig_mono", "Volatilidad Shock Monotributo SIPA", "7. Bimonetarismo y Laboral Dual (M6)", 2.20, 0.20, 8.00, 0.20, "InvGamma", 2.20, 0.70, False, "SD trimestral (% i.a.) del shock de empleo independiente."),
+    ParamSpec("sig_u", "Volatilidad Shock Desempleo EPH", "7. Bimonetarismo y Laboral Dual (M6)", 0.75, 0.10, 3.00, 0.05, "InvGamma", 0.75, 0.25, False, "SD trimestral (pp) del shock de participación/desempleo EPH."),
 ]
 
 PARAM_SPEC_MAP: Dict[str, ParamSpec] = {p.code: p for p in PARAMETER_CATALOG}
@@ -137,6 +156,13 @@ STEADY_STATE_DEFAULTS: Dict[str, float] = {
     "reservas_var_eq": 1.2,
     "rin_stock_eq": 8.0,
     "deuda_pib_eq": 70.0,
+    "m2_real_eq": 4.0,
+    "cred_ars_real_eq": 6.0,
+    "cred_usd_eq": 5.0,
+    "dep_usd_eq": 4.0,
+    "emp_priv_eq": 1.2,
+    "emp_mono_eq": 2.5,
+    "nairu_eq": 7.5,
 }
 
 REGIME_PRESETS: Dict[str, Dict[str, float]] = {

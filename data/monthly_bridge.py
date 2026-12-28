@@ -959,3 +959,118 @@ def fill_trailing_nans_with_kalman(
             df_clean[col] = df_clean[col].ffill().bfill()
 
     return df_clean, is_est
+
+
+# ==============================================================================
+# PUENTE TRIMESTRAL EXTENDIDO PARA M6 (TANK_BM_LAB: BIMONETARIO + LABORAL DUAL)
+# No altera MASTER_COLUMNS ni dataset_maestro_ar.csv de TANK_3S.
+# ==============================================================================
+
+M6_EXTRA_OBS_COLUMNS: List[str] = [
+    "cred_ars_real_var",
+    "cred_usd_var",
+    "dep_usd_var",
+    "emp_priv_var",
+    "emp_mono_var",
+    "tasa_desempleo",
+]
+
+M6_OBS_LABELS: Dict[str, str] = {
+    "cred_ars_real_var": "Crédito Privado Real en Pesos (% i.a.)",
+    "cred_usd_var": "Crédito Privado en Dólares (% i.a.)",
+    "dep_usd_var": "Depósitos Privados en Dólares (% i.a.)",
+    "emp_priv_var": "Empleo Asalariado Privado Registrado SIPA (% i.a.)",
+    "emp_mono_var": "Empleo Independiente Monotributo SIPA (% i.a.)",
+    "tasa_desempleo": "Tasa de Desocupación Abierta EPH (%)",
+}
+
+M6_OBS_UNITS: Dict[str, str] = {
+    "cred_ars_real_var": "% a/a",
+    "cred_usd_var": "% a/a",
+    "dep_usd_var": "% a/a",
+    "emp_priv_var": "% a/a",
+    "emp_mono_var": "% a/a",
+    "tasa_desempleo": "%",
+}
+
+
+def build_m6_quarterly_dataset(
+    df_base_q: pd.DataFrame,
+    monthly_csv_path: str = os.path.join("data", "Base_de_datos.csv"),
+    df_monthly: Optional[pd.DataFrame] = None,
+) -> pd.DataFrame:
+    """
+    Enriquece un DataFrame trimestral estándar (`df_base_q` con columna `trimestre`)
+    con las 6 columnas observables adicionales de M6 (`TANK_BM_LAB`) calculadas desde
+    `data/Base_de_datos.csv`, preservando intactas las 21 columnas estándar de `TANK_3S`.
+    """
+    out = df_base_q.copy()
+    if df_monthly is None:
+        if not os.path.exists(monthly_csv_path):
+            for c in M6_EXTRA_OBS_COLUMNS:
+                if c not in out.columns:
+                    out[c] = np.nan
+            return out
+        df_m, _ = load_monthly_dataset(monthly_csv_path)
+    else:
+        df_m = df_monthly.copy()
+
+    if "trimestre" not in df_m.columns:
+        df_m["_dt"] = pd.to_datetime(df_m["fecha"], format="%Y-%m", errors="coerce")
+        df_m["trimestre"] = df_m["_dt"].dt.to_period("Q").astype(str)
+
+    if "ipc_nivel" not in df_m.columns and "ipc_m" in df_m.columns:
+        df_m["ipc_nivel"] = 100.0 * (1.0 + df_m["ipc_m"].fillna(0.0) / 100.0).cumprod()
+
+    g = df_m.groupby("trimestre", sort=True)
+    extra = pd.DataFrame(index=sorted(df_m["trimestre"].unique().tolist()))
+
+    # 1) Crédito privado real en ARS (% i.a.)
+    if "credito_privado_ars" in df_m.columns and "ipc_nivel" in df_m.columns:
+        cred_real_m = df_m["credito_privado_ars"] / df_m["ipc_nivel"].replace(0.0, np.nan)
+        cred_real_q = cred_real_m.groupby(df_m["trimestre"], sort=True).mean()
+        extra["cred_ars_real_var"] = (cred_real_q.pct_change(4, fill_method=None) * 100.0).clip(-85.0, 250.0)
+    else:
+        extra["cred_ars_real_var"] = np.nan
+
+    # 2) Crédito privado en USD (% i.a.)
+    if "credito_privado_usd" in df_m.columns:
+        cred_usd_q = g["credito_privado_usd"].mean()
+        extra["cred_usd_var"] = (cred_usd_q.pct_change(4, fill_method=None) * 100.0).clip(-85.0, 250.0)
+    else:
+        extra["cred_usd_var"] = np.nan
+
+    # 3) Depósitos privados en USD (% i.a.)
+    if "depositos_privados_usd" in df_m.columns:
+        dep_usd_q = g["depositos_privados_usd"].mean()
+        extra["dep_usd_var"] = (dep_usd_q.pct_change(4, fill_method=None) * 100.0).clip(-85.0, 250.0)
+    else:
+        extra["dep_usd_var"] = np.nan
+
+    # 4) Empleo asalariado privado SIPA (% i.a.)
+    if "empleo_asalariado_privado" in df_m.columns:
+        emp_p_q = g["empleo_asalariado_privado"].mean()
+        extra["emp_priv_var"] = (emp_p_q.pct_change(4, fill_method=None) * 100.0).clip(-25.0, 25.0)
+    else:
+        extra["emp_priv_var"] = np.nan
+
+    # 5) Empleo monotributo SIPA (% i.a.)
+    if "empleo_monotributo" in df_m.columns:
+        emp_m_q = g["empleo_monotributo"].mean()
+        extra["emp_mono_var"] = (emp_m_q.pct_change(4, fill_method=None) * 100.0).clip(-30.0, 45.0)
+    else:
+        extra["emp_mono_var"] = np.nan
+
+    # 6) Tasa de desocupación EPH (%, en niveles, preserva NaN en 2015Q3-2016Q1)
+    if "tasa_desempleo" in df_m.columns:
+        extra["tasa_desempleo"] = g["tasa_desempleo"].last()
+    else:
+        extra["tasa_desempleo"] = np.nan
+
+    extra = extra.round(2)
+    q_keys = out["trimestre"].astype(str)
+    for c in M6_EXTRA_OBS_COLUMNS:
+        out[c] = q_keys.map(extra[c]).to_numpy(dtype=float)
+
+    return out
+

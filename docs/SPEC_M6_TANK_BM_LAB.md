@@ -105,16 +105,21 @@ Antes de promover `M6` como modelo principal alternativo en la app, deberá pasa
 - [x] **Fase 1 — Recolección de datos (`data_scripts/`):** *(Completada en commit `2bb7977`)*
   - Módulos operativos: `data_scripts/bcra_credito_depositos/`, `data_scripts/sipa_empleo/`, `data_scripts/indec_eph_desempleo/` integrados en `data_scripts/consolidator.py` y `data/Base_de_datos.csv` (`276` filas, `34` columnas, `2004-01` → `2026-12`).
   - Blindaje aplicado en `data/monthly_bridge.py`: los trimestres completos se cuentan por `ipc_m` observado (no por filas `fecha`), evitando que meses parciales en curso con solo promedios BCRA (ej. `2026-12`) cierren prematuramente un trimestre (`34/34` tests `TANK_3S` OK).
-- [ ] **Fase 2 — Diagnóstico y transformaciones (`macro_auditor/` + `data/monthly_bridge.py`):** *(Auditoría ADF/KPSS completada; falta función puente trimestral `M6`)*
+- [x] **Fase 2 — Diagnóstico y transformaciones (`macro_auditor/` + `data/monthly_bridge.py`):**
   - **Resultados de auditoría inicial (`2004-01` → `2026-12`):**
-    - `log(m2_real)` (`n=274`), `log(cred_ars_real)` (`n=276`), `log(cred_usd)` (`n=276`), `log(dep_usd)` (`n=276`), `log(emp_priv)` (`n=213`, `2009-01`→`2026-09`) y `log(emp_mono)` (`n=177`, `2012-01`→`2026-09`) son **I(1)** en niveles y **estrictamente I(0) en primeras diferencias** (`ADF p <= 0.004`, `KPSS p = 0.100`). Entrarán en `M6` como tasas de variación real / brechas estacionarias.
-    - `tasa_desempleo` (`n=89`, `2004-03`→`2026-09`, `NaN` en intermedios) es **estacionaria I(0) en niveles** (`ADF p = 0.016`, `KPSS p = 0.081`). Entrará como desvío respecto a la NAIRU / media de estado estacionario.
-  - Pendiente: definir la función puente trimestral para `M6` (sin alterar `dataset_maestro_ar.csv` de `TANK_3S`).
-- [ ] **Fase 3 — Implementación del modelo (`models/m6_tank_bm_lab.py`):**
-  - Programar el sistema estructural linealizado (`TANK_BM_LAB`), solver Blanchard-Kahn, mapeo de observables (`Z`, `H`, `Q`) y calibración inicial / estimación bayesiana.
-  - Registrar en `core/catalog.py` sin tocar `TANK_3S` ni ningún modelo previo.
-- [ ] **Fase 4 — Backtest y calibración disciplinada:**
-  - Ejecutar suite de tests (`tests/test_m6_tank_bm_lab.py`) y backtest *rolling* comparativo contra `TANK_3S` y REM.
-  - Podar o simplificar cualquier canal que agregue ruido fuera de muestra.
-- [ ] **Fase 5 — Integración en UI (`app_main.py`):**
-  - Habilitar `M6 (TANK_BM_LAB)` en el selector de modelos de `app_main.py` con tarjetas y gráficos adicionales para Demanda de Pesos (`M2/PBI`), Crédito Privado, Depósitos USD, Empleo SIPA y Desempleo.
+    - `log(m2_real)` (`n=274`), `log(cred_ars_real)` (`n=276`), `log(cred_usd)` (`n=276`), `log(dep_usd)` (`n=276`), `log(emp_priv)` (`n=213`, `2009-01`→`2026-09`) y `log(emp_mono)` (`n=177`, `2012-01`→`2026-09`) son **I(1)** en niveles y **estrictamente I(0) en primeras diferencias** (`ADF p <= 0.004`, `KPSS p = 0.100`).
+    - `tasa_desempleo` (`n=89`, `2004-03`→`2026-09`, `NaN` en intermedios) es **estacionaria I(0) en niveles** (`ADF p = 0.016`, `KPSS p = 0.081`).
+  - Puente trimestral implementado en `data/monthly_bridge.py` (`build_m6_quarterly_dataset` + `M6_EXTRA_OBS_COLUMNS`), sin alterar `dataset_maestro_ar.csv` ni `TANK_3S`.
+- [x] **Fase 3 — Implementación del modelo (`models/m6_tank_bm_lab.py`):**
+  - `TANKBimonetaryLaborModel` (`TANK_BM_LAB`, `N=29`, `M=27`, `K=21`) registrado en `models/__init__.py` y parámetros en `core/catalog.py` (Bloque 7).
+  - Estabilidad verificada: `rho(P) = 0.8374` (cepo) y `0.8720` (sin cepo / FAE); signos de IRFs verificados (remonetización, EMBI y desplazamiento formal → monotributo).
+- [x] **Fase 4 — Backtest y calibración disciplinada (`tests/test_m6_tank_bm_lab.py`):**
+  - Suite dedicada (`4/4` OK) + regresión completa (`34/34` OK en `tests/test_macrolab_v3.py`).
+  - **Benchmark OOS *Rolling* sin *look-ahead* (`2022Q4–2026Q3`, `M6` vs `TANK_3S`):**
+    - `ipc_total`: **-1.5%** (`h=1Q`), **-1.2%** (`h=2Q`), **-0.9%** (`h=4Q`) RMSE.
+    - `tcr`: **-9.8%** (`h=1Q`), **-12.0%** (`h=2Q`), **-11.5%** (`h=4Q`) RMSE.
+    - `salario_real`: **-14.8%** (`h=1Q`), **-15.5%** (`h=2Q`), **-10.5%** (`h=4Q`) RMSE.
+    - `reservas_netas_var`: **-5.9%** (`h=1Q`), **-9.1%** (`h=2Q`), **-10.3%** (`h=4Q`) RMSE.
+    - `embi`: empatado (`+0.2%` a `+1.0%`); `pib_total`: `+8.3%` a `+9.3%` en `h=1Q/4Q`.
+- [x] **Fase 5 — Integración en UI (`app_main.py`):**
+  - Selector lateral habilitado con `M6: TANK-BM-LAB` individual y `Comparar TANK_BM_LAB vs TANK_3S`, más panel dedicado en Pestaña 1 (`🧬 Panel M6`) con KPIs, 2 gráficos (Bimonetario/Crédito y Laboral Dual + `w_inf` latente) y descarga CSV.
