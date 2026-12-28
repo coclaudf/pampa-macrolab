@@ -58,6 +58,13 @@ BASE_COLUMNS = [
     "fisc_primario",
     "tcr",
     "deuda_bruta_usd",
+    # --- Nuevas columnas M6 (TANK_BM_LAB) al final para retrocompatibilidad ---
+    "credito_privado_ars",
+    "credito_privado_usd",
+    "depositos_privados_usd",
+    "empleo_asalariado_privado",
+    "tasa_desempleo",
+    "empleo_monotributo",
 ]
 
 QUARTERLY_COLS = {
@@ -66,6 +73,7 @@ QUARTERLY_COLS = {
     "pib_agro_min",
     "pib_no_transable",
     "pib_industria",
+    "tasa_desempleo",
 }
 QUARTER_END_MONTHS = ("-03", "-06", "-09", "-12")
 
@@ -81,6 +89,8 @@ REVISABLE_COLS = {
     "deuda_bruta_usd",
     "tot",
     "fisc_primario",
+    "empleo_asalariado_privado",
+    "empleo_monotributo",
 }
 
 MODULES_REGISTRY: List[dict] = [
@@ -248,6 +258,46 @@ MODULES_REGISTRY: List[dict] = [
             "ipc_servicios_m": "ipc_servicios_m",
         },
         "note": "Requiere `INDEC_API_KEY` (el hub la pide en el panel izquierdo o la toma de tu `.env` local; nunca se guarda ni se sube a git).",
+    },
+    {
+        "key": "bcra_credito_depositos",
+        "label": "BCRA Crédito ARS/USD y Depósitos USD (M6)",
+        "folder": "bcra_credito_depositos",
+        "csv_path": DATA_SCRIPTS_DIR / "bcra_credito_depositos" / "data" / "bcra_credito_depositos_mensual.csv",
+        "cli_args": ["-m", "data_scripts.bcra_credito_depositos.build_credito", "--desde", "2026-08", "--merge"],
+        "app_cmd": "streamlit run data_scripts/bcra_credito_depositos/app_credito.py",
+        "freq": "Mensual",
+        "mapping": {
+            "credito_privado_ars": "credito_privado_ars",
+            "credito_privado_usd": "credito_privado_usd",
+            "depositos_privados_usd": "depositos_privados_usd",
+        },
+        "note": "API BCRA v4.0 sin clave: ID 117 (MM ARS), ID 125 (MM USD), ID 108 (MM USD).",
+    },
+    {
+        "key": "sipa_empleo",
+        "label": "SIPA Empleo Asalariado y Monotributo (M6)",
+        "folder": "sipa_empleo",
+        "csv_path": DATA_SCRIPTS_DIR / "sipa_empleo" / "data" / "sipa_empleo_mensual.csv",
+        "cli_args": ["-m", "data_scripts.sipa_empleo.build_sipa"],
+        "app_cmd": "streamlit run data_scripts/sipa_empleo/app_sipa.py",
+        "freq": "Mensual",
+        "mapping": {
+            "empleo_asalariado_privado": "empleo_asalariado_privado",
+            "empleo_monotributo": "empleo_monotributo",
+        },
+        "note": "Hoja T.2.2 (desest., miles de personas; Monotributo puro sin Social) + backfill 2009–2011.",
+    },
+    {
+        "key": "indec_eph_desempleo",
+        "label": "EPH Tasa de Desempleo (M6)",
+        "folder": "indec_eph_desempleo",
+        "csv_path": DATA_SCRIPTS_DIR / "indec_eph_desempleo" / "data" / "eph_desempleo_trimestral.csv",
+        "cli_args": ["-m", "data_scripts.indec_eph_desempleo.build_desempleo"],
+        "app_cmd": "streamlit run data_scripts/indec_eph_desempleo/app_desempleo.py",
+        "freq": "Trimestral (03/06/09/12)",
+        "mapping": {"tasa_desempleo": "tasa_desempleo"},
+        "note": "Escala 0–100 (%). Solo se escribe en cierres de trimestre; demás meses y emergencia EPH quedan NaN.",
     },
 ]
 

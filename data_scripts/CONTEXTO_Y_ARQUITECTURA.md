@@ -33,12 +33,20 @@ streamlit run data_scripts/app_hub.py
 | [`finanzas_deuda/`](finanzas_deuda/README.md) | `boletin_mensual_DD_MM_YYYY.xlsx` (Finanzas, hoja `A.1`): `deuda_bruta_usd` (match `0.0000`) | ✅ Operativo | `streamlit run data_scripts/finanzas_deuda/app_deuda.py` |
 | [`indec_tot/`](indec_tot/README.md) | `ica_cuadros_DD_MM_YY.xls` (INDEC, hoja `c5`) + ref. trim. `82.2_ITI_2004_T_27`: `tot` | ✅ Operativo | `streamlit run data_scripts/indec_tot/app_tot.py` |
 | [`indec_emae_ipi/`](indec_emae_ipi/README.md) | INDEC FTP sin clave (`sh_emae_mensual_base2004.xls` + `sh_ipi_manufacturero_YYYY.xls`): `emae_desestac`, `ipi_manufacturero` | ✅ Operativo | `streamlit run data_scripts/indec_emae_ipi/app_emae_ipi.py` |
+| [`bcra_credito_depositos/`](bcra_credito_depositos/README.md) | **M6:** API BCRA v4.0 sin clave: `credito_privado_ars` (ID 117, MM ARS), `credito_privado_usd` (ID 125, MM USD), `depositos_privados_usd` (ID 108, MM USD) | ✅ Operativo | `streamlit run data_scripts/bcra_credito_depositos/app_credito.py` |
+| [`sipa_empleo/`](sipa_empleo/README.md) | **M6:** SIPA `trabajoregistrado_YYMM_estadisticas.xlsx` hoja `T.2.2` (+ backfill `2009–2011`): `empleo_asalariado_privado`, `empleo_monotributo` *(puro, desest., miles)* | ✅ Operativo | `streamlit run data_scripts/sipa_empleo/app_sipa.py` |
+| [`indec_eph_desempleo/`](indec_eph_desempleo/README.md) | **M6:** EPH INDEC / `datos.gob.ar` `45.2_ECTDT_0_T_33`: `tasa_desempleo` *(trimestral `03/06/09/12`, escala `0–100`, `NaN` en intermedios y emergencia EPH)* | ✅ Operativo | `streamlit run data_scripts/indec_eph_desempleo/app_desempleo.py` |
 
 > **Nota crítica de datos (RIPTE):** En `data/Base_de_datos.csv`, la columna `salarios_nominal` es **RIPTE**, no el Índice de Salarios del INDEC. Mantener `indec_salarios` como serie separada.
 >
 > **Nota crítica de datos (`pib_no_transable` — `TANK_3S`):** En `indec_pib/data/indec_pib_trimestral.xlsx/.csv` se guardan **dos** columnas:
 > - `pib_no_transable` = `(pib_total - 0.22 * pib_agro_min) / 0.78` *(identidad contable exacta para `Base_de_datos.csv` / Filtro de Kalman de `TANK_3S`)*
 > - `pib_no_transable_ep_real` = var. % i.a. real de sectores `E..P` del Cuadro 4 *(conservada solo para análisis propio; **no** se vuelca a `Base_de_datos.csv`).*
+>
+> **Nota crítica de datos (M6 — `TANK_BM_LAB`):**
+> - **NO** incluir "Salario Privado No Registrado" del INDEC como observable contemporáneo (rezago ~5 meses + quiebre EPH 2024–2026).
+> - `sipa_empleo`: el enlace en `argentina.gob.ar` viene prefijado con `blank:#` (limpiado en `download.py`) y publica ~3 meses más fresco que `datos.gob.ar`.
+> - `indec_eph_desempleo`: `datos.gob.ar` entrega escala decimal y fecha al *inicio* del trimestre (`01/04/07/10`); el pipeline multiplica `×100` y remapea al *cierre* (`03/06/09/12`), preservando `NaN` en `2015-12` y `2016-03`.
 
 ---
 
