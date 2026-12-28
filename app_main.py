@@ -701,7 +701,7 @@ def init_v3_state() -> None:
                 saved = json.load(f)
             st.session_state["selected_schools"] = [
                 c for c in saved.get("selected_schools", default_school_codes)
-                if c in ("TANK_MS", "TANK_3S", "TANK_AR")
+                if c in ("TANK_MS", "TANK_3S", "TANK_BM_LAB", "TANK_AR")
             ] or default_school_codes
             st.session_state["active_scenario"] = (
                 saved.get("active_scenario", "salida_cepo")
@@ -4662,8 +4662,8 @@ with tabs[3]:
         # Descarga en Excel del experimento del Laboratorio OOS (TODAS las 20 variables + Errores + Descomp + Kalman)
         try:
             _xl_buf = io.BytesIO()
-            _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_3S": "Proyeccion_TANK_3S", "TANK_AR": "Proyeccion_SOE_TANK"}
-            _xl_base_names = {"TANK_MS": "Baseline_TANK_2S", "TANK_3S": "Baseline_TANK_3S", "TANK_AR": "Baseline_SOE_TANK"}
+            _xl_proj_names = {"TANK_MS": "Proyeccion_TANK_2S", "TANK_3S": "Proyeccion_TANK_3S", "TANK_BM_LAB": "Proyeccion_M6_BM_LAB", "TANK_AR": "Proyeccion_SOE_TANK"}
+            _xl_base_names = {"TANK_MS": "Baseline_TANK_2S", "TANK_3S": "Baseline_TANK_3S", "TANK_BM_LAB": "Baseline_M6_BM_LAB", "TANK_AR": "Baseline_SOE_TANK"}
             with pd.ExcelWriter(_xl_buf, engine="openpyxl") as _xl_writer:
                 for _m in active_models:
                     if _m.code in ext_paths_oos:

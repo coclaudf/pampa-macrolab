@@ -115,7 +115,7 @@ PARAMETER_CATALOG: List[ParamSpec] = [
 
     # Bloque 7: Bimonetarismo, Crédito y Mercado de Trabajo Dual (M6: TANK_BM_LAB)
     ParamSpec("rho_m", "Persistencia Demanda Real de Pesos (M2)", "7. Bimonetarismo y Laboral Dual (M6)", 0.58, 0.20, 0.85, 0.02, "Beta", 0.58, 0.08, False, "Inercia trimestral de la variación real de M2 privado."),
-    ParamSpec("eta_q_m", "Alivio Cambiario por Remonetización (M2→TCR)", "7. Bimonetarismo y Laboral Dual (M6)", 0.05, 0.00, 0.25, 0.01, "Gamma", 0.05, 0.03, False, "Compresión del TCR real ante mayor demanda de pesos (menor velocidad)."),
+    ParamSpec("eta_q_m", "Alivio Cambiario por Remonetización (M2→TCR)", "7. Bimonetarismo y Laboral Dual (M6)", 0.03, 0.00, 0.25, 0.01, "Gamma", 0.03, 0.02, False, "Compresión del TCR real ante mayor demanda de pesos (menor velocidad)."),
     ParamSpec("kappa_m_pi", "Desinflación por Remonetización (M2→IPC)", "7. Bimonetarismo y Laboral Dual (M6)", 0.04, 0.00, 0.18, 0.01, "Gamma", 0.04, 0.02, False, "Moderación inflacionaria directa por caída en velocidad de circulación."),
     ParamSpec("eta_cred_y", "Acelerador Financiero Crédito → Actividad", "7. Bimonetarismo y Laboral Dual (M6)", 0.004, 0.00, 0.05, 0.001, "Gamma", 0.004, 0.002, False, "Impulso del crédito privado real en pesos sobre servicios e industria (calibrado a baja profundidad crediticia ~10% PIB)."),
     ParamSpec("eta_cred_r", "Sensibilidad Crédito ARS a Tasa Real", "7. Bimonetarismo y Laboral Dual (M6)", 0.45, 0.05, 1.50, 0.05, "Gamma", 0.45, 0.15, False, "Contracción del crédito bancario en pesos ante suba de tasa real."),
@@ -313,6 +313,12 @@ SANDBOX_SCHOOL_BLOCKS: Dict[str, Dict[str, List[str]]] = {
         "2. Servicios No Transables (63% VAB) y Salarios": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "alpha_y_lag", "alpha_r", "alpha_fisc", "hump_lag_share", "phi_y_ia"],
         "3. Industria (15%), Primario (22%) y Reservas": ["omega_ind", "eta_ind_q", "omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q", "eta_fae_embi", "eta_fae_q", "eta_fae_r"],
         "4. Regla Monetaria y Brecha Cambiaria": ["rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
+    },
+    "TANK_BM_LAB": {
+        "1. Phillips T/NT y Pass-Through": ["theta_calvo", "omega_index", "omega_cpi_t", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],
+        "2. Servicios, Salarios y Mercado Laboral Dual": ["lambda_htm", "rho_w", "alpha_w", "gamma_w_y", "theta_w_q", "rho_n", "eta_n_y", "eta_mono_n", "eta_u_n", "kappa_u_pi", "phi_y_ia"],
+        "3. Industria, Primario y Sector Externo": ["omega_ind", "eta_ind_q", "omega_prim", "theta_tot_prim", "elas_imp_y", "chi_costo", "eta_x_q", "alpha_q", "eta_fae_embi", "eta_fae_q", "eta_fae_r"],
+        "4. Bimonetarismo, Crédito y Regla Monetaria": ["rho_m", "eta_q_m", "kappa_m_pi", "eta_cred_y", "eta_cred_r", "eta_dep_embi", "rho_i", "phi_pi", "phi_q", "beta_ccl", "rho_b", "kappa_b"],
     },
     "HANK_LITE": {
         "1. Inercia Inflacionaria y Pass-Through": ["beta_lag", "beta_lead", "kappa_q", "kappa_y", "omega_brecha_pt"],

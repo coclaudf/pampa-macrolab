@@ -119,6 +119,20 @@ class TestM6TANKBimonetaryLabor(unittest.TestCase):
         for c in eval_cols:
             self.assertLess(r6[c], r3[c], f"M6 debería mejorar RMSE h=1Q en {c}: M6={r6[c]:.2f} vs TANK_3S={r3[c]:.2f}")
 
+    def test_05_stress_suite_and_sandbox_blocks(self):
+        from core.catalog import PARAM_SPEC_MAP, SANDBOX_SCHOOL_BLOCKS
+        from core.diagnostics import run_suite_diagnostics
+
+        self.assertIn("TANK_BM_LAB", SANDBOX_SCHOOL_BLOCKS)
+        for blk_keys in SANDBOX_SCHOOL_BLOCKS["TANK_BM_LAB"].values():
+            for k in blk_keys:
+                self.assertIn(k, PARAM_SPEC_MAP)
+
+        for ov in ({}, {"fae_open_regime": 1.0}):
+            p = {**DEFAULT_PARAMS, **ov}
+            d = run_suite_diagnostics([self.m6], p, STEADY_STATE_DEFAULTS, horizon=12, school_params={"TANK_BM_LAB": p})
+            self.assertTrue(d["by_school"]["TANK_BM_LAB"]["stress"]["all_passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

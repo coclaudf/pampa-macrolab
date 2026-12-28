@@ -273,14 +273,14 @@ class TANKBimonetaryLaborModel(BaseDSGEModel):
         # ----------------------------------------------------------------------
         # Ec 2: Brecha Financiera CCL vs Oficial (con alivio por remonetización M2)
         # ----------------------------------------------------------------------
+        kappa_fae = float(np.clip(p.get("fae_open_regime", 0.0), 0.0, 1.0))
         G[2, 2] = 1.0
-        H[2, 2] = -0.68 * rho_b
+        H[2, 2] = -0.78 * rho_b
         F[2, 2] = -0.10
-        G[2, 7] = 0.48 * ccl_scale
+        G[2, 7] = 0.52 * ccl_scale
         G[2, 8] = -0.65 * ccl_scale
-        G[2, 4] = 0.14 * ccl_scale
-        G[2, 9] = -0.22 * ccl_scale
-        G[2, 21] = 0.06   # remonetización (mayor demanda de pesos) comprime brecha CCL
+        G[2, 4] = 0.14 * ccl_scale * (1.0 - 0.85 * kappa_fae)
+        G[2, 9] = -0.18 * ccl_scale
         M[2, 2] = -1.0
 
         # ----------------------------------------------------------------------
@@ -527,12 +527,12 @@ class TANKBimonetaryLaborModel(BaseDSGEModel):
         # Ec 21: Demanda Real de Pesos (M2 Privado Real, % i.a.)
         G[21, 21] = 1.0
         H[21, 21] = -rho_m
-        G[21, 0] = -0.55 * omega_serv
-        G[21, 13] = -0.55 * omega_ind
-        G[21, 11] = -0.55 * omega_prim
-        G[21, 6] = 0.14   # mayor tasa nominal reduce demanda de saldos transaccionales M2
+        G[21, 0] = -0.30 * omega_serv
+        G[21, 13] = -0.30 * omega_ind
+        G[21, 11] = -0.30 * omega_prim
+        G[21, 7] = -0.25  # mayor tasa real incentiva tenencia de pesos / carry (3/3 stress tests OK en cepo y sin cepo)
         G[21, 8] = 0.65   # mayor EMBI gatilla huida del peso
-        G[21, 20] = 0.10  # mayor depreciación nominal reduce demanda real de pesos
+        G[21, 20] = 0.12  # mayor depreciación nominal reduce demanda real de pesos
         M[21, 14] = -1.0  # eps_m
 
         # Ec 22: Crédito Privado Real en Pesos (nexo Tesoro-Bancos / crowding-out)

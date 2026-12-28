@@ -728,7 +728,7 @@ class BacktestEngine:
         ss_base = self.steady_state
         p = {**DEFAULT_PARAMS, **(params or {})}
 
-        if school_code in ("TANK_AR", "TANK_MS", "TANK_3S"):
+        if school_code in ("TANK_AR", "TANK_MS", "TANK_3S", "TANK_BM_LAB"):
             delta_omega = 0.65 * (float(p.get("omega_index", 0.55)) - 0.55) + 0.35 * (
                 float(p.get("theta_calvo", 0.45)) - 0.45
             )
@@ -942,7 +942,7 @@ class BacktestEngine:
         stds_raw = np.nanstd(Y_all, axis=0)
         stds_raw = np.where(np.isfinite(stds_raw), stds_raw, 1.0)
         obs_stds = np.maximum(stds_raw, 0.5)
-        if model.code in ("TANK_AR", "TANK_MS", "TANK_3S"):
+        if model.code in ("TANK_AR", "TANK_MS", "TANK_3S", "TANK_BM_LAB"):
             d_om = float(p_m.get("omega_index", 0.55)) - 0.55
             d_pt = float(p_m.get("kappa_q", 0.26)) - 0.26
         elif model.code == "PK_SFC":
@@ -1306,7 +1306,7 @@ class BacktestEngine:
         adaptive_delta: Dict[str, float] = {"pi_meta": 0.0, "pi_bienes_eq": 0.0, "pi_servicios_eq": 0.0}
         _idx_embi_ext = NUMERIC_OBS_COLUMNS.index("embi") if "embi" in NUMERIC_OBS_COLUMNS else -1
         _idx_dep_ext = NUMERIC_OBS_COLUMNS.index("dep_tc") if "dep_tc" in NUMERIC_OBS_COLUMNS else -1
-        _fae_kappa = float(np.clip(p_m.get("fae_open_regime", 0.0), 0.0, 1.0)) if model.code == "TANK_3S" else 0.0
+        _fae_kappa = float(np.clip(p_m.get("fae_open_regime", 0.0), 0.0, 1.0)) if model.code in ("TANK_3S", "TANK_BM_LAB") else 0.0
         _fae_eta_q = float(np.clip(p_m.get("eta_fae_q", 0.11), 0.0, 0.30))
         _idx_q_state = model.state_names.index("q_gap") if "q_gap" in model.state_names else -1
         _idx_res_shock = model.shock_names.index("eps_res") if "eps_res" in model.shock_names else -1
@@ -1472,7 +1472,7 @@ class BacktestEngine:
                         if endgame_mode == "cepo":
                             _cepo_active = True
                             # Resolver matrices en modo cepo (fae_open_regime = 0.0) para pasos siguientes
-                            if model.code == "TANK_3S" and _P_cepo is None:
+                            if model.code in ("TANK_3S", "TANK_BM_LAB") and _P_cepo is None:
                                 _p_cepo = {**p_m, "fae_open_regime": 0.0}
                                 _sol_cepo = model.solve(_p_cepo, compute_moments=False)
                                 if _sol_cepo.get("solved", False):
