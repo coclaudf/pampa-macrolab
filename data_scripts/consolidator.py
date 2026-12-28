@@ -299,6 +299,18 @@ MODULES_REGISTRY: List[dict] = [
         "mapping": {"tasa_desempleo": "tasa_desempleo"},
         "note": "Escala 0–100 (%). Solo se escribe en cierres de trimestre; demás meses y emergencia EPH quedan NaN.",
     },
+    {
+        "key": "indec_api_eph",
+        "label": "API INDEC — EPH Mercado de Trabajo (2016Q2→hoy)",
+        "folder": "indec_api",
+        "csv_path": DATA_SCRIPTS_DIR / "indec_api" / "data" / "indec_eph_api_trimestral.csv",
+        "cli_args": ["-m", "data_scripts.indec_api.build_eph_api", "--merge-into-eph"],
+        "requires_env": "INDEC_API_KEY",
+        "app_cmd": "streamlit run data_scripts/indec_api/app_indec.py",
+        "freq": "Trimestral (con clave API)",
+        "mapping": {},  # Se fusiona directo en indec_eph_desempleo/data/eph_desempleo_trimestral.csv
+        "note": "Actualiza 2016-06→hoy sobre EPH histórico (2004-03→2016-03) usando la misma `INDEC_API_KEY` del panel izquierdo.",
+    },
 ]
 
 
