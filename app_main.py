@@ -2039,7 +2039,7 @@ with tabs[0]:
                     "crédito privado en ARS y USD, depósitos en USD, empleo asalariado SIPA, monotributo SIPA, "
                     "desempleo EPH y **salario real informal latente (`w_inf`)**."
                 )
-                _df_m6_hist_view = build_m6_quarterly_dataset(df_hist_view, DATA_MONTHLY_PATH)
+                _df_m6_hist_view = build_m6_quarterly_dataset(st.session_state["df_hist"], DATA_MONTHLY_PATH)
                 _last_q_fc = str(_m6_nat.index[min(4, len(_m6_nat) - 1)])
                 k_m6_1, k_m6_2, k_m6_3, k_m6_4, k_m6_5 = st.columns(5)
                 k_m6_1.metric(f"M2 Real ({_last_q_fc})", f"{float(_m6_nat.loc[_last_q_fc, 'm2_real_var']):+.1f}% i.a.")
