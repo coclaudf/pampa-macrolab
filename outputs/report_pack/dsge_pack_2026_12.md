@@ -1,15 +1,17 @@
-# Paquete Técnico DSGE — Cierre 2026 (`PAMPA-MacroLab v3.5`)
+# Paquete Técnico DSGE — Cierre 2026 (`PAMPA-MacroLab v3.5` · v2 Consistencia Macro-Financiera)
 **Corte técnico:** `28/12/2026` · **Cutoff trimestral:** `2026Q3` · **Régimen:** Sin cepo / UIP endógena (`fae_open_regime = 1.0`)
 **Calibración:** `workspace_dsge_ar/calibracion_tank3s_sin_cepo_uip_endogena_2027.json`
-**Modelo principal:** `M6: TANK_BM_LAB` (`N=29, M=27, K=21`, `ρ(P) = 0.8623`, Blanchard-Kahn OK, `3/3` stress tests PASS)
-**Modelo de contraste:** `TANK_3S` (`N=21, M=20, K=14`, `ρ(P) = 0.8462`, Blanchard-Kahn OK, `3/3` stress tests PASS)
+**Modelo principal:** `M6: TANK_BM_LAB` (`N=29, M=27, K=21`, Blanchard-Kahn OK, `3/3` stress tests PASS)
+**Modelo de contraste:** `TANK_3S` (`N=21, M=20, K=14`, Blanchard-Kahn OK, `3/3` stress tests PASS)
+**Alineación v2:** (1) `itcrm_bcra_base_2015 = tcr / 1.2089054` en todas las tablas; (2) `2026Q4` anclado a promedios reales observados oct–dic 2026 (`TCN = $1,572.10`, `EMBI = 823.28 pb`, `brecha = 8.06%`, `BADLAR = 22.72%`).
 
 > **Archivo estructurado complementario (0 tokens para HTML/Plotly):** `outputs/report_pack/dsge_pack_2026_12.json`
 
 ---
 
-## 1. Auditoría de Frescura de Datos (`OBSERVADO`)
+## 1. Auditoría de Frescura de Datos (`OBSERVADO`) y Punto de Partida Real `2026Q4`
 
+### 1.1 Último dato observado por serie
 | Variable | Fuente | Último mes no-NaN | Último valor real |
 |---|---|---:|---:|
 | `ipc_m` | `Base_de_datos.csv` | `2026-11` | `1.50 % m/m` |
@@ -34,8 +36,19 @@
 | `tot` | `Base_de_datos.csv` | `2026-11` | `159.737 (idx)` |
 | `fae_spnf_bn` | `fae_spnf_mensual.csv` | `2026-09` | `-2.538 USD bn` |
 
-- **Cutoff vigente:** `2026Q3`.
-- **Estado parcial de `2026Q4`:** **`2026-10` y `2026-11` ya cuentan con IPC observado completo** (`2.2%` y `1.5% m/m`), más `emae_desestac`/`ipi_manufacturero`/`salarios_nominal`/`m2_privado` hasta `2026-10` y promedios diarios financieros (`tc_oficial`, `tc_ccl`, `embi`, `credito_*`, `depositos_privados_usd`) en `2026-12`. `2026Q4` **no** está cerrado porque falta `ipc_m` de `2026-12`.
+### 1.2 Cierre `2026Q3` vs. Promedio Real Parcial `2026Q4` (oct–dic 2026) y Verificación ITCRM BCRA
+| Período | `tc_oficial` (`ARS/USD`) | `tcr` interno (`idx`) | **`itcrm_bcra_base_2015`** (`tcr / 1.2089054`) | `embi` (`pb`) | `brecha_ccl` (`%`) | `tasa_badlar` (`% TNA`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `2026Q3` *(promedio obs. trim.)* | `1,513.9` | `102.96` | **`85.17`** | `477` | `5.67%` | `22.17%` |
+| `2026-09` *(obs. mensual)* | `1,513.89` | `102.37` | **`84.68`** | `530.18` | `5.53%` | `22.47%` |
+| `2026-10` *(obs. mensual)* | `1,525.02` | `100.17` | **`82.86`** | `660.64` | `6.77%` | `22.62%` |
+| `2026-11` *(obs. mensual)* | `1,566.91` | `97.72` | **`80.84`** | `921.67` | `9.34%` | `22.38%` |
+| `2026-12` *(parcial al 28/12)* | `1,624.36` | `99.08` | **`81.96`** | `887.53` | `8.06%` | `23.17%` |
+| **`2026Q4` *(promedio real parcial oct–dic)*** | **`1,572.10`** | **`98.99`** | **`81.89`** | **`823.28`** | **`8.06%`** | **`22.72%`** |
+| **Referencia mercado `28/12/2026` *(spot)*** | **`1,629.93`** | `98.89` *(eq.)* | **`81.80`** | **`791`** | **`7.89%`** | **`23.17%`** |
+
+- **Verificación ITCRM:** con `factor = 1.2089054`, `2026Q3` da **`85.17`** (`sep-26 = 84.68`), `2026Q4` parcial da **`81.89`** y `dic-26` da **`81.96`**, coincidiendo con el ITCRM oficial del BCRA (`Base Dic-2015 = 100`, `~81.80`).
+- **Estado parcial de `2026Q4`:** `2026-10` y `2026-11` ya tienen IPC observado (`2.2%` y `1.5% m/m`), más `emae_desestac`/`ipi_manufacturero`/`salarios_nominal`/`m2_privado` hasta `2026-10` y series financieras diarias en `2026-12`. `2026Q4` **no** está cerrado porque falta `ipc_m` de `2026-12`.
 
 ---
 
@@ -95,111 +108,135 @@
    - **Riesgo de cierre 2026:** en `2026Q3` reaparece presión cambiaria (`eps_q = +3.10σ`), pero el punto de partida de bienes sigue contenido; por eso `M6` cierra `2026` cerca de **`30.65%`** (`dic/dic` con blend REM+Ridge).
 2. **Actividad económica agregada (recuperación en "K"):**
    - El **motor real de 2026 fue el sector Primario** (`y_prim` entre `+9.7%` y `+13.0%` de brecha en 4T25–1T26, apalancado en `eps_agro` y `eps_tot = +3.43σ`), mientras el **mercado interno (`y_serv`) operó en brecha negativa todo el año** (`-2.15%` → `-4.95%`).
-   - La caída del **salario real formal (`w_real` de `+1.28%` a `-5.53%`)**, el freno del **crédito real en pesos (`cred_ars` de `+32.1%` a `-6.5%`)** y la contracción del **empleo asalariado SIPA (`emp_priv = -3.27%`)** —parcialmente amortiguada por **monotributo (`+0.44%`)**— explican por qué el consumo urbano no acompañó la mejora de `embi` ni de `términos de intercambio`.
+   - La caída del **salario real formal (`w_real` de `+1.28%` a `-5.53%`)**, el freno del **crédito real en pesos (`cred_ars` de `+32.1%` a `-6.5%`)** y la contracción del **empleo asalariado SIPA (`emp_priv = -3.27%`)** —parcialmente amortiguada por **monotributo (`+0.44%`)**— explican por qué el consumo urbano no acompañó la mejora de `términos de intercambio`.
 3. **Industria manufacturera (el eslabón más débil):**
    - La industria acumuló un **doble golpe estructural**: (a) **shock propio de oferta/competitividad** en `2025Q4` (`eps_ind = -2.46σ`, `y_ind = -4.81%`), y (b) **pérdida de competitividad cambiaria real** durante todo el primer semestre (`q_gap = -10.4%` en 1T y `-14.4%` en 2T), que encareció costos en dólares frente a importados.
-   - Recién con la **reversión parcial de `q_gap` en `2026Q3` (`+7.75`, `3.10σ`)** se abre un margen gradual de normalización industrial hacia `2027` (`-1.87%` en `4T26` → `+0.27%` i.a. en `4T27` bajo `Escenario 2`).
+   - Recién con la **reversión parcial de `q_gap` en `2026Q3` (`+7.75`, `3.10σ`)** se abre un margen gradual de normalización industrial hacia `2027` (`-2.17%` en `4T26` → `+0.02%` i.a. en `4T27` bajo `Escenario 2` anclado).
 
 ---
 
-## 4. Tabla Comparativa de los 5 Escenarios (`M6: TANK_BM_LAB` — Resumen `2027`)
+## 4. Escenarios `2027` (`M6: TANK_BM_LAB` — `2026Q4` Anclado a Datos Reales oct–dic 2026)
 
-| Escenario | PIB prom. 2027 (`% i.a.`) | IPC cierre 2027 (`% anualiz.`) | IPC prom. 2027 (`% anualiz.`) | IPC `2027Q1` (`% m/m`) | TCR cierre 2027 (`idx`) | TCN cierre 2027 (`ARS/USD`) | Tasa BCRA cierre (`% TNA`) | EMBI cierre (`pb`) | Brecha cierre (`%`) | Stock RIN cierre (`USD bn`) | Deuda/PIB cierre (`%`) | Salario Real cierre (`% i.a.`) | Desempleo cierre (`%`) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Baseline Incondicional** | `+1.04` | `26.86` | `26.72` | `1.98` | `104.16` | `1,996.5` | `27.62` | `506` | `6.74` | `7.96` | `70.95` | `-2.42` | `8.72` |
-| **Escenario 2 — Base Consenso 2027** | **`+1.41`** | **`20.79`** | **`21.12`** | **`1.65`** | **`107.48`** | **`1,952.6`** | **`24.72`** | **`521`** | **`7.24`** | **`6.34`** | **`71.98`** | **`+1.91`** | **`8.37`** |
-| **Escenario 1 — Optimista 2027** | `+2.31` | `14.19` | `16.14` | `1.42` | `103.12` | `1,789.0` | `18.03` | `341` | `1.99` | `9.77` | `71.11` | `+1.38` | `8.00` |
-| **Escenario 4B — Pesimista con Anclas** | `-1.64` | `30.83` | `26.48` | `1.82` | `121.26` | `2,306.3` | `40.71` | `1,349` | `20.01` | `-4.83` | `76.20` | `-5.60` | `9.91` |
-| **Escenario 5B — Desanclado Endógeno** | `-2.19` | `55.87` | `48.56` | `3.03` | `123.85` | `2,841.8` | `40.86` | `1,349` | `20.20` | `-3.90` | `84.95` | `-17.61` | `10.25` |
+### 4.1 Tabla Comparativa de Resultados `2027` (anclados a `4T26` real)
+| Escenario | PIB prom. 2027 (`% i.a.`) | IPC cierre (`% an.`) | IPC prom. (`% an.`) | IPC `27Q1` (`% m/m`) | **`ITCRM 2015`** cierre | `tcr` interno cierre | TCN cierre (`ARS`) | Tasa BCRA (`% TNA`) | EMBI (`pb`) | Brecha (`%`) | Stock RIN (`USD bn`) | Deuda/PIB (`%`) | Salario Real (`% i.a.`) | Desemp. (`%`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Baseline Incondicional** | `+1.77` | `27.21` | `26.64` | `1.94` | `87.51` | `105.79` | `2,021.9` | `26.76` | `567` | `9.39` | `4.97` | `69.93` | `-1.87` | `8.35` |
+| **Escenario 2 — Base Consenso 2027** | **`+1.72`** | **`19.15`** | **`19.31`** | **`1.52`** | **`85.98`** | `103.94` | **`1,861.4`** | **`24.66`** | **`521`** | **`7.17`** | **`4.82`** | **`68.55`** | **`+3.46`** | **`8.25`** |
+| **Escenario 1 — Optimista Desinflación 2027** | `+2.56` | `12.80` | `14.50` | `1.28` | `82.93` | `100.26` | `1,714.4` | `17.98` | `341` | `1.94` | `8.26` | `68.11` | `+2.84` | `7.91` |
+| **Escenario 4B — Pesimista con Anclas** | `-1.28` | `29.03` | `24.88` | `1.74` | `96.42` | `116.56` | `2,194.6` | `40.61` | `1,348` | `19.90` | `-5.50` | `72.45` | `-4.40` | `9.69` |
+| **Escenario 5B — Pesimista Desanclado Endógeno** | `-2.06` | `55.63` | `48.11` | `2.99` | `101.89` | `123.18` | `2,813.5` | `40.87` | `1,349` | `20.20` | `-4.10` | `83.17` | `-17.36` | `10.11` |
+
+### 4.2 Supuestos Cuantitativos de los 5 Escenarios vs. Cierre Real de Mercado `28/12/2026`
+> **Base spot `28/12/2026`:** `A3500 = $1,629.93` · `ITCRM BCRA = 81.80` · `EMBI = 791 pb` · `Brecha CCL = 7.89%` · `BADLAR = 23.17% TNA`
+
+| Escenario | TCN cierre 2027 (`ARS`) | `Δ TCN` vs `28/12` | `ITCRM 2015` cierre | `Δ ITCRM` vs `28/12` | IPC `2027` prom. / cierre (`% an.`) | Tasa BADLAR cierre (`% TNA`) | `Δ Tasa` vs `28/12` | EMBI cierre (`pb`) | `Δ EMBI` vs `28/12` | Brecha cierre (`%`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Baseline Incondicional** | `2,021.9` | `+24.0%` | `87.51` | `+7.0%` | `26.64%` / `27.21%` | `26.76%` | `+3.59 pp` | `567` | `-224 pb` | `9.39%` |
+| **Escenario 2 — Base Consenso 2027** | `1,861.4` | `+14.2%` | `85.98` | `+5.1%` | `19.31%` / `19.15%` | `24.66%` | `+1.49 pp` | `521` | `-270 pb` | `7.17%` |
+| **Escenario 1 — Optimista Desinflación 2027** | `1,714.4` | `+5.2%` | `82.93` | `+1.4%` | `14.50%` / `12.80%` | `17.98%` | `-5.19 pp` | `341` | `-450 pb` | `1.94%` |
+| **Escenario 4B — Pesimista con Anclas** | `2,194.6` | `+34.6%` | `96.42` | `+17.9%` | `24.88%` / `29.03%` | `40.61%` | `+17.44 pp` | `1,348` | `+557 pb` | `19.90%` |
+| **Escenario 5B — Pesimista Desanclado Endógeno** | `2,813.5` | `+72.6%` | `101.89` | `+24.6%` | `48.11%` / `55.63%` | `40.87%` | `+17.70 pp` | `1,349` | `+558 pb` | `20.20%` |
+
+### 4.3 Impacto de Anclar `2026Q4` a Datos Reales oct–dic (`v2 Anclado` vs. `v1 Original d973370`)
+| Escenario | `PIB` orig → anc (`Δ pp`) | `IPC` cierre orig → anc (`Δ pp`) | `TCN` cierre orig → anc (`Δ ARS`) | **`RIN` cierre orig → anc (`Δ USD bn`)** | `Deuda/PIB` orig → anc (`Δ pp`) |
+|---|---:|---:|---:|---:|---:|
+| **Baseline Incondicional** | `+1.04` → `+1.77` (`+0.73`) | `26.86` → `27.21` (`+0.35`) | `1,996.5` → `2,021.9` (`+25.4`) | **`7.96` → `4.97` (`-2.99`)** | `70.95` → `69.93` (`-1.02`) |
+| **Escenario 2 — Base Consenso 2027** | `+1.41` → `+1.72` (`+0.31`) | `20.79` → `19.15` (`-1.64`) | `1,952.6` → `1,861.4` (`-91.2`) | **`6.34` → `4.82` (`-1.52`)** | `71.98` → `68.55` (`-3.43`) |
+| **Escenario 1 — Optimista Desinflación 2027** | `+2.31` → `+2.56` (`+0.25`) | `14.19` → `12.80` (`-1.39`) | `1,789.0` → `1,714.4` (`-74.6`) | **`9.77` → `8.26` (`-1.51`)** | `71.11` → `68.11` (`-3.00`) |
+| **Escenario 4B — Pesimista con Anclas** | `-1.64` → `-1.28` (`+0.36`) | `30.83` → `29.03` (`-1.80`) | `2,306.3` → `2,194.6` (`-111.7`) | **`-4.83` → `-5.50` (`-0.67`)** | `76.20` → `72.45` (`-3.75`) |
+| **Escenario 5B — Pesimista Desanclado Endógeno** | `-2.19` → `-2.06` (`+0.13`) | `55.87` → `55.63` (`-0.24`) | `2,841.8` → `2,813.5` (`-28.3`) | **`-3.90` → `-4.10` (`-0.20`)** | `84.95` → `83.17` (`-1.78`) |
+
+> **Lectura económica del anclaje `4T26`:** el ajuste más material cae sobre el **stock de RIN** (`-1.51` a `-2.99 USD bn` en los escenarios constructivos/base), porque en el `4T26` real el **EMBI promedió `823 pb`** (vs. `500 pb` que suponía la corrida original sin anclar), drenando divisas por cuenta financiera (`FAE`). El `Esc. 5B` (100% endógeno) prácticamente no cambia (`PIB +0.13 pp`, `IPC -0.24 pp`, `RIN -0.20 USD bn`), confirmando robustez estructural.
 
 ---
 
-## 5. Trayectorias Completas — `M6: TANK_BM_LAB`
+## 5. Trayectorias Completas — `M6: TANK_BM_LAB` (Ancladas a `4T26` Real)
 
 ### 5.1 Escenario 2 — Base Consenso 2027
 
 **Bloque Carry / Curva Pesos**
-| Trimestre | Origen | `ipc_total` (`% an.`) | `ipc` (`% m/m eq.`) | `ipc_nucleo` (`% an.`) | `ipc_regulados` (`% an.`) | `ipc_bienes` (`% an.`) | `ipc_servicios` (`% an.`) | `tasa_bcra` (`% TNA`) | `r_real` ex-ante (`pp`) | `tcr` (`idx`) | `tcn_ars` (`ARS`) | `brecha_ccl` (`%`) | `m2_real_var` (`% i.a.`) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `2026Q3` | OBSERVADO | `25.37` | `1.90` | `24.69` | `22.14` | `20.51` | `34.47` | `22.17` | `-3.20` | `102.96` | `1,513.9` | `5.67` | `-9.56` |
-| `2026Q4` | PROYECTADO | `22.05` | `1.67` | `22.27` | `20.00` | `20.86` | `25.79` | `23.92` | `+2.15` | `103.20` | `1,585.4` | `5.91` | `-4.36` |
-| `2027Q1` | PROYECTADO | `21.77` | `1.66` | `21.55` | `22.00` | `19.88` | `25.28` | `25.49` | `+4.59` | `103.95` | `1,667.5` | `7.50` | `-0.82` |
-| `2027Q2` | PROYECTADO | `20.90` | `1.59` | `21.08` | `20.00` | `19.70` | `24.98` | `26.84` | `+5.82` | `105.13` | `1,757.8` | `8.79` | `+1.61` |
-| `2027Q3` | PROYECTADO | `21.01` | `1.60` | `21.60` | `18.00` | `20.23` | `25.49` | `28.33` | `+7.53` | `106.70` | `1,860.0` | `9.77` | `+3.21` |
-| `2027Q4` | PROYECTADO | `20.80` | `1.59` | `21.45` | `19.00` | `20.70` | `24.84` | `24.72` | `+3.93` | `107.48` | `1,952.6` | `7.24` | `+3.78` |
+| Trimestre | Origen | `ipc_total` (`% an.`) | `ipc` (`% m/m eq.`) | `ipc_nucleo` | `ipc_regulados` | `ipc_bienes` | `ipc_servicios` | `tasa_bcra` (`% TNA`) | `r_real` (`pp`) | **`itcrm_2015`** | `tcr` int. | `tcn_ars` (`ARS`) | `brecha_ccl` (`%`) | `m2_real` (`% i.a.`) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `2026Q3` | OBSERVADO | `25.37` | `1.90` | `24.69` | `22.14` | `20.51` | `34.47` | `22.17` | `-3.20` | **`85.17`** | `102.96` | `1,513.9` | `5.67` | `-9.56` |
+| `2026Q4` | PROYECTADO | `22.40` | `1.70` | `22.71` | `20.00` | `21.45` | `26.11` | `22.56` | `+2.71` | **`82.19`** | `99.37` | `1,527.6` | `7.91` | `-6.87` |
+| `2027Q1` | PROYECTADO | `19.86` | `1.52` | `19.16` | `22.00` | `16.48` | `23.71` | `25.01` | `+6.01` | **`82.49`** | `99.73` | `1,594.6` | `6.95` | `-1.31` |
+| `2027Q2` | PROYECTADO | `19.00` | `1.46` | `18.71` | `20.00` | `16.31` | `23.45` | `26.76` | `+7.54` | **`83.61`** | `101.08` | `1,678.0` | `8.70` | `+2.11` |
+| `2027Q3` | PROYECTADO | `19.22` | `1.48` | `19.36` | `18.00` | `17.04` | `24.04` | `28.25` | `+9.10` | **`85.05`** | `102.81` | `1,772.8` | `9.69` | `+4.16` |
+| `2027Q4` | PROYECTADO | `19.16` | `1.47` | `19.40` | `19.00` | `17.78` | `23.51` | `24.66` | `+5.50` | **`85.98`** | `103.94` | `1,861.4` | `7.17` | `+4.95` |
 
 **Bloque Soberanos USD**
 | Trimestre | Origen | `embi` (`pb`) | `fisc_primario` (`% PIB`) | `deuda_pib` (`% PIB`) | `rin_stock_bn` (`USD bn`) | `reservas_netas_var` (`USD bn/t`) | `dep_usd_var` (`% i.a.`) |
 |---|---|---:|---:|---:|---:|---:|---:|
 | `2026Q3` | OBSERVADO | `477` | `1.31` | `69.89` | `7.78` | `+2.15` | `+25.90` |
-| `2026Q4` | PROYECTADO | `500` | `1.31` | `70.22` | `7.73` | `+2.21` | `+22.70` |
-| `2027Q1` | PROYECTADO | `540` | `1.30` | `70.34` | `7.52` | `+1.62` | `+20.45` |
-| `2027Q2` | PROYECTADO | `590` | `1.30` | `70.63` | `7.07` | `+0.82` | `+17.95` |
-| `2027Q3` | PROYECTADO | `620` | `1.30` | `71.12` | `6.51` | `+0.20` | `+15.34` |
-| `2027Q4` | PROYECTADO | `521` | `1.29` | `71.98` | `6.34` | `+0.98` | `+14.93` |
+| `2026Q4` | PROYECTADO | `823` | `1.30` | `70.42` | `6.62` | `-0.98` | `+16.58` |
+| `2027Q1` | PROYECTADO | `538` | `1.30` | `69.08` | `6.34` | `+0.73` | `+16.45` |
+| `2027Q2` | PROYECTADO | `589` | `1.30` | `68.40` | `5.76` | `-0.31` | `+15.30` |
+| `2027Q3` | PROYECTADO | `620` | `1.29` | `68.19` | `5.08` | `-0.96` | `+13.56` |
+| `2027Q4` | PROYECTADO | `521` | `1.29` | `68.55` | `4.82` | `-0.18` | `+13.73` |
 
 **Bloque Actividad, Sectores y Laboral (Puente ADRs)**
-| Trimestre | Origen | `pib_total` (`% i.a.`) | `pib_agro_min` | `pib_industria` | `pib_no_transable` | `cred_ars_real` | `cred_usd` | `salario_real` *(RIPTE)* | `emp_priv` *(SIPA)* | `emp_mono` *(SIPA)* | `desempleo` *(EPH %)* | `w_inf` *(latente)* |
+| Trimestre | Origen | `pib_total` (`% i.a.`) | `pib_agro_min` | `pib_industria` | `pib_no_transable` | `cred_ars_real` | `cred_usd` | `salario_real` *(RIPTE)* | `emp_priv` *(SIPA)* | `emp_mono` *(SIPA)* | `desempleo` *(EPH %)* | `w_inf` *(lat.)* |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `2026Q3` | OBSERVADO | `-1.30` | `+4.99` | `-3.75` | `-3.07` | `-0.51` | `+43.72` | `-4.09` | `-2.16` | `+2.93` | `8.30` | `-1.65` |
-| `2026Q4` | PROYECTADO | `-0.03` | `+3.50` | `-1.87` | `-1.63` | `-0.72` | `+37.69` | `+0.06` | `-1.52` | `+3.13` | `8.94` | `-0.97` |
-| `2027Q1` | PROYECTADO | `+0.87` | `+3.60` | `-0.96` | `-0.51` | `-0.27` | `+32.88` | `+0.43` | `-1.11` | `+3.32` | `9.00` | `+0.59` |
-| `2027Q2` | PROYECTADO | `+1.30` | `+3.60` | `-0.53` | `+0.04` | `-0.09` | `+28.47` | `+1.05` | `-0.71` | `+3.45` | `8.89` | `+2.07` |
-| `2027Q3` | PROYECTADO | `+1.58` | `+3.50` | `-0.19` | `+0.43` | `+0.17` | `+24.29` | `+1.75` | `-0.32` | `+3.54` | `8.66` | `+3.26` |
-| `2027Q4` | PROYECTADO | `+1.87` | `+3.60` | `+0.27` | `+0.77` | `+3.08` | `+21.88` | `+1.91` | `+0.10` | `+3.58` | `8.37` | `+3.41` |
+| `2026Q4` | PROYECTADO | `-0.16` | `+3.50` | `-2.17` | `-1.80` | `-3.36` | `+33.47` | `-0.01` | `-1.60` | `+3.13` | `8.96` | `-1.41` |
+| `2027Q1` | PROYECTADO | `+1.29` | `+3.60` | `-0.64` | `+0.02` | `-2.24` | `+28.64` | `+0.75` | `-1.06` | `+3.38` | `8.97` | `+2.04` |
+| `2027Q2` | PROYECTADO | `+1.55` | `+3.60` | `-0.61` | `+0.36` | `-1.56` | `+24.72` | `+1.79` | `-0.64` | `+3.53` | `8.82` | `+4.17` |
+| `2027Q3` | PROYECTADO | `+1.82` | `+3.50` | `-0.43` | `+0.74` | `-0.79` | `+21.19` | `+2.87` | `-0.25` | `+3.63` | `8.57` | `+5.65` |
+| `2027Q4` | PROYECTADO | `+2.21` | `+3.60` | `+0.02` | `+1.20` | `+2.62` | `+19.44` | `+3.46` | `+0.20` | `+3.70` | `8.25` | `+6.01` |
 
-### 5.2 Baseline Incondicional (sin shocks)
+### 5.2 Baseline Incondicional (anclado a `4T26` real, sin shocks en `2027`)
 
 **Bloque Carry / Curva Pesos**
-| Trimestre | Origen | `ipc_total` (`% an.`) | `ipc` (`% m/m eq.`) | `ipc_nucleo` | `ipc_regulados` | `ipc_bienes` | `ipc_servicios` | `tasa_bcra` | `r_real` | `tcr` | `tcn_ars` | `brecha_ccl` | `m2_real_var` |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `2026Q3` | OBSERVADO | `25.37` | `1.90` | `24.69` | `22.14` | `20.51` | `34.47` | `22.17` | `-3.20` | `102.96` | `1,513.9` | `5.67` | `-9.56` |
-| `2026Q4` | PROYECTADO | `26.22` | `1.96` | `26.60` | `19.78` | `22.79` | `34.78` | `25.88` | `-0.65` | `103.76` | `1,607.4` | `6.87` | `-5.02` |
-| `2027Q1` | PROYECTADO | `26.53` | `1.98` | `26.79` | `20.54` | `22.90` | `35.04` | `26.49` | `-0.21` | `104.06` | `1,699.7` | `7.15` | `-2.12` |
-| `2027Q2` | PROYECTADO | `26.70` | `1.99` | `26.88` | `21.05` | `22.85` | `35.23` | `26.97` | `+0.17` | `104.18` | `1,794.6` | `7.12` | `-0.19` |
-| `2027Q3` | PROYECTADO | `26.80` | `2.00` | `26.92` | `21.39` | `22.77` | `35.38` | `27.34` | `+0.48` | `104.20` | `1,893.2` | `6.95` | `+1.09` |
-| `2027Q4` | PROYECTADO | `26.86` | `2.00` | `26.94` | `21.60` | `22.67` | `35.49` | `27.62` | `+0.76` | `104.16` | `1,996.5` | `6.74` | `+1.96` |
+| Trimestre | Origen | `ipc_total` (`% an.`) | `ipc` (`% m/m eq.`) | `ipc_nucleo` | `ipc_regulados` | `ipc_bienes` | `ipc_servicios` | `tasa_bcra` | `r_real` | **`itcrm_2015`** | `tcr` int. | `tcn_ars` | `brecha_ccl` | `m2_real` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `2026Q3` | OBSERVADO | `25.37` | `1.90` | `24.69` | `22.14` | `20.51` | `34.47` | `22.17` | `-3.20` | **`85.17`** | `102.96` | `1,513.9` | `5.67` | `-9.56` |
+| `2026Q4` | PROYECTADO | `25.12` | `1.89` | `25.26` | `19.65` | `20.46` | `34.24` | `22.26` | `-3.62` | **`82.57`** | `99.82` | `1,543.1` | `7.57` | `-6.96` |
+| `2027Q1` | PROYECTADO | `25.88` | `1.94` | `26.06` | `20.19` | `21.65` | `34.73` | `23.78` | `-2.73` | **`85.36`** | `103.19` | `1,679.5` | `10.16` | `-4.67` |
+| `2027Q2` | PROYECTADO | `26.51` | `1.98` | `26.72` | `20.73` | `22.58` | `35.18` | `25.02` | `-1.93` | **`86.75`** | `104.87` | `1,799.4` | `10.58` | `-2.71` |
+| `2027Q3` | PROYECTADO | `26.95` | `2.01` | `27.15` | `21.20` | `23.11` | `35.52` | `26.00` | `-1.21` | **`87.34`** | `105.59` | `1,911.7` | `10.12` | `-1.09` |
+| `2027Q4` | PROYECTADO | `27.21` | `2.03` | `27.38` | `21.58` | `23.34` | `35.75` | `26.76` | `-0.45` | **`87.50`** | `105.79` | `2,021.9` | `9.39` | `+0.17` |
 
 **Bloque Soberanos USD y Actividad/Laboral**
 | Trimestre | `embi` | `deuda_pib` | `rin_stock_bn` | `dep_usd_var` | `pib_total` | `pib_agro_min` | `pib_industria` | `pib_no_transable` | `cred_ars_real` | `salario_real` | `emp_priv` | `desempleo` | `w_inf` *(lat.)* |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `2026Q3` *(OBS)* | `477` | `69.89` | `7.78` | `+25.90` | `-1.30` | `+4.99` | `-3.75` | `-3.07` | `-0.51` | `-4.09` | `-2.16` | `8.30` | `-1.65` |
-| `2026Q4` | `496` | `70.34` | `7.80` | `+22.68` | `-0.16` | `+5.26` | `-2.32` | `-2.30` | `-0.21` | `-3.06` | `-1.67` | `9.02` | `-2.37` |
-| `2027Q1` | `502` | `70.64` | `7.87` | `+21.12` | `+0.50` | `+5.62` | `-1.41` | `-1.56` | `+1.09` | `-2.69` | `-1.31` | `9.18` | `-1.69` |
-| `2027Q2` | `504` | `70.82` | `7.92` | `+20.01` | `+0.96` | `+5.91` | `-0.79` | `-1.06` | `+2.77` | `-2.53` | `-0.93` | `9.14` | `-0.68` |
-| `2027Q3` | `506` | `70.92` | `7.94` | `+18.90` | `+1.26` | `+6.14` | `-0.38` | `-0.73` | `+4.48` | `-2.46` | `-0.52` | `8.96` | `+0.30` |
-| `2027Q4` | `506` | `70.95` | `7.96` | `+17.68` | `+1.45` | `+6.29` | `-0.12` | `-0.53` | `+6.01` | `-2.42` | `-0.12` | `8.72` | `+1.15` |
+| `2026Q4` | `820` | `68.41` | `6.62` | `+16.41` | `+0.67` | `+5.24` | `-1.76` | `-1.24` | `-1.70` | `-0.38` | `-1.44` | `8.89` | `+0.02` |
+| `2027Q1` | `708` | `68.29` | `5.45` | `+12.48` | `+1.31` | `+5.04` | `-1.24` | `-0.36` | `-0.71` | `-0.46` | `-1.02` | `8.94` | `+0.62` |
+| `2027Q2` | `638` | `68.73` | `4.89` | `+11.26` | `+1.74` | `+5.37` | `-0.56` | `+0.10` | `+1.19` | `-0.95` | `-0.58` | `8.81` | `+0.96` |
+| `2027Q3` | `595` | `69.34` | `4.80` | `+11.10` | `+1.97` | `+5.83` | `-0.02` | `+0.27` | `+3.25` | `-1.46` | `-0.16` | `8.60` | `+1.26` |
+| `2027Q4` | `567` | `69.93` | `4.97` | `+11.17` | `+2.06` | `+6.24` | `+0.31` | `+0.27` | `+5.10` | `-1.87` | `+0.24` | `8.35` | `+1.58` |
 
 ---
 
-## 6. Contraste `TANK_3S` vs `M6` — `Escenario 2 (Base Consenso)`
+## 6. Contraste `TANK_3S` vs `M6` — `Escenario 2 (Base Consenso, Anclado 4T26)`
 
-| Trimestre | `pib_total` (`M6` vs `3S`) | `ipc_total` (`M6` vs `3S`) | `tcn_ars` (`M6` vs `3S`) | `tasa_bcra` (`M6` vs `3S`) | `rin_stock_bn` (`M6` vs `3S`) | `deuda_pib` (`M6` vs `3S`) | `salario_real` (`M6` vs `3S`) |
-|---|---|---|---|---|---|---|---|
-| `2026Q4` | `-0.03` vs `+0.12` | `22.05` vs `22.53` | `1,585` vs `1,585` | `23.92` vs `23.87` | `7.73` vs `7.76` | `70.22` vs `70.08` | `+0.06` vs `-0.04` |
-| `2027Q1` | `+0.87` vs `+1.12` | `21.77` vs `21.98` | `1,668` vs `1,667` | `25.49` vs `25.50` | `7.52` vs `7.56` | `70.34` vs `70.09` | `+0.43` vs `+0.28` |
-| `2027Q2` | `+1.30` vs `+1.58` | `20.90` vs `21.00` | `1,758` vs `1,757` | `26.84` vs `26.84` | `7.07` vs `7.12` | `70.63` vs `70.28` | `+1.05` vs `+0.89` |
-| `2027Q3` | `+1.58` vs `+1.89` | `21.01` vs `21.07` | `1,860` vs `1,860` | `28.33` vs `28.33` | `6.51` vs `6.56` | `71.12` vs `70.69` | `+1.75` vs `+1.57` |
-| `2027Q4` | `+1.87` vs `+2.21` | `20.80` vs `20.83` | `1,953` vs `1,953` | `24.72` vs `24.71` | `6.34` vs `6.39` | `71.98` vs `71.47` | `+1.91` vs `+1.83` |
+| Trimestre | `pib_total` (`M6` vs `3S`) | `ipc_total` (`M6` vs `3S`) | `itcrm_2015` (`M6` vs `3S`) | `tcn_ars` (`M6` vs `3S`) | `tasa_bcra` (`M6` vs `3S`) | `rin_stock_bn` (`M6` vs `3S`) | `deuda_pib` (`M6` vs `3S`) | `salario_real` (`M6` vs `3S`) |
+|---|---|---|---|---|---|---|---|---|
+| `2026Q4` | `-0.16` vs `-0.00` | `22.40` vs `22.81` | `82.19` vs `82.14` | `1,528` vs `1,528` | `22.56` vs `22.53` | `6.62` vs `6.70` | `70.42` vs `70.33` | `-0.01` vs `-0.10` |
+| `2027Q1` | `+1.29` vs `+1.54` | `19.86` vs `20.05` | `82.49` vs `82.43` | `1,595` vs `1,595` | `25.01` vs `25.05` | `6.34` vs `6.48` | `69.08` vs `68.90` | `+0.75` vs `+0.62` |
+| `2027Q2` | `+1.55` vs `+1.86` | `19.00` vs `19.14` | `83.61` vs `83.54` | `1,678` vs `1,679` | `26.76` vs `26.77` | `5.76` vs `5.93` | `68.40` vs `68.13` | `+1.79` vs `+1.63` |
+| `2027Q3` | `+1.82` vs `+2.18` | `19.22` vs `19.34` | `85.05` vs `84.96` | `1,773` vs `1,774` | `28.25` vs `28.26` | `5.08` vs `5.26` | `68.19` vs `67.83` | `+2.87` vs `+2.69` |
+| `2027Q4` | `+2.21` vs `+2.60` | `19.16` vs `19.25` | `85.98` vs `85.88` | `1,861` vs `1,863` | `24.66` vs `24.64` | `4.82` vs `5.00` | `68.55` vs `68.09` | `+3.46` vs `+3.34` |
 
 ---
 
-## 7. Mensualización `1T 2027` (`disaggregate_quarterly_forecasts_to_monthly` — `M6`)
+## 7. Mensualización `1T 2027` (`disaggregate_quarterly_forecasts_to_monthly` — `M6`, Anclado `4T26`)
 
 > **Recordatorio:** `2026-12` y `2027-01` de IPC se anclan con **`run_ridge_ipc_nowcast`** (`1.86% m/m` blend óptimo en dic-26) / referencia mensual, no con el residuo trimestral del DSGE.
 
-| Escenario | Mes | `ipc_m` (`%`) | `ipc_nucleo_m` (`%`) | `ipc_regulados_m` (`%`) | `tcr` (`idx`) | `brecha_ccl` (`%`) | `tasa_badlar` (`% TNA`) | `embi` (`pb`) | `reservas_brutas` (`USD bn`) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Escenario 2 (Base)** | `2027-01` | `1.67` | `1.66` | `1.66` | `103.66` | `6.97` | `25.01` | `522.9` | `50.75` |
-| **Escenario 2 (Base)** | `2027-02` | `1.66` | `1.64` | `1.69` | `103.92` | `7.53` | `25.50` | `539.8` | `51.29` |
-| **Escenario 2 (Base)** | `2027-03` | `1.64` | `1.62` | `1.67` | `104.26` | `7.99` | `25.96` | `556.6` | `51.83` |
-| **Baseline Incond.** | `2027-01` | `1.98` | `2.00` | `1.55` | `104.00` | `7.13` | `26.33` | `500.0` | `51.03` |
-| **Baseline Incond.** | `2027-02` | `1.98` | `2.00` | `1.57` | `104.07` | `7.17` | `26.49` | `501.9` | `51.85` |
-| **Baseline Incond.** | `2027-03` | `1.98` | `2.00` | `1.58` | `104.12` | `7.16` | `26.66` | `503.1` | `52.68` |
+| Escenario | Mes | `ipc_m` (`%`) | `ipc_nucleo_m` (`%`) | `ipc_regulados_m` (`%`) | **`itcrm_2015`** | `tcr` int. | `brecha_ccl` (`%`) | `tasa_badlar` (`% TNA`) | `embi` (`pb`) | `reservas_brutas` (`USD bn`) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Escenario 2 (Base)** | `2027-01` | `1.56` | `1.53` | `1.66` | **`82.31`** | `99.50` | `7.00` | `24.19` | `583.4` | `50.46` |
+| **Escenario 2 (Base)** | `2027-02` | `1.52` | `1.45` | `1.69` | **`82.45`** | `99.68` | `6.75` | `25.11` | `509.5` | `50.70` |
+| **Escenario 2 (Base)** | `2027-03` | `1.49` | `1.44` | `1.67` | **`82.72`** | `100.00` | `7.11` | `25.74` | `520.1` | `50.94` |
+| **Baseline Incond.** | `2027-01` | `1.92` | `1.93` | `1.53` | **`84.50`** | `102.15` | `9.71` | `23.24` | `744.8` | `49.61` |
+| **Baseline Incond.** | `2027-02` | `1.94` | `1.95` | `1.55` | **`85.50`** | `103.36` | `10.27` | `23.83` | `702.9` | `49.01` |
+| **Baseline Incond.** | `2027-03` | `1.95` | `1.96` | `1.56` | **`86.07`** | `104.05` | `10.49` | `24.28` | `676.1` | `48.40` |
 
 ---
 
 ## 8. Notas de Consistencia de Unidades
+- **ITCRM oficial vs. interno:** `itcrm_bcra_base_2015 = tcr / 1.2089054` (`Base Dic-2015 = 100` del BCRA). Se mantiene `tcr` interno como referencia técnica.
 - **Tasas de inflación:** `ipc_total`, `ipc_nucleo`, `ipc_regulados`, `ipc_bienes`, `ipc_servicios` en **% trimestral anualizado**; `ipc_mom_equiv` e `ipc_m` en **% mensual (`m/m`)**.
 - **Riesgo país:** `embi` en **puntos básicos (`pb`)** (en el espacio de estados internos del DSGE equivale a `100 pb`).
 - **Reservas:** `rin_stock_bn` y `reservas_netas_var` en **miles de millones de USD (`USD bn`)**; `reservas_netas_usd` en `Base_de_datos.csv` está en **millones de USD (`MM USD`)**.
