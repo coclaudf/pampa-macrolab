@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "version": "v3.0",
+    "version": "v3.1",
     "generated_at": "2026-12-30",
     "cutoff_quarter": "2026Q3",
     "calibration_file": "workspace_dsge_ar/calibracion_tank3s_sin_cepo_uip_endogena_2027.json",
@@ -27,7 +27,13 @@
       "brecha_ccl_pct_prom": 8.06,
       "tasa_badlar_tna_prom": 22.72
     },
-    "methodology_note": "Pack v3.0 armado con los 3 nuevos escenarios oficiales 2027 (Presupuestario Ajustado, Electoral Controlado con ventana exportadora, y Electoral Descontrolado) + Baseline Incondicional como referencia neutra. El anclaje de 2026Q4 se aplica a las variables financieras; el cierre de inflación 2026-12 proviene del nowcast Ridge+REM (1.86% m/m, acumulado 2026 = 30.65%). En 2027, TCN/TCR, IPC, PIB, industria, fiscal, deuda/PIB y RIN/FAE son resueltos endógenamente por M6: TANK_BM_LAB. Identidad PPP verificada (< 0.5 pp)."
+    "methodology_note": "Pack v3.0 armado con los 3 nuevos escenarios oficiales 2027 (Presupuestario Ajustado, Electoral Controlado con ventana exportadora, y Electoral Descontrolado) + Baseline Incondicional como referencia neutra. El anclaje de 2026Q4 se aplica a las variables financieras; el cierre de inflación 2026-12 proviene del nowcast Ridge+REM (1.86% m/m, acumulado 2026 = 30.65%). En 2027, TCN/TCR, IPC, PIB, industria, fiscal, deuda/PIB y RIN/FAE son resueltos endógenamente por M6: TANK_BM_LAB. Identidad PPP verificada (< 0.5 pp).",
+    "model_caveats": {
+      "reserves_accounting": "En M6/monthly_bridge.py:426, la observable 'reservas_netas_var' corresponde en realidad al flujo trimestral de RESERVAS BRUTAS (res_end_bn - res_end_bn.shift(1)). En estrés extremo (Esc. 3), su ecuación lineal sobre-reacciona (-48.51 bn acumulados vs ΔRIN = -14.24 bn). En v3.1, 'monthly_2027.reservas_usd_bn' se reconstruye de forma contablemente consistente anclada en 50.21 USD bn (2026-12 observado) siguiendo ΔRIN (delta_rin_stock_bn) del modelo, sin asumir caída espuria de encajes. Se conserva 'res_brutas_var_modelo' en m6_trajectories solo para auditoría interna.",
+      "fisc_primario_rigidity": "fisc_primario se mantiene rígido entre 1.29% y 1.30% del PIB en los 4 escenarios (incluso en la recesión de Esc. 3) porque M6 usa alta persistencia (rho_fisc) y ancla superavit_eq = 1.3%, sin un bloque explícito de estabilizadores automáticos cíclicos.",
+      "tot_base_mismatch": "En data_freshness, tot = 159.737 corresponde al dato mensual aislado de 2026-11 (Base_de_datos.csv), mientras que m6_trajectories parte del promedio trimestral observado de 2026Q3 (tot = 143.91) y converge suavemente hacia tot_eq (144.12 en 2027Q4).",
+      "kalman_z_score_scale": "Los z_score del diagnóstico Kalman (ej. +14.01σ en 2026Q1) están estandarizados contra la varianza de innovación de estado estacionario del modelo, no contra la volatilidad empírica de crisis argentinas. Se agrega 'relative_intensity_index' (base 100 al mayor shock en 2025Q4–2026Q3)."
+    }
   },
   "data_freshness": [
     {
@@ -316,7 +322,7 @@
     "escenario_2_electoral_controlado": {
       "titulo": "Escenario 2 — Electoral Controlado (FAE + Tasa + Brecha, con ventana exportadora)",
       "intuicion_usuario": "Captura la dolarización preventiva típica de año electoral (efecto FAE), con el gobierno lejos de la banda superior del oficial: evita quemar reservas a fondo, defiende con tasa de interés / apretón monetario (afectando su hoja de balance, industria y actividad) y deja que el CCL se despegue moderadamente. Incorpora una ventana exportadora/comercial neta en 1T y 4T (eps_res neto: +0.2, -0.5, -0.8, +0.3 USD bn/t, SIN impulsar artificialmente la actividad) que permite preservar reservas netas positivas (+1.32 USD bn al cierre).",
-      "que_esperar_financiero": "Tasa real positiva alta (BADLAR 28–30% TNA) con piso inflacionario pegajoso (~2.0% m/m), brecha abriéndose a 14% en previa electoral y descomprimiendo en 4T27, EMBI en 830–940 pb, TCN subiendo a ~$2,209 fin de año (+35.5% vs 28/12), economía creciendo moderadamente (+2.13%) pero con la Industria rezagada (-0.42% prom.) por el costo financiero.",
+      "que_esperar_financiero": "Tasa real ex-ante positiva durante 2T–3T27 al subir BADLAR a 28.0–29.5% TNA (31.9–33.8% TEA vs. IPC ~27.0–27.8% an.), con relajamiento hacia fin de año en 4T27 (BADLAR 25.98% TNA / 29.31% TEA, r_real lineal -2.40 pp, TEA +0.72 pp; prom. anual lineal -0.06 pp / TEA +2.85 pp). Piso inflacionario pegajoso (~2.0% m/m), brecha abriéndose a 14% en previa electoral y descomprimiendo a 10% en 4T27, EMBI en 820–940 pb, TCN ~$2,209.5 dic-27 (+35.6% vs 28/12), PIB +2.13% pero Industria rezagada (-0.42% prom.) por el costo financiero.",
       "inputs_condicionados": [
         "eps_embi",
         "eps_i",
@@ -406,7 +412,11 @@
       "deuda_pib_q4_2027": 68.82,
       "salario_real_q4_2027": 2.0,
       "desempleo_q4_2027": 7.99,
-      "ppp_identity_err_pp": 0.004
+      "ppp_identity_err_pp": 0.004,
+      "r_real_ex_ante_tea_prom_2027": 3.55,
+      "r_real_ex_ante_tea_q4_2027": 3.87,
+      "badlar_tea_q4_2027": 19.93,
+      "ipc_acum_2027_monthly_check_pct": 17.57
     },
     {
       "key": "escenario_2_electoral_controlado",
@@ -441,7 +451,11 @@
       "deuda_pib_q4_2027": 72.94,
       "salario_real_q4_2027": 0.5,
       "desempleo_q4_2027": 8.29,
-      "ppp_identity_err_pp": 0.005
+      "ppp_identity_err_pp": 0.005,
+      "r_real_ex_ante_tea_prom_2027": 2.85,
+      "r_real_ex_ante_tea_q4_2027": 0.72,
+      "badlar_tea_q4_2027": 29.31,
+      "ipc_acum_2027_monthly_check_pct": 27.28
     },
     {
       "key": "escenario_3_electoral_descontrolado",
@@ -476,7 +490,11 @@
       "deuda_pib_q4_2027": 84.02,
       "salario_real_q4_2027": -10.1,
       "desempleo_q4_2027": 10.56,
-      "ppp_identity_err_pp": 0.01
+      "ppp_identity_err_pp": 0.01,
+      "r_real_ex_ante_tea_prom_2027": 6.0,
+      "r_real_ex_ante_tea_q4_2027": 1.44,
+      "badlar_tea_q4_2027": 51.08,
+      "ipc_acum_2027_monthly_check_pct": 41.24
     },
     {
       "key": "baseline_incondicional",
@@ -511,7 +529,11 @@
       "deuda_pib_q4_2027": 69.93,
       "salario_real_q4_2027": -1.87,
       "desempleo_q4_2027": 8.35,
-      "ppp_identity_err_pp": 0.009
+      "ppp_identity_err_pp": 0.009,
+      "r_real_ex_ante_tea_prom_2027": 1.53,
+      "r_real_ex_ante_tea_q4_2027": 2.43,
+      "badlar_tea_q4_2027": 30.3,
+      "ipc_acum_2027_monthly_check_pct": 26.65
     }
   ],
   "financial_script_inputs": {
@@ -545,7 +567,12 @@
       "unemployment_q4_27_pct": 7.99,
       "credit_ars_real_q4_27_yoy_pct": 7.03,
       "credit_usd_q4_27_yoy_pct": 22.82,
-      "deposits_usd_q4_27_yoy_pct": 16.61
+      "deposits_usd_q4_27_yoy_pct": 16.61,
+      "badlar_tea_pct_q4_27": 19.93,
+      "real_rate_ex_ante_tea_avg_2027_pp": 3.55,
+      "real_rate_ex_ante_tea_q4_27_pp": 3.87,
+      "carry_usd_spread_tea_approx_pp": 4.23,
+      "gross_reserves_dic27_est_usd_bn": 49.49
     },
     "escenario_2_electoral_controlado": {
       "label": "Escenario 2 — Electoral Controlado",
@@ -577,7 +604,12 @@
       "unemployment_q4_27_pct": 8.29,
       "credit_ars_real_q4_27_yoy_pct": -1.08,
       "credit_usd_q4_27_yoy_pct": 5.18,
-      "deposits_usd_q4_27_yoy_pct": -1.26
+      "deposits_usd_q4_27_yoy_pct": -1.26,
+      "badlar_tea_pct_q4_27": 29.31,
+      "real_rate_ex_ante_tea_avg_2027_pp": 2.85,
+      "real_rate_ex_ante_tea_q4_27_pp": 0.72,
+      "carry_usd_spread_tea_approx_pp": -6.25,
+      "gross_reserves_dic27_est_usd_bn": 44.91
     },
     "escenario_3_electoral_descontrolado": {
       "label": "Escenario 3 — Electoral Descontrolado",
@@ -609,7 +641,12 @@
       "unemployment_q4_27_pct": 10.56,
       "credit_ars_real_q4_27_yoy_pct": -22.61,
       "credit_usd_q4_27_yoy_pct": -25.38,
-      "deposits_usd_q4_27_yoy_pct": -31.7
+      "deposits_usd_q4_27_yoy_pct": -31.7,
+      "badlar_tea_pct_q4_27": 51.08,
+      "real_rate_ex_ante_tea_avg_2027_pp": 6.0,
+      "real_rate_ex_ante_tea_q4_27_pp": 1.44,
+      "carry_usd_spread_tea_approx_pp": -18.17,
+      "gross_reserves_dic27_est_usd_bn": 35.97
     },
     "baseline_incondicional": {
       "label": "Baseline Incondicional",
@@ -641,7 +678,12 @@
       "unemployment_q4_27_pct": 8.35,
       "credit_ars_real_q4_27_yoy_pct": 5.1,
       "credit_usd_q4_27_yoy_pct": 17.44,
-      "deposits_usd_q4_27_yoy_pct": 11.17
+      "deposits_usd_q4_27_yoy_pct": 11.17,
+      "badlar_tea_pct_q4_27": 30.3,
+      "real_rate_ex_ante_tea_avg_2027_pp": 1.53,
+      "real_rate_ex_ante_tea_q4_27_pp": 2.43,
+      "carry_usd_spread_tea_approx_pp": 1.53,
+      "gross_reserves_dic27_est_usd_bn": 48.56
     }
   },
   "m6_trajectories": {
@@ -682,7 +724,10 @@
         "r_real_ex_ante": -3.2,
         "w_inf_latente": -1.65,
         "reservas_brutas_var": 2.15,
-        "delta_rin_stock_bn": null
+        "delta_rin_stock_bn": null,
+        "badlar_tea_pct": 24.57,
+        "r_real_ex_ante_tea_pp": -0.64,
+        "res_brutas_var_modelo": 2.15
       },
       {
         "trimestre": "2026Q4",
@@ -720,7 +765,10 @@
         "reservas_brutas_var": -0.73,
         "delta_rin_stock_bn": -1.07,
         "itcrm_bcra_base_2015": 81.89,
-        "tcn_ars": 1572.1
+        "tcn_ars": 1572.1,
+        "badlar_tea_pct": 24.7,
+        "r_real_ex_ante_tea_pp": 2.8,
+        "res_brutas_var_modelo": -0.73
       },
       {
         "trimestre": "2027Q1",
@@ -758,7 +806,10 @@
         "reservas_brutas_var": -0.9,
         "delta_rin_stock_bn": -0.87,
         "itcrm_bcra_base_2015": 84.01,
-        "tcn_ars": 1677.67
+        "tcn_ars": 1677.67,
+        "badlar_tea_pct": 23.59,
+        "r_real_ex_ante_tea_pp": 3.09,
+        "res_brutas_var_modelo": -0.9
       },
       {
         "trimestre": "2027Q2",
@@ -796,7 +847,10 @@
         "reservas_brutas_var": 0.17,
         "delta_rin_stock_bn": -0.31,
         "itcrm_bcra_base_2015": 84.87,
-        "tcn_ars": 1756.39
+        "tcn_ars": 1756.39,
+        "badlar_tea_pct": 22.32,
+        "r_real_ex_ante_tea_pp": 3.56,
+        "res_brutas_var_modelo": 0.17
       },
       {
         "trimestre": "2027Q3",
@@ -834,7 +888,10 @@
         "reservas_brutas_var": 1.2,
         "delta_rin_stock_bn": 0.13,
         "itcrm_bcra_base_2015": 85.01,
-        "tcn_ars": 1818.13
+        "tcn_ars": 1818.13,
+        "badlar_tea_pct": 21.14,
+        "r_real_ex_ante_tea_pp": 3.69,
+        "res_brutas_var_modelo": 1.2
       },
       {
         "trimestre": "2027Q4",
@@ -872,7 +929,10 @@
         "reservas_brutas_var": 1.89,
         "delta_rin_stock_bn": 0.33,
         "itcrm_bcra_base_2015": 84.8,
-        "tcn_ars": 1868.71
+        "tcn_ars": 1868.71,
+        "badlar_tea_pct": 19.93,
+        "r_real_ex_ante_tea_pp": 3.87,
+        "res_brutas_var_modelo": 1.89
       }
     ],
     "escenario_2_electoral_controlado": [
@@ -912,7 +972,10 @@
         "r_real_ex_ante": -3.2,
         "w_inf_latente": -1.65,
         "reservas_brutas_var": 2.15,
-        "delta_rin_stock_bn": null
+        "delta_rin_stock_bn": null,
+        "badlar_tea_pct": 24.57,
+        "r_real_ex_ante_tea_pp": -0.64,
+        "res_brutas_var_modelo": 2.15
       },
       {
         "trimestre": "2026Q4",
@@ -950,7 +1013,10 @@
         "reservas_brutas_var": -0.99,
         "delta_rin_stock_bn": -1.16,
         "itcrm_bcra_base_2015": 81.89,
-        "tcn_ars": 1572.1
+        "tcn_ars": 1572.1,
+        "badlar_tea_pct": 24.68,
+        "r_real_ex_ante_tea_pp": -0.36,
+        "res_brutas_var_modelo": -0.99
       },
       {
         "trimestre": "2027Q1",
@@ -988,7 +1054,10 @@
         "reservas_brutas_var": -2.8,
         "delta_rin_stock_bn": -1.52,
         "itcrm_bcra_base_2015": 85.26,
-        "tcn_ars": 1723.91
+        "tcn_ars": 1723.91,
+        "badlar_tea_pct": 28.69,
+        "r_real_ex_ante_tea_pp": 2.12,
+        "res_brutas_var_modelo": -2.8
       },
       {
         "trimestre": "2027Q2",
@@ -1026,7 +1095,10 @@
         "reservas_brutas_var": -4.03,
         "delta_rin_stock_bn": -1.61,
         "itcrm_bcra_base_2015": 87.78,
-        "tcn_ars": 1872.74
+        "tcn_ars": 1872.74,
+        "badlar_tea_pct": 31.89,
+        "r_real_ex_ante_tea_pp": 3.88,
+        "res_brutas_var_modelo": -4.03
       },
       {
         "trimestre": "2027Q3",
@@ -1064,7 +1136,10 @@
         "reservas_brutas_var": -5.01,
         "delta_rin_stock_bn": -1.6,
         "itcrm_bcra_base_2015": 89.74,
-        "tcn_ars": 2023.81
+        "tcn_ars": 2023.81,
+        "badlar_tea_pct": 33.83,
+        "r_real_ex_ante_tea_pp": 4.7,
+        "res_brutas_var_modelo": -5.01
       },
       {
         "trimestre": "2027Q4",
@@ -1102,7 +1177,10 @@
         "reservas_brutas_var": -3.06,
         "delta_rin_stock_bn": -0.57,
         "itcrm_bcra_base_2015": 90.59,
-        "tcn_ars": 2161.56
+        "tcn_ars": 2161.56,
+        "badlar_tea_pct": 29.31,
+        "r_real_ex_ante_tea_pp": 0.72,
+        "res_brutas_var_modelo": -3.06
       }
     ],
     "escenario_3_electoral_descontrolado": [
@@ -1142,7 +1220,10 @@
         "r_real_ex_ante": -3.2,
         "w_inf_latente": -1.65,
         "reservas_brutas_var": 2.15,
-        "delta_rin_stock_bn": null
+        "delta_rin_stock_bn": null,
+        "badlar_tea_pct": 24.57,
+        "r_real_ex_ante_tea_pp": -0.64,
+        "res_brutas_var_modelo": 2.15
       },
       {
         "trimestre": "2026Q4",
@@ -1180,7 +1261,10 @@
         "reservas_brutas_var": -0.94,
         "delta_rin_stock_bn": -1.15,
         "itcrm_bcra_base_2015": 81.89,
-        "tcn_ars": 1572.1
+        "tcn_ars": 1572.1,
+        "badlar_tea_pct": 24.68,
+        "r_real_ex_ante_tea_pp": 0.28,
+        "res_brutas_var_modelo": -0.94
       },
       {
         "trimestre": "2027Q1",
@@ -1218,7 +1302,10 @@
         "reservas_brutas_var": -7.48,
         "delta_rin_stock_bn": -3.15,
         "itcrm_bcra_base_2015": 87.02,
-        "tcn_ars": 1779.08
+        "tcn_ars": 1779.08,
+        "badlar_tea_pct": 39.86,
+        "r_real_ex_ante_tea_pp": 6.2,
+        "res_brutas_var_modelo": -7.48
       },
       {
         "trimestre": "2027Q2",
@@ -1256,7 +1343,10 @@
         "reservas_brutas_var": -12.19,
         "delta_rin_stock_bn": -4.11,
         "itcrm_bcra_base_2015": 92.11,
-        "tcn_ars": 2034.24
+        "tcn_ars": 2034.24,
+        "badlar_tea_pct": 49.68,
+        "r_real_ex_ante_tea_pp": 7.31,
+        "res_brutas_var_modelo": -12.19
       },
       {
         "trimestre": "2027Q3",
@@ -1294,7 +1384,10 @@
         "reservas_brutas_var": -15.89,
         "delta_rin_stock_bn": -4.5,
         "itcrm_bcra_base_2015": 97.16,
-        "tcn_ars": 2342.53
+        "tcn_ars": 2342.53,
+        "badlar_tea_pct": 58.62,
+        "r_real_ex_ante_tea_pp": 9.04,
+        "res_brutas_var_modelo": -15.89
       },
       {
         "trimestre": "2027Q4",
@@ -1332,7 +1425,10 @@
         "reservas_brutas_var": -12.95,
         "delta_rin_stock_bn": -2.48,
         "itcrm_bcra_base_2015": 100.02,
-        "tcn_ars": 2648.21
+        "tcn_ars": 2648.21,
+        "badlar_tea_pct": 51.08,
+        "r_real_ex_ante_tea_pp": 1.44,
+        "res_brutas_var_modelo": -12.95
       }
     ],
     "baseline_incondicional": [
@@ -1372,7 +1468,10 @@
         "r_real_ex_ante": -3.2,
         "w_inf_latente": -1.65,
         "reservas_brutas_var": 2.15,
-        "delta_rin_stock_bn": null
+        "delta_rin_stock_bn": null,
+        "badlar_tea_pct": 24.57,
+        "r_real_ex_ante_tea_pp": -0.64,
+        "res_brutas_var_modelo": 2.15
       },
       {
         "trimestre": "2026Q4",
@@ -1410,7 +1509,10 @@
         "reservas_brutas_var": -0.99,
         "delta_rin_stock_bn": -1.16,
         "itcrm_bcra_base_2015": 81.89,
-        "tcn_ars": 1572.1
+        "tcn_ars": 1572.1,
+        "badlar_tea_pct": 24.68,
+        "r_real_ex_ante_tea_pp": -0.36,
+        "res_brutas_var_modelo": -0.99
       },
       {
         "trimestre": "2027Q1",
@@ -1448,7 +1550,10 @@
         "reservas_brutas_var": -1.81,
         "delta_rin_stock_bn": -1.17,
         "itcrm_bcra_base_2015": 84.65,
-        "tcn_ars": 1711.16
+        "tcn_ars": 1711.16,
+        "badlar_tea_pct": 26.55,
+        "r_real_ex_ante_tea_pp": 0.53,
+        "res_brutas_var_modelo": -1.81
       },
       {
         "trimestre": "2027Q2",
@@ -1486,7 +1591,10 @@
         "reservas_brutas_var": -0.79,
         "delta_rin_stock_bn": -0.56,
         "itcrm_bcra_base_2015": 86.03,
-        "tcn_ars": 1833.32
+        "tcn_ars": 1833.32,
+        "badlar_tea_pct": 28.1,
+        "r_real_ex_ante_tea_pp": 1.26,
+        "res_brutas_var_modelo": -0.79
       },
       {
         "trimestre": "2027Q3",
@@ -1524,7 +1632,10 @@
         "reservas_brutas_var": 0.17,
         "delta_rin_stock_bn": -0.09,
         "itcrm_bcra_base_2015": 86.62,
-        "tcn_ars": 1947.69
+        "tcn_ars": 1947.69,
+        "badlar_tea_pct": 29.35,
+        "r_real_ex_ante_tea_pp": 1.89,
+        "res_brutas_var_modelo": 0.17
       },
       {
         "trimestre": "2027Q4",
@@ -1562,7 +1673,10 @@
         "reservas_brutas_var": 0.88,
         "delta_rin_stock_bn": 0.17,
         "itcrm_bcra_base_2015": 86.78,
-        "tcn_ars": 2060.03
+        "tcn_ars": 2060.03,
+        "badlar_tea_pct": 30.3,
+        "r_real_ex_ante_tea_pp": 2.43,
+        "res_brutas_var_modelo": 0.88
       }
     ]
   },
@@ -1578,7 +1692,11 @@
         "brecha_ccl": 6.41,
         "tcr": 101.63,
         "itcrm_bcra_base_2015": 84.07,
-        "reservas_usd_bn": 49.91
+        "reservas_usd_bn": 49.92,
+        "tcn_ars": 1641.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 6.42,
+        "tasa_badlar_tea": 24.02
       },
       {
         "fecha": "2027-02",
@@ -1590,7 +1708,11 @@
         "brecha_ccl": 5.75,
         "tcr": 102.52,
         "itcrm_bcra_base_2015": 84.8,
-        "reservas_usd_bn": 49.61
+        "reservas_usd_bn": 49.63,
+        "tcn_ars": 1677.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 6.13,
+        "tasa_badlar_tea": 23.59
       },
       {
         "fecha": "2027-03",
@@ -1602,7 +1724,11 @@
         "brecha_ccl": 5.35,
         "tcr": 102.99,
         "itcrm_bcra_base_2015": 85.19,
-        "reservas_usd_bn": 49.31
+        "reservas_usd_bn": 49.34,
+        "tcn_ars": 1703.5,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.84,
+        "tasa_badlar_tea": 23.17
       },
       {
         "fecha": "2027-04",
@@ -1614,7 +1740,11 @@
         "brecha_ccl": 5.1,
         "tcr": 103.26,
         "itcrm_bcra_base_2015": 85.42,
-        "reservas_usd_bn": 49.36
+        "reservas_usd_bn": 49.24,
+        "tcn_ars": 1729.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.74,
+        "tasa_badlar_tea": 22.73
       },
       {
         "fecha": "2027-05",
@@ -1626,7 +1756,11 @@
         "brecha_ccl": 4.77,
         "tcr": 103.46,
         "itcrm_bcra_base_2015": 85.58,
-        "reservas_usd_bn": 49.42
+        "reservas_usd_bn": 49.13,
+        "tcn_ars": 1756.4,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.63,
+        "tasa_badlar_tea": 22.31
       },
       {
         "fecha": "2027-06",
@@ -1638,7 +1772,11 @@
         "brecha_ccl": 4.41,
         "tcr": 103.56,
         "itcrm_bcra_base_2015": 85.66,
-        "reservas_usd_bn": 49.48
+        "reservas_usd_bn": 49.03,
+        "tcn_ars": 1776.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.53,
+        "tasa_badlar_tea": 21.92
       },
       {
         "fecha": "2027-07",
@@ -1650,7 +1788,11 @@
         "brecha_ccl": 4.04,
         "tcr": 103.6,
         "itcrm_bcra_base_2015": 85.7,
-        "reservas_usd_bn": 49.88
+        "reservas_usd_bn": 49.07,
+        "tcn_ars": 1797.3,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.57,
+        "tasa_badlar_tea": 21.53
       },
       {
         "fecha": "2027-08",
@@ -1662,7 +1804,11 @@
         "brecha_ccl": 3.76,
         "tcr": 103.62,
         "itcrm_bcra_base_2015": 85.71,
-        "reservas_usd_bn": 50.28
+        "reservas_usd_bn": 49.12,
+        "tcn_ars": 1818.1,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.62,
+        "tasa_badlar_tea": 21.14
       },
       {
         "fecha": "2027-09",
@@ -1674,7 +1820,11 @@
         "brecha_ccl": 3.54,
         "tcr": 103.59,
         "itcrm_bcra_base_2015": 85.69,
-        "reservas_usd_bn": 50.68
+        "reservas_usd_bn": 49.16,
+        "tcn_ars": 1834.8,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.66,
+        "tasa_badlar_tea": 20.73
       },
       {
         "fecha": "2027-10",
@@ -1686,7 +1836,11 @@
         "brecha_ccl": 3.36,
         "tcr": 103.5,
         "itcrm_bcra_base_2015": 85.61,
-        "reservas_usd_bn": 51.3
+        "reservas_usd_bn": 49.27,
+        "tcn_ars": 1851.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.77,
+        "tasa_badlar_tea": 20.33
       },
       {
         "fecha": "2027-11",
@@ -1698,7 +1852,11 @@
         "brecha_ccl": 3.23,
         "tcr": 103.36,
         "itcrm_bcra_base_2015": 85.5,
-        "reservas_usd_bn": 51.93
+        "reservas_usd_bn": 49.38,
+        "tcn_ars": 1868.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.88,
+        "tasa_badlar_tea": 19.93
       },
       {
         "fecha": "2027-12",
@@ -1710,7 +1868,11 @@
         "brecha_ccl": 3.17,
         "tcr": 103.18,
         "itcrm_bcra_base_2015": 85.35,
-        "reservas_usd_bn": 52.56
+        "reservas_usd_bn": 49.49,
+        "tcn_ars": 1885.9,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.99,
+        "tasa_badlar_tea": 19.53
       }
     ],
     "escenario_2_electoral_controlado": [
@@ -1724,7 +1886,11 @@
         "brecha_ccl": 8.8,
         "tcr": 102.5,
         "itcrm_bcra_base_2015": 84.79,
-        "reservas_usd_bn": 49.28
+        "reservas_usd_bn": 49.7,
+        "tcn_ars": 1671.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 6.11,
+        "tasa_badlar_tea": 27.25
       },
       {
         "fecha": "2027-02",
@@ -1736,7 +1902,11 @@
         "brecha_ccl": 9.44,
         "tcr": 104.09,
         "itcrm_bcra_base_2015": 86.1,
-        "reservas_usd_bn": 48.35
+        "reservas_usd_bn": 49.2,
+        "tcn_ars": 1723.9,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.61,
+        "tasa_badlar_tea": 28.83
       },
       {
         "fecha": "2027-03",
@@ -1748,7 +1918,11 @@
         "brecha_ccl": 10.24,
         "tcr": 105.21,
         "itcrm_bcra_base_2015": 87.03,
-        "reservas_usd_bn": 47.41
+        "reservas_usd_bn": 48.69,
+        "tcn_ars": 1772.2,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.1,
+        "tasa_badlar_tea": 30.01
       },
       {
         "fecha": "2027-04",
@@ -1760,7 +1934,11 @@
         "brecha_ccl": 11.16,
         "tcr": 106.08,
         "itcrm_bcra_base_2015": 87.75,
-        "reservas_usd_bn": 46.07
+        "reservas_usd_bn": 48.15,
+        "tcn_ars": 1821.8,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.56,
+        "tasa_badlar_tea": 30.99
       },
       {
         "fecha": "2027-05",
@@ -1772,7 +1950,11 @@
         "brecha_ccl": 11.98,
         "tcr": 107.01,
         "itcrm_bcra_base_2015": 88.52,
-        "reservas_usd_bn": 44.73
+        "reservas_usd_bn": 47.62,
+        "tcn_ars": 1872.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.03,
+        "tasa_badlar_tea": 31.9
       },
       {
         "fecha": "2027-06",
@@ -1784,7 +1966,11 @@
         "brecha_ccl": 12.83,
         "tcr": 107.92,
         "itcrm_bcra_base_2015": 89.27,
-        "reservas_usd_bn": 43.38
+        "reservas_usd_bn": 47.08,
+        "tcn_ars": 1921.8,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 3.49,
+        "tasa_badlar_tea": 32.77
       },
       {
         "fecha": "2027-07",
@@ -1796,7 +1982,11 @@
         "brecha_ccl": 13.93,
         "tcr": 108.82,
         "itcrm_bcra_base_2015": 90.02,
-        "reservas_usd_bn": 41.71
+        "reservas_usd_bn": 46.55,
+        "tcn_ars": 1972.1,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 2.96,
+        "tasa_badlar_tea": 33.82
       },
       {
         "fecha": "2027-08",
@@ -1808,7 +1998,11 @@
         "brecha_ccl": 14.28,
         "tcr": 109.46,
         "itcrm_bcra_base_2015": 90.54,
-        "reservas_usd_bn": 40.04
+        "reservas_usd_bn": 46.01,
+        "tcn_ars": 2023.8,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 2.42,
+        "tasa_badlar_tea": 34.15
       },
       {
         "fecha": "2027-09",
@@ -1820,7 +2014,11 @@
         "brecha_ccl": 13.76,
         "tcr": 109.91,
         "itcrm_bcra_base_2015": 90.92,
-        "reservas_usd_bn": 38.37
+        "reservas_usd_bn": 45.48,
+        "tcn_ars": 2068.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 1.89,
+        "tasa_badlar_tea": 33.53
       },
       {
         "fecha": "2027-10",
@@ -1832,7 +2030,11 @@
         "brecha_ccl": 12.21,
         "tcr": 110.28,
         "itcrm_bcra_base_2015": 91.22,
-        "reservas_usd_bn": 37.35
+        "reservas_usd_bn": 45.29,
+        "tcn_ars": 2114.6,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 1.7,
+        "tasa_badlar_tea": 31.76
       },
       {
         "fecha": "2027-11",
@@ -1844,7 +2046,11 @@
         "brecha_ccl": 10.14,
         "tcr": 110.5,
         "itcrm_bcra_base_2015": 91.41,
-        "reservas_usd_bn": 36.33
+        "reservas_usd_bn": 45.1,
+        "tcn_ars": 2161.6,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 1.51,
+        "tasa_badlar_tea": 29.45
       },
       {
         "fecha": "2027-12",
@@ -1856,7 +2062,11 @@
         "brecha_ccl": 7.63,
         "tcr": 110.5,
         "itcrm_bcra_base_2015": 91.41,
-        "reservas_usd_bn": 35.31
+        "reservas_usd_bn": 44.91,
+        "tcn_ars": 2209.5,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 1.32,
+        "tasa_badlar_tea": 26.76
       }
     ],
     "escenario_3_electoral_descontrolado": [
@@ -1870,7 +2080,11 @@
         "brecha_ccl": 13.35,
         "tcr": 103.69,
         "itcrm_bcra_base_2015": 85.77,
-        "reservas_usd_bn": 47.72
+        "reservas_usd_bn": 49.16,
+        "tcn_ars": 1707.2,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.58,
+        "tasa_badlar_tea": 34.8
       },
       {
         "fecha": "2027-02",
@@ -1882,7 +2096,11 @@
         "brecha_ccl": 16.25,
         "tcr": 106.24,
         "itcrm_bcra_base_2015": 87.88,
-        "reservas_usd_bn": 45.23
+        "reservas_usd_bn": 48.11,
+        "tcn_ars": 1779.1,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.53,
+        "tasa_badlar_tea": 40.64
       },
       {
         "fecha": "2027-03",
@@ -1894,7 +2112,11 @@
         "brecha_ccl": 18.4,
         "tcr": 108.31,
         "itcrm_bcra_base_2015": 89.59,
-        "reservas_usd_bn": 42.73
+        "reservas_usd_bn": 47.06,
+        "tcn_ars": 1860.4,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 3.48,
+        "tasa_badlar_tea": 44.29
       },
       {
         "fecha": "2027-04",
@@ -1906,7 +2128,11 @@
         "brecha_ccl": 19.9,
         "tcr": 110.18,
         "itcrm_bcra_base_2015": 91.14,
-        "reservas_usd_bn": 38.67
+        "reservas_usd_bn": 45.69,
+        "tcn_ars": 1945.4,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 2.11,
+        "tasa_badlar_tea": 46.46
       },
       {
         "fecha": "2027-05",
@@ -1918,7 +2144,11 @@
         "brecha_ccl": 21.83,
         "tcr": 112.24,
         "itcrm_bcra_base_2015": 92.84,
-        "reservas_usd_bn": 34.6
+        "reservas_usd_bn": 44.32,
+        "tcn_ars": 2034.2,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 0.74,
+        "tasa_badlar_tea": 49.49
       },
       {
         "fecha": "2027-06",
@@ -1930,7 +2160,11 @@
         "brecha_ccl": 24.27,
         "tcr": 114.42,
         "itcrm_bcra_base_2015": 94.65,
-        "reservas_usd_bn": 30.54
+        "reservas_usd_bn": 42.95,
+        "tcn_ars": 2132.2,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -0.63,
+        "tasa_badlar_tea": 53.16
       },
       {
         "fecha": "2027-07",
@@ -1942,7 +2176,11 @@
         "brecha_ccl": 27.43,
         "tcr": 116.78,
         "itcrm_bcra_base_2015": 96.6,
-        "reservas_usd_bn": 25.24
+        "reservas_usd_bn": 41.45,
+        "tcn_ars": 2234.9,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -2.13,
+        "tasa_badlar_tea": 57.78
       },
       {
         "fecha": "2027-08",
@@ -1954,7 +2192,11 @@
         "brecha_ccl": 28.54,
         "tcr": 118.58,
         "itcrm_bcra_base_2015": 98.09,
-        "reservas_usd_bn": 19.95
+        "reservas_usd_bn": 39.95,
+        "tcn_ars": 2342.5,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -3.63,
+        "tasa_badlar_tea": 59.43
       },
       {
         "fecha": "2027-09",
@@ -1966,7 +2208,11 @@
         "brecha_ccl": 28.02,
         "tcr": 119.98,
         "itcrm_bcra_base_2015": 99.25,
-        "reservas_usd_bn": 14.65
+        "reservas_usd_bn": 38.45,
+        "tcn_ars": 2440.3,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -5.13,
+        "tasa_badlar_tea": 58.63
       },
       {
         "fecha": "2027-10",
@@ -1978,7 +2224,11 @@
         "brecha_ccl": 26.3,
         "tcr": 121.16,
         "itcrm_bcra_base_2015": 100.22,
-        "reservas_usd_bn": 10.33
+        "reservas_usd_bn": 37.62,
+        "tcn_ars": 2542.1,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -5.96,
+        "tasa_badlar_tea": 56.0
       },
       {
         "fecha": "2027-11",
@@ -1990,7 +2240,11 @@
         "brecha_ccl": 23.44,
         "tcr": 122.05,
         "itcrm_bcra_base_2015": 100.96,
-        "reservas_usd_bn": 6.02
+        "reservas_usd_bn": 36.8,
+        "tcn_ars": 2648.2,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -6.78,
+        "tasa_badlar_tea": 51.74
       },
       {
         "fecha": "2027-12",
@@ -2002,7 +2256,11 @@
         "brecha_ccl": 19.26,
         "tcr": 122.56,
         "itcrm_bcra_base_2015": 101.38,
-        "reservas_usd_bn": 1.7
+        "reservas_usd_bn": 35.97,
+        "tcn_ars": 2758.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": -7.61,
+        "tasa_badlar_tea": 45.68
       }
     ],
     "baseline_incondicional": [
@@ -2016,7 +2274,11 @@
         "brecha_ccl": 9.71,
         "tcr": 102.16,
         "itcrm_bcra_base_2015": 84.51,
-        "reservas_usd_bn": 49.61
+        "reservas_usd_bn": 49.82,
+        "tcn_ars": 1663.5,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 6.23,
+        "tasa_badlar_tea": 25.88
       },
       {
         "fecha": "2027-02",
@@ -2028,7 +2290,11 @@
         "brecha_ccl": 10.27,
         "tcr": 103.36,
         "itcrm_bcra_base_2015": 85.5,
-        "reservas_usd_bn": 49.01
+        "reservas_usd_bn": 49.43,
+        "tcn_ars": 1711.2,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.84,
+        "tasa_badlar_tea": 26.61
       },
       {
         "fecha": "2027-03",
@@ -2040,7 +2306,11 @@
         "brecha_ccl": 10.49,
         "tcr": 104.05,
         "itcrm_bcra_base_2015": 86.07,
-        "reservas_usd_bn": 48.4
+        "reservas_usd_bn": 49.04,
+        "tcn_ars": 1750.9,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.45,
+        "tasa_badlar_tea": 27.17
       },
       {
         "fecha": "2027-04",
@@ -2052,7 +2322,11 @@
         "brecha_ccl": 10.57,
         "tcr": 104.48,
         "itcrm_bcra_base_2015": 86.43,
-        "reservas_usd_bn": 48.14
+        "reservas_usd_bn": 48.85,
+        "tcn_ars": 1791.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.26,
+        "tasa_badlar_tea": 27.63
       },
       {
         "fecha": "2027-05",
@@ -2064,7 +2338,11 @@
         "brecha_ccl": 10.62,
         "tcr": 104.9,
         "itcrm_bcra_base_2015": 86.77,
-        "reservas_usd_bn": 47.88
+        "reservas_usd_bn": 48.67,
+        "tcn_ars": 1833.3,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 5.08,
+        "tasa_badlar_tea": 28.11
       },
       {
         "fecha": "2027-06",
@@ -2076,7 +2354,11 @@
         "brecha_ccl": 10.54,
         "tcr": 105.22,
         "itcrm_bcra_base_2015": 87.04,
-        "reservas_usd_bn": 47.61
+        "reservas_usd_bn": 48.48,
+        "tcn_ars": 1870.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.89,
+        "tasa_badlar_tea": 28.56
       },
       {
         "fecha": "2027-07",
@@ -2088,7 +2370,11 @@
         "brecha_ccl": 10.33,
         "tcr": 105.45,
         "itcrm_bcra_base_2015": 87.23,
-        "reservas_usd_bn": 47.67
+        "reservas_usd_bn": 48.45,
+        "tcn_ars": 1908.8,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.86,
+        "tasa_badlar_tea": 28.97
       },
       {
         "fecha": "2027-08",
@@ -2100,7 +2386,11 @@
         "brecha_ccl": 10.13,
         "tcr": 105.61,
         "itcrm_bcra_base_2015": 87.36,
-        "reservas_usd_bn": 47.73
+        "reservas_usd_bn": 48.42,
+        "tcn_ars": 1947.7,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.83,
+        "tasa_badlar_tea": 29.35
       },
       {
         "fecha": "2027-09",
@@ -2112,7 +2402,11 @@
         "brecha_ccl": 9.92,
         "tcr": 105.71,
         "itcrm_bcra_base_2015": 87.44,
-        "reservas_usd_bn": 47.79
+        "reservas_usd_bn": 48.39,
+        "tcn_ars": 1984.4,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.8,
+        "tasa_badlar_tea": 29.7
       },
       {
         "fecha": "2027-10",
@@ -2124,7 +2418,11 @@
         "brecha_ccl": 9.67,
         "tcr": 105.78,
         "itcrm_bcra_base_2015": 87.5,
-        "reservas_usd_bn": 48.08
+        "reservas_usd_bn": 48.45,
+        "tcn_ars": 2021.9,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.86,
+        "tasa_badlar_tea": 30.02
       },
       {
         "fecha": "2027-11",
@@ -2136,7 +2434,11 @@
         "brecha_ccl": 9.39,
         "tcr": 105.81,
         "itcrm_bcra_base_2015": 87.53,
-        "reservas_usd_bn": 48.37
+        "reservas_usd_bn": 48.5,
+        "tcn_ars": 2060.0,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.91,
+        "tasa_badlar_tea": 30.31
       },
       {
         "fecha": "2027-12",
@@ -2148,7 +2450,11 @@
         "brecha_ccl": 9.09,
         "tcr": 105.77,
         "itcrm_bcra_base_2015": 87.49,
-        "reservas_usd_bn": 48.67
+        "reservas_usd_bn": 48.56,
+        "tcn_ars": 2098.9,
+        "reservas_brutas_modelo_raw_bn": null,
+        "rin_stock_bn": 4.97,
+        "tasa_badlar_tea": 30.57
       }
     ]
   },
@@ -2467,169 +2773,194 @@
         "shock": "eps_pi",
         "descripcion": "Shock Costos / Puja Inflacionaria Núcleo (pp)",
         "valor": 14.38,
-        "z_score": 7.99
+        "z_score": 7.99,
+        "relative_intensity_index": 57.0
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_w",
         "descripcion": "Shock Salarial Paritario Formal (%)",
         "valor": 4.84,
-        "z_score": 3.59
+        "z_score": 3.59,
+        "relative_intensity_index": 25.6
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_i",
         "descripcion": "Shock Tasa Política Monetaria BCRA (pp)",
         "valor": -2.61,
-        "z_score": -2.9
+        "z_score": -2.9,
+        "relative_intensity_index": 20.7
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_res",
         "descripcion": "Shock Cuenta Financiera / Reservas (USD MM)",
         "valor": -2.71,
-        "z_score": -2.46
+        "z_score": -2.46,
+        "relative_intensity_index": 17.6
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_ind",
         "descripcion": "Shock Oferta / Competitividad Industrial (%)",
         "valor": -5.41,
-        "z_score": -2.46
+        "z_score": -2.46,
+        "relative_intensity_index": 17.6
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_q",
         "descripcion": "Shock Cambiario / Devaluación Oficial (%)",
         "valor": -5.47,
-        "z_score": -2.19
+        "z_score": -2.19,
+        "relative_intensity_index": 15.6
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_dep_usd",
         "descripcion": "Shock Confianza Cartera Depósitos USD (%)",
         "valor": -28.63,
-        "z_score": -2.05
+        "z_score": -2.05,
+        "relative_intensity_index": 14.6
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_agro",
         "descripcion": "Shock Oferta Agro / Energía / Minería (%)",
         "valor": 4.01,
-        "z_score": 1.91
+        "z_score": 1.91,
+        "relative_intensity_index": 13.6
       },
       {
         "trimestre": "2025Q4",
         "shock": "eps_b",
         "descripcion": "Shock Brecha Cambiaria CCL (pp)",
         "valor": 5.75,
-        "z_score": 1.8
+        "z_score": 1.8,
+        "relative_intensity_index": 12.8
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_pi",
         "descripcion": "Shock Costos / Puja Inflacionaria Núcleo (pp)",
         "valor": 25.22,
-        "z_score": 14.01
+        "z_score": 14.01,
+        "relative_intensity_index": 100.0
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_q",
         "descripcion": "Shock Cambiario / Devaluación Oficial (%)",
         "valor": -16.09,
-        "z_score": -6.44
+        "z_score": -6.44,
+        "relative_intensity_index": 46.0
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_reg",
         "descripcion": "Shock Tarifas y Precios Regulados (% i.a.)",
         "valor": -11.28,
-        "z_score": -5.13
+        "z_score": -5.13,
+        "relative_intensity_index": 36.6
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_i",
         "descripcion": "Shock Tasa Política Monetaria BCRA (pp)",
         "valor": -3.94,
-        "z_score": -4.38
+        "z_score": -4.38,
+        "relative_intensity_index": 31.3
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_w",
         "descripcion": "Shock Salarial Paritario Formal (%)",
         "valor": -4.73,
-        "z_score": -3.51
+        "z_score": -3.51,
+        "relative_intensity_index": 25.1
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_tot",
         "descripcion": "Shock Términos de Intercambio (%)",
         "valor": 5.48,
-        "z_score": 3.43
+        "z_score": 3.43,
+        "relative_intensity_index": 24.5
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_m",
         "descripcion": "Shock Demanda de Pesos / Remonetización (M2, %)",
         "valor": -18.69,
-        "z_score": -1.56
+        "z_score": -1.56,
+        "relative_intensity_index": 11.1
       },
       {
         "trimestre": "2026Q1",
         "shock": "eps_embi",
         "descripcion": "Shock Prima Riesgo Soberano EMBI (100 pb)",
         "valor": 2.13,
-        "z_score": 1.52
+        "z_score": 1.52,
+        "relative_intensity_index": 10.8
       },
       {
         "trimestre": "2026Q2",
         "shock": "eps_i",
         "descripcion": "Shock Tasa Política Monetaria BCRA (pp)",
         "valor": -5.63,
-        "z_score": -6.25
+        "z_score": -6.25,
+        "relative_intensity_index": 44.6
       },
       {
         "trimestre": "2026Q2",
         "shock": "eps_w",
         "descripcion": "Shock Salarial Paritario Formal (%)",
         "valor": -7.01,
-        "z_score": -5.19
+        "z_score": -5.19,
+        "relative_intensity_index": 37.0
       },
       {
         "trimestre": "2026Q2",
         "shock": "eps_q",
         "descripcion": "Shock Cambiario / Devaluación Oficial (%)",
         "valor": -6.98,
-        "z_score": -2.79
+        "z_score": -2.79,
+        "relative_intensity_index": 19.9
       },
       {
         "trimestre": "2026Q3",
         "shock": "eps_q",
         "descripcion": "Shock Cambiario / Devaluación Oficial (%)",
         "valor": 7.75,
-        "z_score": 3.1
+        "z_score": 3.1,
+        "relative_intensity_index": 22.1
       },
       {
         "trimestre": "2026Q3",
         "shock": "eps_w",
         "descripcion": "Shock Salarial Paritario Formal (%)",
         "valor": -2.41,
-        "z_score": -1.79
+        "z_score": -1.79,
+        "relative_intensity_index": 12.8
       },
       {
         "trimestre": "2026Q3",
         "shock": "eps_pi",
         "descripcion": "Shock Costos / Puja Inflacionaria Núcleo (pp)",
         "valor": 2.73,
-        "z_score": 1.52
+        "z_score": 1.52,
+        "relative_intensity_index": 10.8
       },
       {
         "trimestre": "2026Q3",
         "shock": "eps_res",
         "descripcion": "Shock Cuenta Financiera / Reservas (USD MM)",
         "valor": -1.66,
-        "z_score": -1.51
+        "z_score": -1.51,
+        "relative_intensity_index": 10.8
       }
-    ]
+    ],
+    "z_score_note": "z_score estandarizado contra la varianza de estado estacionario del modelo; relative_intensity_index usa base 100 = |z| máximo (14.01σ en 2026Q1 eps_pi)."
   }
 }
