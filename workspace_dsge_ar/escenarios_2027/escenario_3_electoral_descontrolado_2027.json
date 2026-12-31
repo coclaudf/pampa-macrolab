@@ -1,0 +1,76 @@
+{
+  "version": "3.4",
+  "tab": "Laboratorio OOS",
+  "description": "Escenario 3 — Electoral Descontrolado / Estrés Extremo (2027, base dic-2026): corrida FAE severa (eps_res: -1.8, -3.0, -3.5, -1.5 USD bn/t), EMBI en estrés (1150→1650→1450 pb), tasa de emergencia (34→47→42%), brecha tensionada (16→28→23%) y desanclaje gradual de expectativas (pi_meta: 26→44%). TCN/TCR, IPC, PIB, industria, salario real, RIN y deuda/PIB resueltos 100% endógenamente por M6.",
+  "environment": {
+    "cutoff_quarter": "2026Q3",
+    "memory_start": "2024Q1",
+    "horizon": 5,
+    "active_scenario": "piloto_automatico",
+    "conditional_channels": [
+      "eps_embi",
+      "eps_i",
+      "eps_b",
+      "eps_q"
+    ]
+  },
+  "custom_shocks": {
+    "0": {
+      "eps_embi": 823.28,
+      "eps_i": 22.72,
+      "eps_b": 8.06,
+      "eps_q": 98.99
+    },
+    "1": {
+      "eps_embi": 1150.0,
+      "eps_i": 34.0,
+      "eps_b": 16.0,
+      "eps_res": -1.8
+    },
+    "2": {
+      "eps_embi": 1400.0,
+      "eps_i": 41.0,
+      "eps_b": 22.0,
+      "eps_res": -3.0
+    },
+    "3": {
+      "eps_embi": 1650.0,
+      "eps_i": 47.0,
+      "eps_b": 28.0,
+      "eps_res": -3.5
+    },
+    "4": {
+      "eps_embi": 1450.0,
+      "eps_i": 42.0,
+      "eps_b": 23.0,
+      "eps_res": -1.5
+    }
+  },
+  "target_steady_states": {
+    "0": {
+      "pi_meta": 26.0,
+      "pi_bienes_eq": 24.0,
+      "pi_servicios_eq": 30.0
+    },
+    "1": {
+      "pi_meta": 32.0,
+      "pi_bienes_eq": 31.0,
+      "pi_servicios_eq": 34.0
+    },
+    "2": {
+      "pi_meta": 38.0,
+      "pi_bienes_eq": 38.0,
+      "pi_servicios_eq": 39.0
+    },
+    "3": {
+      "pi_meta": 42.0,
+      "pi_bienes_eq": 43.0,
+      "pi_servicios_eq": 42.0
+    },
+    "4": {
+      "pi_meta": 44.0,
+      "pi_bienes_eq": 46.0,
+      "pi_servicios_eq": 43.0
+    }
+  }
+}

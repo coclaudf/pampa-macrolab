@@ -1,0 +1,82 @@
+{
+  "version": "3.4",
+  "tab": "Laboratorio OOS",
+  "description": "Escenario 1 — Presupuestario Ajustado (2027, base dic-2026): anclaje financiero real 2026Q4 (EMBI 823 pb, BADLAR 22.72%, brecha 8.06%, ITCRM 81.89). Convergencia realista de riesgo país (640→460 pb), tasa (21.5→18.5%), brecha (6.0→3.5%), regulados y expectativas. PIB, fiscal, TCN, TCR, IPC y RIN/FAE resueltos endógenamente por M6.",
+  "environment": {
+    "cutoff_quarter": "2026Q3",
+    "memory_start": "2024Q1",
+    "horizon": 5,
+    "active_scenario": "piloto_automatico",
+    "conditional_channels": [
+      "eps_embi",
+      "eps_i",
+      "eps_b",
+      "eps_q",
+      "eps_reg",
+      "eps_w"
+    ]
+  },
+  "custom_shocks": {
+    "0": {
+      "eps_embi": 823.28,
+      "eps_i": 22.72,
+      "eps_b": 8.06,
+      "eps_q": 98.99
+    },
+    "1": {
+      "eps_embi": 640.0,
+      "eps_i": 21.5,
+      "eps_b": 6.0,
+      "eps_reg": 18.0,
+      "eps_w": 1.2
+    },
+    "2": {
+      "eps_embi": 560.0,
+      "eps_i": 20.5,
+      "eps_b": 5.0,
+      "eps_reg": 16.0,
+      "eps_w": 1.5
+    },
+    "3": {
+      "eps_embi": 500.0,
+      "eps_i": 19.5,
+      "eps_b": 4.0,
+      "eps_reg": 15.0,
+      "eps_w": 1.8
+    },
+    "4": {
+      "eps_embi": 460.0,
+      "eps_i": 18.5,
+      "eps_b": 3.5,
+      "eps_reg": 14.0,
+      "eps_w": 2.0
+    }
+  },
+  "target_steady_states": {
+    "0": {
+      "pi_meta": 23.0,
+      "pi_bienes_eq": 21.0,
+      "pi_servicios_eq": 26.5
+    },
+    "1": {
+      "pi_meta": 21.5,
+      "pi_bienes_eq": 19.5,
+      "pi_servicios_eq": 25.0
+    },
+    "2": {
+      "pi_meta": 20.0,
+      "pi_bienes_eq": 18.5,
+      "pi_servicios_eq": 23.5
+    },
+    "3": {
+      "pi_meta": 19.0,
+      "pi_bienes_eq": 17.5,
+      "pi_servicios_eq": 22.0
+    },
+    "4": {
+      "pi_meta": 18.0,
+      "pi_bienes_eq": 16.5,
+      "pi_servicios_eq": 21.0
+    }
+  }
+}

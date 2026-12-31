@@ -1,0 +1,55 @@
+{
+  "version": "3.4",
+  "tab": "Laboratorio OOS",
+  "description": "Escenario 2 — Electoral Controlado (2027, base dic-2026): efecto FAE moderado con ventana exportadora comercial en 1T y 4T (eps_res neto: +0.2, -0.5, -0.8, +0.3 USD bn/t, sin impulsar actividad) que permite preservar RIN positivas (+1.32 USD bn al cierre). Defensa vía tasa (25.5→29.5→26.0%) y brecha (9.5→14.0→10.0%) con EMBI 830→940→820 pb y leve mejora salarial electoral. TCN/TCR, IPC, PIB, industria y fiscal resueltos endógenamente por M6.",
+  "environment": {
+    "cutoff_quarter": "2026Q3",
+    "memory_start": "2024Q1",
+    "horizon": 5,
+    "active_scenario": "piloto_automatico",
+    "conditional_channels": [
+      "eps_embi",
+      "eps_i",
+      "eps_b",
+      "eps_q",
+      "eps_w"
+    ]
+  },
+  "custom_shocks": {
+    "0": {
+      "eps_embi": 823.28,
+      "eps_i": 22.72,
+      "eps_b": 8.06,
+      "eps_q": 98.99
+    },
+    "1": {
+      "eps_embi": 830.0,
+      "eps_i": 25.5,
+      "eps_b": 9.5,
+      "eps_w": 1.2,
+      "eps_res": 0.2
+    },
+    "2": {
+      "eps_embi": 890.0,
+      "eps_i": 28.0,
+      "eps_b": 12.0,
+      "eps_w": 1.8,
+      "eps_res": -0.5
+    },
+    "3": {
+      "eps_embi": 940.0,
+      "eps_i": 29.5,
+      "eps_b": 14.0,
+      "eps_w": 1.5,
+      "eps_res": -0.8
+    },
+    "4": {
+      "eps_embi": 820.0,
+      "eps_i": 26.0,
+      "eps_b": 10.0,
+      "eps_w": 0.5,
+      "eps_res": 0.3
+    }
+  },
+  "target_steady_states": {}
+}
